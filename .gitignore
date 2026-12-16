@@ -1,0 +1,14 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+coverage/
+*.out
+apps/api/bin/
+playwright-report/
+test-results/
+
+# Código gerado é commitado: a CI compara com o contrato.
+# (não ignorar apps/api/internal/api/oapi.gen.go nem apps/web/src/api/schema.d.ts)

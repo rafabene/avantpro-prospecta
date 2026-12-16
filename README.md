@@ -1,0 +1,62 @@
+# avantpro-prospecta
+
+Monorepo do Prospecta: API em Go, inbox em React, contrato em `packages/contracts`.
+
+Decisões de arquitetura, processo de negócio e padrões vivem no repositório
+[avantpro-architecture](https://github.com/rafabene/avantpro-architecture). Aqui fica
+código.
+
+## Estrutura
+
+```text
+apps/api/            # Go 1.27 + Echo + pgx
+apps/web/            # React + Vite + TS
+packages/contracts/  # OpenAPI: fonte da verdade dos tipos
+tools/               # config de geração de código
+```
+
+## Como rodar
+
+```bash
+cp .env.example .env
+make db-up          # Postgres via docker compose
+make run            # API em http://localhost:8080
+make web            # inbox em http://localhost:5173
+```
+
+`make help` lista todos os alvos.
+
+## Geração de código
+
+O contrato é a fonte da verdade:
+
+```bash
+make generate       # oapi-codegen (Go) + openapi-typescript (TS)
+```
+
+Rodar `make generate` depois de mudar `packages/contracts/openapi.yaml` e commitar o
+resultado — a CI falha se contrato e código gerado divergirem.
+
+## Testes
+
+```bash
+make test           # unitário
+make test-integration   # requer Docker (testcontainers)
+make e2e            # Playwright, requer API de pé
+```
+
+## Hooks
+
+```bash
+lefthook install
+```
+
+Pre-commit roda format, lint do que está staged e secret scan. Regras em
+`standards/git-workflow.md` do repositório de arquitetura.
+
+## Convenções
+
+- Commit e título de PR: Conventional Commits (`feat(escopo): ...`), porque o release-it
+  gera versão e changelog a partir deles.
+- Identificadores, rotas e campos em **português, ASCII, sem acento**.
+- Nenhum segredo no repositório: `.env` é local, `.env.example` é o contrato.
