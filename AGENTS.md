@@ -62,6 +62,7 @@ os requisitos da máquina; esta tabela explica **quando** usar cada alvo.
 | `dev` | dia a dia: banco, API e Vite juntos; `Ctrl-C` encerra os três |
 | `config-check` | antes de culpar o código: valida a configuração do ambiente atual |
 | `config-help` | não sabe o que uma variável aceita, ou qual valor está em uso: imprime o contrato |
+| `web-build` | só o build do front, sem gerar binário: depurar bundle ou embutir à mão |
 | `build` | binário único com o front embutido (`apps/api/bin/prospecta`) |
 | `start` | roda o binário de `build`, como em produção |
 | `generate` | mudou `packages/contracts/openapi.yaml` |
