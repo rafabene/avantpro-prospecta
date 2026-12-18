@@ -135,3 +135,49 @@ func TestSecurityHeaders(t *testing.T) {
 		}
 	}
 }
+
+func TestSpecJSONVemDoBinario(t *testing.T) {
+	rec := doGet(routerForTest(t, nil, nil, &fakeChecker{}), "/api/openapi.json")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("esperava 200, veio %d", rec.Code)
+	}
+	if tipo := rec.Header().Get("Content-Type"); !strings.Contains(tipo, "json") {
+		t.Fatalf("content-type inesperado: %q", tipo)
+	}
+	corpo := rec.Body.String()
+	for _, esperado := range []string{`"openapi"`, "/api/v1/conversas", "/api/v1/sessions"} {
+		if !strings.Contains(corpo, esperado) {
+			t.Errorf("spec deveria conter %s", esperado)
+		}
+	}
+}
+
+func TestDocsSoEmDesenvolvimento(t *testing.T) {
+	dev := routerForTest(t, nil, &config.Config{Environment: "development", CORSOrigin: "http://localhost:5173"}, &fakeChecker{})
+	rec := doGet(dev, "/api/docs")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "/api/openapi.json") {
+		t.Fatalf("em dev, /api/docs deveria servir o visualizador: %d", rec.Code)
+	}
+
+	producao := routerForTest(t, nil, &config.Config{Environment: "production", CORSOrigin: "https://exemplo"}, &fakeChecker{})
+	for _, alvo := range []string{"/api/docs", "/api/docs/swagger-ui-bundle.js", "/api/docs/swagger-ui.css"} {
+		if rec := doGet(producao, alvo); rec.Code != http.StatusNotFound {
+			t.Errorf("%s em produção deveria dar 404, veio %d", alvo, rec.Code)
+		}
+	}
+}
+
+func TestDocsServeAssetVendorizado(t *testing.T) {
+	dev := routerForTest(t, nil, &config.Config{Environment: "development", CORSOrigin: "http://localhost:5173"}, &fakeChecker{})
+
+	js := doGet(dev, "/api/docs/swagger-ui-bundle.js")
+	if js.Code != http.StatusOK || js.Body.Len() < 1000 {
+		t.Fatalf("bundle deveria vir embutido: %d (%d bytes)", js.Code, js.Body.Len())
+	}
+
+	css := doGet(dev, "/api/docs/swagger-ui.css")
+	if css.Code != http.StatusOK || css.Body.Len() < 1000 {
+		t.Fatalf("css deveria vir embutido: %d (%d bytes)", css.Code, css.Body.Len())
+	}
+}

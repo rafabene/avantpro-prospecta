@@ -10,7 +10,9 @@ import (
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
 
+	"github.com/rafabene/avantpro-prospecta/apps/api/internal/api"
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/config"
+	"github.com/rafabene/avantpro-prospecta/apps/api/internal/docs"
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/store"
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/webui"
 )
@@ -43,6 +45,24 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db HealthChecker) *echo.Ech
 	})
 
 	e.GET("/health/ready", readyHandler(cfg, log, db))
+
+	// A spec embutida é a mesma que gera o código: não tem como divergir do contrato.
+	e.GET("/api/openapi.json", func(c echo.Context) error {
+		spec, err := api.GetSpecJSON()
+		if err != nil {
+			return err
+		}
+		c.Response().Header().Set("Cache-Control", "no-cache")
+		return c.Blob(http.StatusOK, "application/json", spec)
+	})
+
+	// Visualizador só em desenvolvimento: em produção, schema exposto é mapa para quem
+	// procura rota esquecida.
+	if cfg.Environment == "development" {
+		e.GET("/api/docs", docs.Pagina)
+		e.GET("/api/docs/swagger-ui-bundle.js", docs.Bundle)
+		e.GET("/api/docs/swagger-ui.css", docs.Estilo)
+	}
 
 	// Rotas de negócio entram nos handlers gerados a partir do contrato.
 	group := e.Group("/api/v1")

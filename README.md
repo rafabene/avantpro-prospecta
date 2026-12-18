@@ -36,6 +36,24 @@ make config-help    # contrato das variáveis
 make config-check   # valida o ambiente atual
 ```
 
+## Documentação da API
+
+A spec servida é a mesma que gera o código, então não tem como divergir do contrato:
+
+| Rota | O que é |
+| --- | --- |
+| `GET /api/openapi.json` | OpenAPI 3.1 embutida no binário; importe no Postman/Insomnia ou na IDE |
+| `GET /api/docs` | visualizador Swagger UI vendorizado, **só com `ENVIRONMENT=development`** |
+
+```bash
+make run            # API em :8080
+open http://localhost:8080/api/docs
+```
+
+Em produção o visualizador não é registrado (404): schema exposto é mapa para quem procura
+rota esquecida. O bundle vendorizado (`apps/api/internal/docs/swagger-ui/`) tem versão fixa
+e sobe por PR, sem CDN.
+
 ## Geração de código
 
 O contrato é a fonte da verdade:

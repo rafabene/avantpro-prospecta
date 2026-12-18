@@ -98,6 +98,16 @@ Duas consequências para quem mexe aqui:
 - O fallback da SPA nunca responde por `/api`, `/health` ou `/webhooks`: rota de API errada
   precisa dar 404 de API, não HTML 200.
 
+## Documentação da API
+
+- `GET /api/openapi.json` serve a spec embutida (mesma que gera o código) — sempre disponível.
+- `GET /api/docs` serve o Swagger UI vendorizado, **registrado só com
+  `ENVIRONMENT=development`**.
+- O bundle em `apps/api/internal/docs/swagger-ui/` é vendorizado e tem versão fixa
+  (`docs.VersaoSwagger`): atualizar é PR, nunca CDN. Junto vai o `LICENSE` (Apache 2.0).
+- Rota de docs que comece fora de `/api` cai no fallback da SPA e devolve `index.html` em
+  vez de documentação.
+
 ## Contrato primeiro
 
 `packages/contracts/openapi.yaml` é a fonte da verdade. Mudou o contrato:
