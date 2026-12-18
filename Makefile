@@ -100,7 +100,7 @@ test-integration: ## Testes de integração (Docker/testcontainers)
 	cd $(API_DIR) && TESTCONTAINERS_RYUK_DISABLED=true go test -tags=integration ./...
 
 .PHONY: e2e
-e2e: ## Playwright (requer API de pé)
+e2e: ## Playwright com stack determinística (requer Docker)
 	cd $(WEB_DIR) && npx playwright test
 
 .PHONY: web-build
