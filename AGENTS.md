@@ -7,17 +7,19 @@ As decisões, o processo de negócio e os padrões vivem no repositório
 código. Se este arquivo divergir de um padrão de lá, o padrão vence — e o conflito deve
 ser apontado, não resolvido em silêncio.
 
-## Primeiro passo depois de clonar: instalar os hooks
+## Primeiro passo depois de clonar
 
 ```bash
-lefthook install
+make setup
 ```
 
-Sem isso, **nenhum hook roda** e o `lefthook.yml` vira decoração. O comando é idempotente,
-então rode de novo sempre que desconfiar (por exemplo, depois de mudar o `lefthook.yml`):
+`setup` baixa dependências, cria `.env` a partir de `.env.example` (só se não existir) e
+roda `lefthook install`. Sem os hooks, **nenhum hook roda** e o `lefthook.yml` vira
+decoração. O comando é idempotente: rode de novo depois de mexer no `lefthook.yml` ou
+quando desconfiar:
 
 ```bash
-lefthook install
+make setup
 head -3 .git/hooks/pre-commit   # deve mencionar lefthook; vazio ou ausente = não instalado
 ```
 
@@ -50,14 +52,18 @@ tools/               # config de geração de código
 ## Comandos
 
 ```bash
-make help             # lista tudo
+make help             # lista tudo, com os requisitos da máquina
+make setup            # dependências, .env e hooks
+make dev              # banco + API + front (Vite com proxy), Ctrl-C encerra os três
 make generate         # oapi-codegen (Go) + openapi-typescript (TS)
-make lint             # vet, gofmt, eslint, tsc
+make generate-check   # falha se o gerado divergir do contrato
+make format           # escreve formatação e corrige lint
+make lint             # vet, gofmt, eslint, tsc (não escreve)
 make test             # unitário
 make test-integration # testcontainers, requer Docker rodando
-make run              # API em :8080
-make web              # inbox em :5173
+make run / make web   # só a API ou só o front, para depurar um lado
 make db-up / db-down  # Postgres local
+make db-reset         # recria o banco local do zero (apaga os dados locais)
 ```
 
 `make help` é a lista autoritativa; se um alvo citado aqui não existir, corrija este

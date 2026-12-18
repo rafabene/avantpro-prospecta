@@ -18,13 +18,12 @@ tools/               # config de geração de código
 ## Como rodar
 
 ```bash
-cp .env.example .env
-make db-up          # Postgres via docker compose
-make run            # API em http://localhost:8080
-make web            # inbox em http://localhost:5173
+make setup          # dependências, .env e hooks
+make dev            # banco + API + front; Ctrl-C encerra os três
 ```
 
-`make help` lista todos os alvos.
+Em desenvolvimento o front responde em `http://localhost:5173` (Vite, com proxy para a API)
+e a API em `http://localhost:8080`. `make help` lista todos os alvos.
 
 ## Geração de código
 
@@ -48,7 +47,7 @@ make e2e            # Playwright, requer API de pé
 ## Hooks
 
 ```bash
-lefthook install
+make setup
 ```
 
 Passo obrigatório depois de clonar: sem ele nenhum hook roda. Pre-commit roda format, lint
