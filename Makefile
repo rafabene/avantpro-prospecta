@@ -1,59 +1,118 @@
-# Makefile do monorepo.
-# Alvos principais: help, generate, lint, test, run, db-up/db-down, web, e2e.
+# Makefile do monorepo. Padrão em standards/makefile.md (repo de arquitetura).
+# A CI chama alvo daqui, nunca comando cru.
 
 SHELL := /bin/bash
 API_DIR := apps/api
 WEB_DIR := apps/web
+REDOCLY := @redocly/cli@2.96.0
+
+# Versões fixas: gerador que muda sozinho quebra a CI sem commit.
+OAPI_CODEGEN := github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0
+OPENAPI_TS := openapi-typescript@7.13.0
 
 .DEFAULT_GOAL := help
 
 .PHONY: help
 help: ## Lista os alvos
+	@echo "Alvos:"
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
+	@echo ""
+	@echo "Requisitos: Go 1.27, Node 22, npm, Docker (banco e integração),"
+	@echo "            lefthook e gitleaks (hooks locais)."
+
+.PHONY: setup
+setup: ## Instala dependências, cria .env e instala os hooks
+	cd $(API_DIR) && go mod download
+	npm ci
+	@test -f .env || (cp .env.example .env && echo ".env criado a partir de .env.example")
+	lefthook install
+	@echo "Pronto. Próximo passo: make db-up && make dev"
+
+.PHONY: dev
+dev: db-up ## Banco + API + front em modo dev (Vite com proxy)
+	@echo "API em http://localhost:8080 — front em http://localhost:5173 (Ctrl-C encerra os dois)"
+	@trap 'kill 0' INT TERM EXIT; \
+		( cd $(API_DIR) && go run ./cmd/api ) & \
+		( cd $(WEB_DIR) && npm run dev ) & \
+		wait
 
 .PHONY: generate
 generate: ## Gera código a partir do contrato (Go + TS)
-	cd $(API_DIR) && go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@latest -config ../../tools/oapi-codegen.yaml ../../packages/contracts/openapi.yaml
-	cd $(WEB_DIR) && npx --yes openapi-typescript ../../packages/contracts/openapi.yaml -o src/api/schema.d.ts
+	cd $(API_DIR) && go run $(OAPI_CODEGEN) -config ../../tools/oapi-codegen.yaml ../../packages/contracts/openapi.yaml
+	cd $(WEB_DIR) && npx --yes $(OPENAPI_TS) ../../packages/contracts/openapi.yaml -o src/api/schema.d.ts
+
+.PHONY: generate-check
+generate-check: generate ## Falha se o código gerado divergir do contrato
+	@if ! git diff --exit-code --quiet -- $(API_DIR)/internal/api $(WEB_DIR)/src/api; then \
+		echo "Código gerado divergente do contrato. Rode 'make generate' e commite."; \
+		git --no-pager diff --stat -- $(API_DIR)/internal/api $(WEB_DIR)/src/api; \
+		exit 1; \
+	fi
+
+.PHONY: format
+format: ## Escreve formatação e corrige lint
+	cd $(API_DIR) && gofmt -w .
+	cd $(WEB_DIR) && npx eslint . --fix
 
 .PHONY: lint
-lint: ## Lint do back e do front
+lint: lint-api lint-web ## Verifica estilo, tipos e análise estática (não escreve)
+
+.PHONY: lint-api
+lint-api: ## Lint só da API
 	cd $(API_DIR) && go vet ./...
-	cd $(API_DIR) && test -z "$$(gofmt -l .)" || (echo "gofmt pendente:"; gofmt -l .; exit 1)
-	cd $(WEB_DIR) && npx eslint . && npx tsc --noEmit
+	cd $(API_DIR) && test -z "$$(gofmt -l .)" || (echo "gofmt pendente: rode 'make format'"; gofmt -l .; exit 1)
+
+.PHONY: lint-web
+lint-web: ## Lint só do front
+	cd $(WEB_DIR) && npx eslint .
+	cd $(WEB_DIR) && npx tsc --noEmit
+
+.PHONY: lint-contrato
+lint-contrato: ## Valida a spec OpenAPI
+	npx --yes $(REDOCLY) lint packages/contracts/openapi.yaml
 
 .PHONY: test
-test: ## Testes unitários
+test: test-api test-web ## Testes unitários de todos os apps (sem Docker)
+
+.PHONY: test-api
+test-api: ## Teste unitário só da API
 	cd $(API_DIR) && go test ./...
+
+.PHONY: test-web
+test-web: ## Teste unitário só do front
+	npm --workspace $(WEB_DIR) run test --if-present
 
 .PHONY: test-integration
 test-integration: ## Testes de integração (Docker/testcontainers)
 	cd $(API_DIR) && go test -tags=integration ./...
 
-.PHONY: run
-run: ## Sobe a API em modo dev
-	cd $(API_DIR) && go run ./cmd/api
-
-.PHONY: web
-web: ## Sobe o front em modo dev
-	cd $(WEB_DIR) && npm run dev
-
 .PHONY: e2e
 e2e: ## Playwright (requer API de pé)
 	cd $(WEB_DIR) && npx playwright test
 
+.PHONY: run
+run: ## Sobe só a API em modo dev
+	cd $(API_DIR) && go run ./cmd/api
+
+.PHONY: web
+web: ## Sobe só o front em modo dev
+	cd $(WEB_DIR) && npm run dev
+
 .PHONY: db-up
 db-up: ## Sobe o Postgres local
+	@command -v docker >/dev/null || (echo "Docker não encontrado: instale para subir o banco"; exit 1)
 	docker compose up -d --wait postgres
 
 .PHONY: db-down
 db-down: ## Derruba o Postgres local
 	docker compose down
 
-.PHONY: migrate-up
-migrate-up: ## Aplica migrações
-	cd $(API_DIR) && go run ./cmd/migrate up
+.PHONY: db-reset
+db-reset: ## Recria o banco local do zero (apaga os dados locais)
+	@echo "Isto apaga o volume do Postgres local e todos os dados de desenvolvimento."
+	docker compose down -v
+	docker compose up -d --wait postgres
 
-.PHONY: migrate-down
-migrate-down: ## Reverte a última migração
-	cd $(API_DIR) && go run ./cmd/migrate down
+.PHONY: clean
+clean: ## Remove binário e build do front (mantém node_modules)
+	rm -rf $(API_DIR)/bin $(WEB_DIR)/dist

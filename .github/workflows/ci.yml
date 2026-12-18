@@ -1,7 +1,8 @@
 name: CI
 
-# O job de integração entra junto com o primeiro teste com build tag `integration`
-# (task #16). Até lá, um service de Postgres só consumiria pull do Docker Hub.
+# A CI chama alvo do Makefile, nunca comando cru: o que roda aqui é o mesmo que roda
+# na máquina de quem desenvolve (standards/makefile.md do repo de arquitetura).
+# O job de integração entra junto com o primeiro teste com build tag `integration` (task #16).
 on:
   pull_request:
   push:
@@ -14,25 +15,17 @@ concurrency:
 jobs:
   api:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: apps/api
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27"
           cache-dependency-path: apps/api/go.sum
-      - run: go build ./...
-      - run: go vet ./...
-      - run: test -z "$(gofmt -l .)"
-      - run: go test ./...
+      - run: make lint-api
+      - run: make test-api
 
   web:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: apps/web
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -41,9 +34,8 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
       - run: npm ci
-        working-directory: .
-      - run: npm run lint
-      - run: npm run typecheck
+      - run: make lint-web
+      - run: make test-web
 
   contrato:
     runs-on: ubuntu-latest
@@ -56,17 +48,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: package-lock.json
       - run: npm ci
-      - name: Validar OpenAPI
-        run: npx --yes @redocly/cli@latest lint packages/contracts/openapi.yaml
+      - run: make lint-contrato
       - name: Código gerado está atualizado
-        run: |
-          make generate
-          if ! git diff --exit-code --quiet; then
-            echo "::error::Contrato mudou e o código gerado não foi commitado. Rode 'make generate'."
-            git --no-pager diff --stat
-            exit 1
-          fi
+        run: make generate-check
 
   segredo:
     runs-on: ubuntu-latest
