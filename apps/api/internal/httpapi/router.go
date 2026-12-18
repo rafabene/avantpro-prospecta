@@ -12,6 +12,7 @@ import (
 
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/config"
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/store"
+	"github.com/rafabene/avantpro-prospecta/apps/api/internal/webui"
 )
 
 // Verificador é o que o /health/ready precisa checar.
@@ -55,6 +56,12 @@ func NovoRoteador(cfg *config.Config, log *slog.Logger, banco Verificador) *echo
 	grupo.GET("/ping", func(c echo.Context) error {
 		return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
 	})
+
+	// Front embutido (ADR-020). Vem por último: rota de API tem precedência e o
+	// fallback da SPA não pode engolir /api, /health nem /webhooks.
+	front := webui.NovoHandler()
+	e.GET("/*", front)
+	e.HEAD("/*", front)
 
 	return e
 }

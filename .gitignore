@@ -3,12 +3,16 @@
 .env.*
 !.env.example
 node_modules/
-dist/
+apps/web/dist/
 coverage/
 *.out
 apps/api/bin/
 playwright-report/
 test-results/
+
+# Front embutido: só o placeholder é versionado; o conteúdo vem de `make build`.
+apps/api/internal/webui/dist/*
+!apps/api/internal/webui/dist/.gitkeep
 
 # Código gerado é commitado: a CI compara com o contrato.
 # (não ignorar apps/api/internal/api/oapi.gen.go nem apps/web/src/api/schema.d.ts)
