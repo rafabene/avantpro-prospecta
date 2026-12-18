@@ -6,26 +6,22 @@ pre-commit:
   commands:
     go-format:
       glob: "*.go"
-      run: gofmt -l -w {staged_files} && go run mvdan.cc/gofumpt@latest -l -w {staged_files}
+      run: gofmt -l -w {staged_files}
       stage_fixed: true
     go-vet:
       glob: "apps/api/**/*.go"
       run: cd apps/api && go vet ./...
     front-lint:
-      glob: "apps/web/**/*.{ts,tsx,css}"
-      run: cd apps/web && npx eslint --fix {staged_files}
-    prisma-segredo:
-      run: |
-        if command -v gitleaks >/dev/null 2>&1; then
-          gitleaks protect --staged --redact
-        else
-          echo "gitleaks não instalado; pulando secret scan local (a CI cobre)"
-        fi
+      glob: "apps/web/**/*.{ts,tsx}"
+      run: npm --workspace apps/web exec -- eslint . --fix
+    segredo:
+      run: bash scripts/verifica-segredo.sh
 
 commit-msg:
   commands:
     conventional:
-      run: grep -qE '^(feat|fix|perf|revert|docs|refactor|test|build|ci|chore|style)(\([A-Za-z0-9._/-]+\))?!?: .+' {1}
+      run: >-
+        grep -qE '^(feat|fix|perf|revert|docs|refactor|test|build|ci|chore|style)(\([A-Za-z0-9._/-]+\))?!?: .+' {1}
 
 pre-push:
   commands:
