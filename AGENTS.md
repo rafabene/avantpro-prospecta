@@ -13,8 +13,8 @@ ser apontado, não resolvido em silêncio.
 make setup
 ```
 
-`setup` baixa dependências, cria `.env` a partir de `.env.example` (só se não existir) e
-roda `lefthook install`. Sem os hooks, **nenhum hook roda** e o `lefthook.yml` vira
+`setup` baixa dependências, cria `.env` a partir de `.env.example` (só se não existir), roda
+`lefthook install` e valida a configuração com `config-check`. Sem os hooks, **nenhum hook roda** e o `lefthook.yml` vira
 decoração. O comando é idempotente: rode de novo depois de mexer no `lefthook.yml` ou
 quando desconfiar:
 
@@ -49,27 +49,41 @@ packages/contracts/  # OpenAPI: fonte da verdade dos tipos
 tools/               # config de geração de código
 ```
 
-## Comandos
+## Alvos do Makefile
 
-```bash
-make help             # lista tudo, com os requisitos da máquina
-make setup            # dependências, .env e hooks
-make dev              # banco + API + front (Vite com proxy), Ctrl-C encerra os três
-make generate         # oapi-codegen (Go) + openapi-typescript (TS)
-make generate-check   # falha se o gerado divergir do contrato
-make format           # escreve formatação e corrige lint
-make lint             # vet, gofmt, eslint, tsc (não escreve)
-make test             # unitário
-make test-integration # testcontainers, requer Docker rodando
-make build            # binário único com o front embutido (apps/api/bin/prospecta)
-make start            # roda o binário de build
-make run / make web   # só a API ou só o front, para depurar um lado
-make db-up / db-down  # Postgres local
-make db-reset         # recria o banco local do zero (apaga os dados locais)
-```
+O Makefile é a interface de execução: **a CI chama alvo, nunca comando cru**
+(`standards/makefile.md` do repositório de arquitetura). Use `make help` para a lista com
+os requisitos da máquina; esta tabela explica **quando** usar cada alvo.
 
-`make help` é a lista autoritativa; se um alvo citado aqui não existir, corrija este
-arquivo.
+| Alvo | Quando usar |
+| --- | --- |
+| `help` | dúvida sobre o que existe; é o alvo default |
+| `setup` | uma vez por clone: dependências, `.env` a partir do exemplo, hooks e `config-check` |
+| `dev` | dia a dia: banco, API e Vite juntos; `Ctrl-C` encerra os três |
+| `config-check` | antes de culpar o código: valida a configuração do ambiente atual |
+| `config-help` | não sabe o que uma variável aceita, ou qual valor está em uso: imprime o contrato |
+| `build` | binário único com o front embutido (`apps/api/bin/prospecta`) |
+| `start` | roda o binário de `build`, como em produção |
+| `generate` | mudou `packages/contracts/openapi.yaml` |
+| `generate-check` | antes do PR, para provar que o gerado está em dia |
+| `format` | escreve formatação e corrige lint |
+| `lint` | verifica sem escrever; é o que a CI roda |
+| `lint-api` / `lint-web` / `lint-contrato` | isolar a área quando um check da CI falha |
+| `test` | unitário de todos os apps; sem Docker, sem rede |
+| `test-api` / `test-web` | isolar a área, como na CI |
+| `test-integration` | testcontainers, requer Docker rodando |
+| `e2e` | Playwright, requer a stack de pé |
+| `run` / `web` | só a API ou só o front, para depurar um lado |
+| `db-up` / `db-down` | Postgres local |
+| `db-reset` | recria o banco local do zero (**apaga os dados locais**) |
+| `clean` | remove binário e build do front; preserva `.gitkeep` e `node_modules` |
+
+Regras que valem para esta tabela:
+
+- `make help` é a lista autoritativa; alvo novo entra aqui e no `help` no mesmo PR.
+- Alvo com sufixo `-check` **falha** e é o que a CI usa; alvo `-help` **relata** e retorna 0,
+  mesmo com ambiente inválido.
+- Alvo que precisa de Docker ou `.env` falha com mensagem dizendo o que falta.
 
 ## Front embutido
 
@@ -92,6 +106,18 @@ Duas consequências para quem mexe aqui:
 
 O job `contrato` da CI roda `make generate` e falha se o gerado divergir do contrato.
 Nunca edite o código gerado à mão.
+
+## Configuração
+
+Não existe default no código: variável ausente derruba a subida com todos os erros juntos
+(ADR-022). O valor de desenvolvimento vive no `.env.example`, e o contrato de cada variável
+vive em `apps/api/internal/config/spec.go`.
+
+- variável nova entra em `spec.go` **e** no `.env.example` no mesmo PR;
+- `make config-help` mostra o que cada variável aceita, o valor do exemplo e o valor em uso;
+- `make config-check` valida o ambiente; a CI roda o mesmo alvo contra um `.env` copiado do
+  exemplo;
+- segredo nunca aparece: no help vira `***`, e no `.env.example` fica vazio.
 
 ## Convenções
 

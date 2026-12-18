@@ -1,48 +1,69 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
-func TestCarregarErrosAgregados(t *testing.T) {
-	t.Setenv("DATABASE_URL", "")
+func TestLoadAgregaTodosOsErros(t *testing.T) {
+	limparAmbiente(t)
 	t.Setenv("SCHOOL_TIMEZONE", "BRT")
 	t.Setenv("LOG_LEVEL", "verbose")
+	t.Setenv("FOLLOWUP_WORKER_ENABLED", "sim")
 
 	_, err := Load()
 	if err == nil {
 		t.Fatal("esperava erro de configuração")
 	}
+
 	msg := err.Error()
-	for _, esperado := range []string{"DATABASE_URL", "SCHOOL_TIMEZONE", "LOG_LEVEL"} {
-		if !contem(msg, esperado) {
+	for _, esperado := range []string{"DATABASE_URL", "SCHOOL_TIMEZONE", "LOG_LEVEL", "FOLLOWUP_WORKER_ENABLED"} {
+		if !strings.Contains(msg, esperado) {
 			t.Errorf("mensagem deveria citar %q; recebido: %s", esperado, msg)
 		}
 	}
 }
 
-func TestCarregarPadroes(t *testing.T) {
-	t.Setenv("DATABASE_URL", "postgres://local")
-	t.Setenv("SCHOOL_TIMEZONE", "America/Sao_Paulo")
-	t.Setenv("WA_PROVIDER", "")
-	t.Setenv("WA_TOKEN", "")
-	t.Setenv("WA_HMAC_SECRET", "")
+func TestLoadValorOfensorNaMensagem(t *testing.T) {
+	limparAmbiente(t)
+	for nome, valor := range exemplo(t) {
+		t.Setenv(nome, valor)
+	}
+	t.Setenv("PORT", "oitenta")
 
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("não esperava erro: %v", err)
-	}
-	if cfg.Port != "8080" {
-		t.Errorf("porta padrão: esperado 8080, recebido %s", cfg.Port)
-	}
-	if cfg.SchoolTimezone.String() != "America/Sao_Paulo" {
-		t.Errorf("fuso: recebido %s", cfg.SchoolTimezone)
+	_, err := Load()
+	if err == nil || !strings.Contains(err.Error(), `"oitenta"`) {
+		t.Fatalf("erro deveria citar o valor ofensor; recebido: %v", err)
 	}
 }
 
-func contem(s, sub string) bool {
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if s[i:i+len(sub)] == sub {
-			return true
+func TestCanalExigeCredenciaisQuandoLigado(t *testing.T) {
+	limparAmbiente(t)
+	for nome, valor := range exemplo(t) {
+		t.Setenv(nome, valor)
+	}
+	t.Setenv("WA_PROVIDER", "pilot")
+
+	_, err := Load()
+	if err == nil {
+		t.Fatal("canal ligado sem token deveria falhar")
+	}
+	for _, esperado := range []string{"WA_TOKEN", "WA_HMAC_SECRET", "WA_PHONE_NUMBER_ID", "WA_WABA_ID"} {
+		if !strings.Contains(err.Error(), esperado) {
+			t.Errorf("erro deveria citar %s: %v", esperado, err)
 		}
 	}
-	return false
+}
+
+func TestIALigaAsDuasOuNenhuma(t *testing.T) {
+	limparAmbiente(t)
+	for nome, valor := range exemplo(t) {
+		t.Setenv(nome, valor)
+	}
+	t.Setenv("LLM_API_KEY", "chave")
+
+	_, err := Load()
+	if err == nil || !strings.Contains(err.Error(), "LLM_MODEL") {
+		t.Fatalf("chave sem modelo deveria falhar; recebido: %v", err)
+	}
 }
