@@ -85,14 +85,23 @@ func TestReadyFlagsMissingCredential(t *testing.T) {
 	}
 }
 
-func TestLiveDoesNotDependOnDatabase(t *testing.T) {
+func TestLiveReportsProcessOnly(t *testing.T) {
 	h := routerForTest(t, nil, nil, &fakeChecker{err: errors.New("sem db")})
 	rec := doGet(h, "/health/live")
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("liveness não pode depender de dependência: veio %d", rec.Code)
 	}
-	if body := rec.Body.String(); body != "" {
-		t.Errorf("liveness responde 200 e nada mais; veio %q", body)
+
+	var body liveReport
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("liveness deveria devolver JSON: %v (%s)", err, rec.Body.String())
+	}
+	if body.Status != stateOK {
+		t.Fatalf("status deveria ser %q: %s", stateOK, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "dependencies") {
+		t.Errorf("liveness não carrega dependência: %s", rec.Body.String())
 	}
 }
 

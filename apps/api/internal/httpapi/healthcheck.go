@@ -26,6 +26,12 @@ type healthReport struct {
 	Dependencies map[string]string `json:"dependencies"`
 }
 
+// liveReport responde só "estou vivo". Sem versão, uptime ou dependência: campo novo aqui
+// vira contrato e, pior, motivo para o orquestrador reiniciar processo saudável.
+type liveReport struct {
+	Status string `json:"status"`
+}
+
 func readyHandler(cfg *config.Config, log *slog.Logger, db HealthChecker) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		ctx, cancel := context.WithTimeout(c.Request().Context(), 2*time.Second)

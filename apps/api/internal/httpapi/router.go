@@ -39,7 +39,7 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db HealthChecker) *echo.Ech
 
 	// Vivo é o processo, e só: liveness que depende de banco reinicia o que está saudável.
 	e.GET("/health/live", func(c echo.Context) error {
-		return c.NoContent(http.StatusOK)
+		return c.JSON(http.StatusOK, liveReport{Status: stateOK})
 	})
 
 	e.GET("/health/ready", readyHandler(cfg, log, db))
