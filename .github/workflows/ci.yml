@@ -21,8 +21,17 @@ jobs:
         with:
           go-version: "1.27"
           cache-dependency-path: apps/api/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
       - run: make lint-api
       - run: make test-api
+      # O binário de produção carrega o front embutido (ADR-020): o build real é o que
+      # prova que o embed funciona, não o `go build` com o placeholder no lugar.
+      - run: make build
 
   web:
     runs-on: ubuntu-latest

@@ -5,6 +5,7 @@ SHELL := /bin/bash
 API_DIR := apps/api
 WEB_DIR := apps/web
 REDOCLY := @redocly/cli@2.96.0
+FRONT_EMBUTIDO := $(API_DIR)/internal/webui/dist
 
 # Versões fixas: gerador que muda sozinho quebra a CI sem commit.
 OAPI_CODEGEN := github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0
@@ -90,6 +91,24 @@ test-integration: ## Testes de integração (Docker/testcontainers)
 e2e: ## Playwright (requer API de pé)
 	cd $(WEB_DIR) && npx playwright test
 
+.PHONY: web-build
+web-build: ## Build do front para embutir no binário
+	npm --workspace $(WEB_DIR) run build
+
+.PHONY: build
+build: web-build ## Binário único com o front embutido
+	@mkdir -p $(FRONT_EMBUTIDO)
+	@find $(FRONT_EMBUTIDO) -mindepth 1 ! -name .gitkeep -delete
+	@cp -R $(WEB_DIR)/dist/. $(FRONT_EMBUTIDO)/
+	@test -f $(FRONT_EMBUTIDO)/index.html || (echo "front não gerado: 'make web-build' falhou"; exit 1)
+	cd $(API_DIR) && go build -trimpath -ldflags "-s -w" -o bin/prospecta ./cmd/api
+	@echo "binário em $(API_DIR)/bin/prospecta"
+
+.PHONY: start
+start: ## Roda o binário de build
+	@test -x $(API_DIR)/bin/prospecta || (echo "binário ausente: rode 'make build'"; exit 1)
+	$(API_DIR)/bin/prospecta
+
 .PHONY: run
 run: ## Sobe só a API em modo dev
 	cd $(API_DIR) && go run ./cmd/api
@@ -116,3 +135,4 @@ db-reset: ## Recria o banco local do zero (apaga os dados locais)
 .PHONY: clean
 clean: ## Remove binário e build do front (mantém node_modules)
 	rm -rf $(API_DIR)/bin $(WEB_DIR)/dist
+	@find $(FRONT_EMBUTIDO) -mindepth 1 ! -name .gitkeep -delete 2>/dev/null || true

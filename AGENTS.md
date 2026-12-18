@@ -61,6 +61,8 @@ make format           # escreve formatação e corrige lint
 make lint             # vet, gofmt, eslint, tsc (não escreve)
 make test             # unitário
 make test-integration # testcontainers, requer Docker rodando
+make build            # binário único com o front embutido (apps/api/bin/prospecta)
+make start            # roda o binário de build
 make run / make web   # só a API ou só o front, para depurar um lado
 make db-up / db-down  # Postgres local
 make db-reset         # recria o banco local do zero (apaga os dados locais)
@@ -68,6 +70,18 @@ make db-reset         # recria o banco local do zero (apaga os dados locais)
 
 `make help` é a lista autoritativa; se um alvo citado aqui não existir, corrija este
 arquivo.
+
+## Front embutido
+
+Em produção o front não é servido por outro processo: o `dist` do `apps/web` é embutido no
+binário da API com `go:embed` ([ADR-020](../avantpro-architecture/products/prospecta/adr/020-front-embutido-no-binario.md)).
+Duas consequências para quem mexe aqui:
+
+- `apps/api/internal/webui/dist/` só tem `.gitkeep` no repositório. O conteúdo é gerado por
+  `make build` e **não** é versionado. `go build` com o placeholder compila, mas o binário
+  responde 404 em toda tela — por isso a validação é `make build`.
+- O fallback da SPA nunca responde por `/api`, `/health` ou `/webhooks`: rota de API errada
+  precisa dar 404 de API, não HTML 200.
 
 ## Contrato primeiro
 
