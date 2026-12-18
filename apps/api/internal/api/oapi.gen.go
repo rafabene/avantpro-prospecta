@@ -44,6 +44,57 @@ func (e ConversaEstado) Valid() bool {
 	}
 }
 
+// Defines values for HealthReportDependencies.
+const (
+	HealthReportDependenciesFail HealthReportDependencies = "fail"
+	HealthReportDependenciesOk   HealthReportDependencies = "ok"
+)
+
+// Valid indicates whether the value is a known member of the HealthReportDependencies enum.
+func (e HealthReportDependencies) Valid() bool {
+	switch e {
+	case HealthReportDependenciesFail:
+		return true
+	case HealthReportDependenciesOk:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HealthReportStatus.
+const (
+	HealthReportStatusFail HealthReportStatus = "fail"
+	HealthReportStatusOk   HealthReportStatus = "ok"
+)
+
+// Valid indicates whether the value is a known member of the HealthReportStatus enum.
+func (e HealthReportStatus) Valid() bool {
+	switch e {
+	case HealthReportStatusFail:
+		return true
+	case HealthReportStatusOk:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HealthStatusStatus.
+const (
+	HealthStatusStatusOk HealthStatusStatus = "ok"
+)
+
+// Valid indicates whether the value is a known member of the HealthStatusStatus enum.
+func (e HealthStatusStatus) Valid() bool {
+	switch e {
+	case HealthStatusStatusOk:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListConversationsParamsEstado.
 const (
 	ListConversationsParamsEstadoAguardandoHumano ListConversationsParamsEstado = "aguardando_humano"
@@ -80,6 +131,26 @@ type Conversa struct {
 
 // ConversaEstado defines model for Conversa.Estado.
 type ConversaEstado string
+
+// HealthReport defines model for HealthReport.
+type HealthReport struct {
+	Dependencies map[string]HealthReportDependencies `json:"dependencies"`
+	Status       HealthReportStatus                  `json:"status"`
+}
+
+// HealthReportDependencies defines model for HealthReport.Dependencies.
+type HealthReportDependencies string
+
+// HealthReportStatus defines model for HealthReport.Status.
+type HealthReportStatus string
+
+// HealthStatus defines model for HealthStatus.
+type HealthStatus struct {
+	Status HealthStatusStatus `json:"status"`
+}
+
+// HealthStatusStatus defines model for HealthStatus.Status.
+type HealthStatusStatus string
 
 // Pagination defines model for Pagination.
 type Pagination struct {
@@ -150,6 +221,12 @@ type ServerInterface interface {
 	// CreateSession Inicia sessão
 	// (POST /api/v1/sessions)
 	CreateSession(ctx echo.Context) error
+	// GetLiveness Processo está vivo
+	// (GET /health/live)
+	GetLiveness(ctx echo.Context) error
+	// GetReadiness Pode receber tráfego
+	// (GET /health/ready)
+	GetReadiness(ctx echo.Context) error
 	// VerifyWebhook Verificação do webhook do provedor
 	// (GET /webhooks/whatsapp)
 	VerifyWebhook(ctx echo.Context, params VerifyWebhookParams) error
@@ -226,6 +303,24 @@ func (w *ServerInterfaceWrapper) CreateSession(ctx echo.Context) error {
 
 	// Invoke the callback with all the unmarshaled arguments
 	err = w.Handler.CreateSession(ctx)
+	return err
+}
+
+// GetLiveness converts echo context to params.
+func (w *ServerInterfaceWrapper) GetLiveness(ctx echo.Context) error {
+	var err error
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.GetLiveness(ctx)
+	return err
+}
+
+// GetReadiness converts echo context to params.
+func (w *ServerInterfaceWrapper) GetReadiness(ctx echo.Context) error {
+	var err error
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.GetReadiness(ctx)
 	return err
 }
 
@@ -317,6 +412,8 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 		Handler: si,
 	}
 
+	router.GET(options.BaseURL+"/health/live", wrapper.GetLiveness, options.OperationMiddlewares["getLiveness"]...)
+	router.GET(options.BaseURL+"/health/ready", wrapper.GetReadiness, options.OperationMiddlewares["getReadiness"]...)
 	router.DELETE(options.BaseURL+"/api/v1/sessions", wrapper.DeleteSession, options.OperationMiddlewares["deleteSession"]...)
 	router.POST(options.BaseURL+"/api/v1/sessions", wrapper.CreateSession, options.OperationMiddlewares["createSession"]...)
 	router.GET(options.BaseURL+"/api/v1/conversas", wrapper.ListConversations, options.OperationMiddlewares["listConversations"]...)
@@ -331,30 +428,35 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,
