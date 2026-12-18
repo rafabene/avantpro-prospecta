@@ -4,7 +4,7 @@
  */
 
 export interface paths {
-    "/api/v1/sessao": {
+    "/api/v1/sessions": {
         parameters: {
             query?: never;
             header?: never;
@@ -14,9 +14,9 @@ export interface paths {
         get?: never;
         put?: never;
         /** Inicia sessão */
-        post: operations["iniciaSessao"];
+        post: operations["createSession"];
         /** Encerra a sessão atual */
-        delete: operations["encerraSessao"];
+        delete: operations["deleteSession"];
         options?: never;
         head?: never;
         patch?: never;
@@ -30,7 +30,7 @@ export interface paths {
             cookie?: never;
         };
         /** Lista conversas da inbox por tempo de espera */
-        get: operations["listaConversas"];
+        get: operations["listConversations"];
         put?: never;
         post?: never;
         delete?: never;
@@ -49,7 +49,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Atendente assume a conversa (atômico) */
-        post: operations["assumeConversa"];
+        post: operations["claimConversation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -64,13 +64,13 @@ export interface paths {
             cookie?: never;
         };
         /** Verificação do webhook do provedor */
-        get: operations["verificaWebhook"];
+        get: operations["verifyWebhook"];
         put?: never;
         /**
          * Evento recebido do provedor
          * @description Responde 200 em menos de 5 s; processamento é assíncrono. Assinatura validada por HMAC do corpo cru.
          */
-        post: operations["recebeEventoWebhook"];
+        post: operations["receiveWebhookEvent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -95,12 +95,12 @@ export interface components {
             /** Format: date-time */
             aguardando_desde?: string | null;
         };
-        Paginacao: {
+        Pagination: {
             page: number;
             per_page: number;
             total: number;
         };
-        Problema: {
+        Problem: {
             type: string;
             title: string;
             status: number;
@@ -117,12 +117,12 @@ export interface components {
     };
     responses: {
         /** @description Erro no formato RFC 9457 */
-        Problema: {
+        Problem: {
             headers: {
                 [name: string]: unknown;
             };
             content: {
-                "application/problem+json": components["schemas"]["Problema"];
+                "application/problem+json": components["schemas"]["Problem"];
             };
         };
     };
@@ -133,7 +133,7 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    iniciaSessao: {
+    createSession: {
         parameters: {
             query?: never;
             header?: never;
@@ -145,7 +145,7 @@ export interface operations {
                 "application/json": {
                     /** Format: email */
                     email: string;
-                    senha: string;
+                    password: string;
                 };
             };
         };
@@ -158,11 +158,11 @@ export interface operations {
                 };
                 content?: never;
             };
-            401: components["responses"]["Problema"];
-            429: components["responses"]["Problema"];
+            401: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
         };
     };
-    encerraSessao: {
+    deleteSession: {
         parameters: {
             query?: never;
             header?: never;
@@ -178,10 +178,10 @@ export interface operations {
                 };
                 content?: never;
             };
-            401: components["responses"]["Problema"];
+            401: components["responses"]["Problem"];
         };
     };
-    listaConversas: {
+    listConversations: {
         parameters: {
             query?: {
                 estado?: "bot" | "aguardando_humano" | "humano" | "encerrada";
@@ -202,14 +202,14 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: components["schemas"]["Conversa"][];
-                        meta: components["schemas"]["Paginacao"];
+                        meta: components["schemas"]["Pagination"];
                     };
                 };
             };
-            401: components["responses"]["Problema"];
+            401: components["responses"]["Problem"];
         };
     };
-    assumeConversa: {
+    claimConversation: {
         parameters: {
             query?: never;
             header?: never;
@@ -229,19 +229,19 @@ export interface operations {
                     "application/json": components["schemas"]["Conversa"];
                 };
             };
-            404: components["responses"]["Problema"];
+            404: components["responses"]["Problem"];
             /** @description Outro atendente já assumiu */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problema"];
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
     };
-    verificaWebhook: {
+    verifyWebhook: {
         parameters: {
             query?: {
                 "hub.mode"?: string;
@@ -261,10 +261,10 @@ export interface operations {
                 };
                 content?: never;
             };
-            403: components["responses"]["Problema"];
+            403: components["responses"]["Problem"];
         };
     };
-    recebeEventoWebhook: {
+    receiveWebhookEvent: {
         parameters: {
             query?: never;
             header?: never;
@@ -286,7 +286,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            401: components["responses"]["Problema"];
+            401: components["responses"]["Problem"];
         };
     };
 }

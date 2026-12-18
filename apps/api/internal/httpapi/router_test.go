@@ -15,79 +15,79 @@ import (
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/config"
 )
 
-type verificadorFalso struct{ err error }
+type fakeChecker struct{ err error }
 
-func (v *verificadorFalso) Ping(context.Context) error { return v.err }
+func (v *fakeChecker) Ping(context.Context) error { return v.err }
 
-func roteadorDeTeste(t *testing.T, log *slog.Logger, cfg *config.Config, v Verificador) http.Handler {
+func routerForTest(t *testing.T, log *slog.Logger, cfg *config.Config, v HealthChecker) http.Handler {
 	t.Helper()
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	if cfg == nil {
-		cfg = &config.Config{OrigemCORS: "http://localhost:5173"}
+		cfg = &config.Config{CORSOrigin: "http://localhost:5173"}
 	}
-	return NovoRoteador(cfg, log, v)
+	return NewRouter(cfg, log, v)
 }
 
-func pedir(h http.Handler, alvo string) *httptest.ResponseRecorder {
+func doGet(h http.Handler, alvo string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, alvo, nil))
 	return rec
 }
 
-func lerSaude(t *testing.T, rec *httptest.ResponseRecorder) saude {
+func readHealth(t *testing.T, rec *httptest.ResponseRecorder) healthReport {
 	t.Helper()
-	var relatorio saude
-	if err := json.Unmarshal(rec.Body.Bytes(), &relatorio); err != nil {
+	var report healthReport
+	if err := json.Unmarshal(rec.Body.Bytes(), &report); err != nil {
 		t.Fatalf("resposta de prontidão deveria ser JSON: %v (%s)", err, rec.Body.String())
 	}
-	return relatorio
+	return report
 }
 
-func TestReadyReportaDependenciaEVoltaSozinho(t *testing.T) {
-	banco := &verificadorFalso{err: errors.New("conexão recusada")}
-	h := roteadorDeTeste(t, nil, nil, banco)
+func TestReadyReportsDependencyAndRecovers(t *testing.T) {
+	db := &fakeChecker{err: errors.New("conexão recusada")}
+	h := routerForTest(t, nil, nil, db)
 
-	rec := pedir(h, "/health/ready")
+	rec := doGet(h, "/health/ready")
 	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("sem banco, esperava 503, veio %d", rec.Code)
+		t.Fatalf("sem db, esperava 503, veio %d", rec.Code)
 	}
-	relatorio := lerSaude(t, rec)
-	if relatorio.Status != estadoFalha || relatorio.Dependencias["banco"] != estadoFalha {
-		t.Fatalf("relatório deveria acusar falha do banco: %+v", relatorio)
+	report := readHealth(t, rec)
+	if report.Status != stateFailure || report.Dependencies["database"] != stateFailure {
+		t.Fatalf("relatório deveria acusar falha do db: %+v", report)
 	}
 	if strings.Contains(rec.Body.String(), "recusada") {
 		t.Fatalf("resposta não pode vazar erro interno: %s", rec.Body.String())
 	}
 
-	banco.err = nil
-	rec = pedir(h, "/health/ready")
+	db.err = nil
+	rec = doGet(h, "/health/ready")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("com banco de volta, esperava 200, veio %d", rec.Code)
+		t.Fatalf("com db de volta, esperava 200, veio %d", rec.Code)
 	}
-	if relatorio := lerSaude(t, rec); relatorio.Status != estadoOK {
-		t.Fatalf("relatório deveria estar ok: %+v", relatorio)
+	if report := readHealth(t, rec); report.Status != stateOK {
+		t.Fatalf("relatório deveria estar ok: %+v", report)
 	}
 }
 
-func TestReadyAcusaCredencialAusenteComCanalConfigurado(t *testing.T) {
-	cfg := &config.Config{OrigemCORS: "http://localhost:5173", ProvedorCanal: "pilot"}
-	h := roteadorDeTeste(t, nil, cfg, &verificadorFalso{})
+func TestReadyFlagsMissingCredential(t *testing.T) {
+	cfg := &config.Config{CORSOrigin: "http://localhost:5173", ChannelProvider: "pilot"}
+	h := routerForTest(t, nil, cfg, &fakeChecker{})
 
-	rec := pedir(h, "/health/ready")
+	rec := doGet(h, "/health/ready")
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("credencial ausente com canal configurado, esperava 503, veio %d", rec.Code)
 	}
-	relatorio := lerSaude(t, rec)
-	if relatorio.Dependencias["banco"] != estadoOK || relatorio.Dependencias["credencial"] != estadoFalha {
-		t.Fatalf("só a credencial deveria falhar: %+v", relatorio)
+	report := readHealth(t, rec)
+	if report.Dependencies["database"] != stateOK || report.Dependencies["credential"] != stateFailure {
+		t.Fatalf("só a credencial deveria falhar: %+v", report)
 	}
 }
 
-func TestLiveNaoDependeDoBanco(t *testing.T) {
-	h := roteadorDeTeste(t, nil, nil, &verificadorFalso{err: errors.New("sem banco")})
-	rec := pedir(h, "/health/live")
+func TestLiveDoesNotDependOnDatabase(t *testing.T) {
+	h := routerForTest(t, nil, nil, &fakeChecker{err: errors.New("sem db")})
+	rec := doGet(h, "/health/live")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("liveness não pode depender de dependência: veio %d", rec.Code)
 	}
@@ -96,15 +96,15 @@ func TestLiveNaoDependeDoBanco(t *testing.T) {
 	}
 }
 
-func TestLogEstruturadoTemRequestID(t *testing.T) {
+func TestStructuredLogHasRequestID(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&buf, nil))
-	h := roteadorDeTeste(t, log, nil, &verificadorFalso{})
+	h := routerForTest(t, log, nil, &fakeChecker{})
 
-	pedir(h, "/health/live")
+	doGet(h, "/health/live")
 
 	linha := buf.String()
-	for _, campo := range []string{`"request_id"`, `"method"`, `"path"`, `"http_status"`, `"duracao_ms"`} {
+	for _, campo := range []string{`"request_id"`, `"method"`, `"path"`, `"http_status"`, `"duration_ms"`} {
 		if !strings.Contains(linha, campo) {
 			t.Errorf("log deveria conter %s; recebido: %s", campo, linha)
 		}
@@ -114,8 +114,8 @@ func TestLogEstruturadoTemRequestID(t *testing.T) {
 	}
 }
 
-func TestCabecalhosDeSeguranca(t *testing.T) {
-	rec := pedir(roteadorDeTeste(t, nil, nil, &verificadorFalso{}), "/health/live")
+func TestSecurityHeaders(t *testing.T) {
+	rec := doGet(routerForTest(t, nil, nil, &fakeChecker{}), "/health/live")
 	for cabecalho, esperado := range map[string]string{
 		"X-Content-Type-Options": "nosniff",
 		"Referrer-Policy":        "no-referrer",

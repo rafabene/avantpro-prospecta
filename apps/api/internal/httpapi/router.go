@@ -15,51 +15,51 @@ import (
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/webui"
 )
 
-// Verificador é o que o /health/ready precisa checar.
-type Verificador interface {
+// HealthChecker é o que o /health/ready precisa checar.
+type HealthChecker interface {
 	Ping(ctx context.Context) error
 }
 
-// NovoRoteador devolve o Echo configurado.
-func NovoRoteador(cfg *config.Config, log *slog.Logger, banco Verificador) *echo.Echo {
+// NewRouter devolve o Echo configurado.
+func NewRouter(cfg *config.Config, log *slog.Logger, db HealthChecker) *echo.Echo {
 	e := echo.New()
 	e.HideBanner = true
 	e.HidePort = true
 
 	e.Use(middleware.Recover())
 	e.Use(middleware.RequestID())
-	e.Use(registroEstruturado(log))
+	e.Use(structuredLog(log))
 	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
-		AllowOrigins:     []string{cfg.OrigemCORS},
+		AllowOrigins:     []string{cfg.CORSOrigin},
 		AllowMethods:     []string{http.MethodGet, http.MethodPost, http.MethodPatch, http.MethodDelete},
 		AllowHeaders:     []string{"Content-Type", "X-CSRF-Token", "X-Request-Id"},
 		AllowCredentials: true,
 	}))
-	e.Use(cabecalhosSeguranca)
+	e.Use(securityHeaders)
 
 	// Vivo é o processo, e só: liveness que depende de banco reinicia o que está saudável.
 	e.GET("/health/live", func(c echo.Context) error {
 		return c.NoContent(http.StatusOK)
 	})
 
-	e.GET("/health/ready", prontoParaTrafego(cfg, log, banco))
+	e.GET("/health/ready", readyHandler(cfg, log, db))
 
 	// Rotas de negócio entram nos handlers gerados a partir do contrato.
-	grupo := e.Group("/api/v1")
-	grupo.GET("/ping", func(c echo.Context) error {
+	group := e.Group("/api/v1")
+	group.GET("/ping", func(c echo.Context) error {
 		return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
 	})
 
 	// Front embutido (ADR-020). Vem por último: rota de API tem precedência e o
 	// fallback da SPA não pode engolir /api, /health nem /webhooks.
-	front := webui.NovoHandler()
+	front := webui.NewHandler()
 	e.GET("/*", front)
 	e.HEAD("/*", front)
 
 	return e
 }
 
-func cabecalhosSeguranca(next echo.HandlerFunc) echo.HandlerFunc {
+func securityHeaders(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		h := c.Response().Header()
 		h.Set("X-Content-Type-Options", "nosniff")
@@ -69,7 +69,7 @@ func cabecalhosSeguranca(next echo.HandlerFunc) echo.HandlerFunc {
 	}
 }
 
-func registroEstruturado(log *slog.Logger) echo.MiddlewareFunc {
+func structuredLog(log *slog.Logger) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
 			ini := time.Now()
@@ -85,7 +85,7 @@ func registroEstruturado(log *slog.Logger) echo.MiddlewareFunc {
 				"method", c.Request().Method,
 				"path", c.Request().URL.Path,
 				"http_status", status,
-				"duracao_ms", time.Since(ini).Milliseconds(),
+				"duration_ms", time.Since(ini).Milliseconds(),
 				"request_id", c.Response().Header().Get(echo.HeaderXRequestID),
 			)
 			return err
@@ -93,4 +93,4 @@ func registroEstruturado(log *slog.Logger) echo.MiddlewareFunc {
 	}
 }
 
-var _ Verificador = (*store.Postgres)(nil)
+var _ HealthChecker = (*store.Postgres)(nil)

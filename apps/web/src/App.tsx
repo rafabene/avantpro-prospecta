@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { verificarSaude } from "./api/client";
+import { checkHealth } from "./api/client";
 
 export default function App() {
-  const saude = useQuery({ queryKey: ["saude"], queryFn: verificarSaude });
+  const health = useQuery({ queryKey: ["health"], queryFn: checkHealth });
 
   return (
     <main className="min-h-screen bg-neutral-950 p-8 text-neutral-100">
@@ -13,10 +13,10 @@ export default function App() {
 
       <section className="mt-6 rounded-lg border border-neutral-800 p-4">
         <h2 className="text-sm uppercase tracking-wide text-neutral-400">API</h2>
-        {saude.isLoading && <p className="mt-1">verificando…</p>}
-        {saude.isError && <p className="mt-1 text-red-400">falha ao consultar a API</p>}
-        {saude.data === "ok" && <p className="mt-1 text-emerald-400">pronta</p>}
-        {saude.data === "indisponivel" && (
+        {health.isLoading && <p className="mt-1">verificando…</p>}
+        {health.isError && <p className="mt-1 text-red-400">falha ao consultar a API</p>}
+        {health.data === "ok" && <p className="mt-1 text-emerald-400">pronta</p>}
+        {health.data === "unavailable" && (
           <p className="mt-1 text-amber-400">banco indisponível</p>
         )}
       </section>
