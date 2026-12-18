@@ -6,6 +6,12 @@
 
 <!-- Comando ou passo a passo. -->
 
+## Issue
+
+<!-- Mesmo repositório: `Closes #12` fecha no merge.
+     Issue de outro repositório (board do produto): `Refs rafabene/avantpro-architecture#42`
+     cria o vínculo, mas NÃO fecha — o fechamento é manual, com a evidência no comentário. -->
+
 ## Checklist
 
 - [ ] teste cobre o caminho feliz **e** o caso de recusa
@@ -14,5 +20,4 @@
 - [ ] migração com `down` testado, se mexeu no banco
 - [ ] nenhum segredo, PII ou `mediaLink` em log
 - [ ] título no padrão Conventional Commits (vira a mensagem do squash)
-
-Refs:
+- [ ] corpo vincula a issue (`Closes` no mesmo repositório, `Refs owner/repo#N` no board)
