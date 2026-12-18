@@ -261,13 +261,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Token inválido */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
+            403: components["responses"]["Problema"];
         };
     };
     recebeEventoWebhook: {
@@ -292,13 +286,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Assinatura inválida */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
+            401: components["responses"]["Problema"];
         };
     };
 }

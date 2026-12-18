@@ -116,7 +116,7 @@ paths:
         "200":
           description: Desafio devolvido
         "403":
-          description: Token inválido
+          $ref: "#/components/responses/Problema"
     post:
       operationId: recebeEventoWebhook
       summary: Evento recebido do provedor
@@ -135,7 +135,7 @@ paths:
         "200":
           description: Evento aceito ou ignorado
         "401":
-          description: Assinatura inválida
+          $ref: "#/components/responses/Problema"
 components:
   securitySchemes:
     sessao:
