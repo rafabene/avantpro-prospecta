@@ -37,19 +37,12 @@ func NovoRoteador(cfg *config.Config, log *slog.Logger, banco Verificador) *echo
 	}))
 	e.Use(cabecalhosSeguranca)
 
+	// Vivo é o processo, e só: liveness que depende de banco reinicia o que está saudável.
 	e.GET("/health/live", func(c echo.Context) error {
-		return c.String(http.StatusOK, "ok")
+		return c.NoContent(http.StatusOK)
 	})
 
-	e.GET("/health/ready", func(c echo.Context) error {
-		ctx, cancel := context.WithTimeout(c.Request().Context(), 2*time.Second)
-		defer cancel()
-		if err := banco.Ping(ctx); err != nil {
-			log.WarnContext(ctx, "prontidão falhou", "dependencia", "banco")
-			return c.String(http.StatusServiceUnavailable, "banco indisponível")
-		}
-		return c.String(http.StatusOK, "ok")
-	})
+	e.GET("/health/ready", prontoParaTrafego(cfg, log, banco))
 
 	// Rotas de negócio entram nos handlers gerados a partir do contrato.
 	grupo := e.Group("/api/v1")
