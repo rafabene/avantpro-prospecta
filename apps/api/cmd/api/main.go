@@ -44,9 +44,17 @@ func executar() error {
 
 	banco, err := store.Conectar(ctx, cfg.DatabaseURL)
 	if err != nil {
-		return fmt.Errorf("conectar no banco: %w", err)
+		return fmt.Errorf("abrir pool do banco: %w", err)
 	}
 	defer banco.Fechar()
+
+	// Banco fora do ar na subida não impede o processo de servir: /health/ready responde
+	// 503 e volta a 200 sozinho quando o banco responder. Só o DSN inválido derruba.
+	ctxProntidao, cancelarProntidao := context.WithTimeout(ctx, 2*time.Second)
+	if err := banco.Ping(ctxProntidao); err != nil {
+		log.WarnContext(ctx, "banco indisponível na subida; /health/ready vai reportar", "erro", err)
+	}
+	cancelarProntidao()
 
 	roteador := httpapi.NovoRoteador(cfg, log, banco)
 
