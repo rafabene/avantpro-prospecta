@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Prospecta — API</title>
+    <link rel="stylesheet" href="/api/docs/swagger-ui.css" />
+    <style>
+      body {
+        margin: 0;
+        background: #fafafa;
+      }
+      .aviso {
+        font-family: system-ui, sans-serif;
+        font-size: 13px;
+        padding: 8px 16px;
+        background: #fff8e1;
+        border-bottom: 1px solid #f0e0b0;
+        color: #4a3b00;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="aviso">
+      Documentação do contrato, disponível apenas com <code>ENVIRONMENT=development</code>.
+      A spec servida aqui é a que está embutida no binário.
+    </div>
+    <div id="swagger-ui"></div>
+    <script src="/api/docs/swagger-ui-bundle.js"></script>
+    <script>
+      window.ui = SwaggerUIBundle({
+        url: "/api/openapi.json",
+        dom_id: "#swagger-ui",
+        deepLinking: true,
+        withCredentials: true,
+        displayRequestDuration: true,
+      });
+    </script>
+  </body>
+</html>
