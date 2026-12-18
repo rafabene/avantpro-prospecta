@@ -9,11 +9,14 @@ código.
 ## Estrutura
 
 ```text
-apps/api/            # Go 1.27 + Echo + pgx
+apps/api/            # Go 1.27 + Echo + pgx; serve o front embutido em produção
 apps/web/            # React + Vite + TS
 packages/contracts/  # OpenAPI: fonte da verdade dos tipos
 tools/               # config de geração de código
 ```
+
+Em produção é **um binário**: `make build` compila o front e embute o `dist` na API, numa
+origem só. Em desenvolvimento o Vite roda separado, com proxy para `/api`.
 
 ## Como rodar
 
