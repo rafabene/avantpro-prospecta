@@ -29,6 +29,7 @@ jobs:
       - run: npm ci
       - run: make lint-api
       - run: make test-api
+      - run: make test-integration
       # O .env.example é o contrato de desenvolvimento: se ele não passa na validação, o
       # clone novo quebra no primeiro `make dev`.
       - name: .env.example é configuração válida

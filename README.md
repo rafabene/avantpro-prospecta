@@ -69,7 +69,9 @@ resultado — a CI falha se contrato e código gerado divergirem.
 
 ```bash
 make test           # unitário
-make test-integration   # requer Docker (testcontainers)
+make test-integration   # Postgres em container descartável (testcontainers)
+make migrate-up     # aplica migrações embutidas
+make migrate-down   # reverte a última
 make e2e            # Playwright, requer API de pé
 ```
 

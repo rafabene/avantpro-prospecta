@@ -1,0 +1,2 @@
+# Migrações SQL embutidas no binário (goose).
+# A primeira migração de negócio entra junto com a primeira tabela; até lá, up/down é no-op.

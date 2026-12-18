@@ -70,6 +70,7 @@ lint: lint-api lint-web ## Verifica estilo, tipos e análise estática (não esc
 .PHONY: lint-api
 lint-api: ## Lint só da API
 	cd $(API_DIR) && go vet ./...
+	cd $(API_DIR) && go vet -tags=integration ./...
 	cd $(API_DIR) && test -z "$$(gofmt -l .)" || (echo "gofmt pendente: rode 'make format'"; gofmt -l .; exit 1)
 
 .PHONY: lint-web
@@ -94,7 +95,9 @@ test-web: ## Teste unitário só do front
 
 .PHONY: test-integration
 test-integration: ## Testes de integração (Docker/testcontainers)
-	cd $(API_DIR) && go test -tags=integration ./...
+	@# Ryuk (reaper do testcontainers) falha em Podman, que é o Docker deste ambiente; o
+	@# próprio teste termina o container com CleanupContainer. No CI o runner é efêmero.
+	cd $(API_DIR) && TESTCONTAINERS_RYUK_DISABLED=true go test -tags=integration ./...
 
 .PHONY: e2e
 e2e: ## Playwright (requer API de pé)
@@ -134,6 +137,18 @@ db-up: ## Sobe o Postgres local
 .PHONY: db-down
 db-down: ## Derruba o Postgres local
 	docker compose down
+
+.PHONY: migrate-up
+migrate-up: ## Aplica as migrações embutidas
+	cd $(API_DIR) && go run ./cmd/migrate up
+
+.PHONY: migrate-down
+migrate-down: ## Reverte a última migração
+	cd $(API_DIR) && go run ./cmd/migrate down
+
+.PHONY: migrate-status
+migrate-status: ## Mostra o estado das migrações
+	cd $(API_DIR) && go run ./cmd/migrate status
 
 .PHONY: db-reset
 db-reset: ## Recria o banco local do zero (apaga os dados locais)
