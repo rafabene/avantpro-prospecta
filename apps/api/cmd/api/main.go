@@ -24,62 +24,62 @@ func main() {
 	_ = godotenv.Load("../../.env")
 	_ = godotenv.Load(".env")
 
-	if err := executar(); err != nil {
+	if err := run(); err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		os.Exit(1)
 	}
 }
 
-func executar() error {
-	cfg, err := config.Carregar()
+func run() error {
+	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}
 
-	log := logging.Novo(cfg.Environment, cfg.LogLevel)
+	log := logging.New(cfg.Environment, cfg.LogLevel)
 	slog.SetDefault(log)
 
-	ctx, parar := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer parar()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
-	banco, err := store.Conectar(ctx, cfg.DatabaseURL)
+	db, err := store.Connect(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return fmt.Errorf("abrir pool do banco: %w", err)
 	}
-	defer banco.Fechar()
+	defer db.Close()
 
 	// Banco fora do ar na subida não impede o processo de servir: /health/ready responde
 	// 503 e volta a 200 sozinho quando o banco responder. Só o DSN inválido derruba.
-	ctxProntidao, cancelarProntidao := context.WithTimeout(ctx, 2*time.Second)
-	if err := banco.Ping(ctxProntidao); err != nil {
-		log.WarnContext(ctx, "banco indisponível na subida; /health/ready vai reportar", "erro", err)
+	pingCtx, cancelPing := context.WithTimeout(ctx, 2*time.Second)
+	if err := db.Ping(pingCtx); err != nil {
+		log.WarnContext(ctx, "banco indisponível na subida; /health/ready vai reportar", "error", err)
 	}
-	cancelarProntidao()
+	cancelPing()
 
-	roteador := httpapi.NovoRoteador(cfg, log, banco)
+	router := httpapi.NewRouter(cfg, log, db)
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           roteador,
+		Handler:           router,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
-	erros := make(chan error, 1)
+	srvErr := make(chan error, 1)
 	go func() {
-		log.Info("api iniciada", "porta", cfg.Port, "ambiente", cfg.Environment, "fuso", cfg.FusoEscola.String())
+		log.Info("api iniciada", "port", cfg.Port, "environment", cfg.Environment, "timezone", cfg.SchoolTimezone.String())
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			erros <- err
+			srvErr <- err
 		}
 	}()
 
 	select {
-	case err := <-erros:
+	case err := <-srvErr:
 		return err
 	case <-ctx.Done():
-		log.Info("encerrando", "motivo", "sinal")
+		log.Info("encerrando", "reason", "sinal")
 	}
 
-	ctxSaida, cancelar := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancelar()
-	return srv.Shutdown(ctxSaida)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return srv.Shutdown(shutdownCtx)
 }

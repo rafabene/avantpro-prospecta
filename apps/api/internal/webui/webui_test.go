@@ -26,17 +26,17 @@ func chamar(t *testing.T, fsys fstest.MapFS, metodo, alvo string) *httptest.Resp
 	e := echo.New()
 	req := httptest.NewRequest(metodo, alvo, nil)
 	rec := httptest.NewRecorder()
-	if err := novoHandler(fsys)(e.NewContext(req, rec)); err != nil {
+	if err := newHandler(fsys)(e.NewContext(req, rec)); err != nil {
 		e.DefaultHTTPErrorHandler(err, e.NewContext(req, rec))
 	}
 	return rec
 }
 
 func TestDisponivelDependeDoIndex(t *testing.T) {
-	if disponivelEm(semFront()) {
+	if availableIn(semFront()) {
 		t.Fatal("placeholder não é front: Disponivel deveria ser falso")
 	}
-	if !disponivelEm(comFront()) {
+	if !availableIn(comFront()) {
 		t.Fatal("com index.html, Disponivel deveria ser verdadeiro")
 	}
 }

@@ -44,24 +44,24 @@ func (e ConversaEstado) Valid() bool {
 	}
 }
 
-// Defines values for ListaConversasParamsEstado.
+// Defines values for ListConversationsParamsEstado.
 const (
-	ListaConversasParamsEstadoAguardandoHumano ListaConversasParamsEstado = "aguardando_humano"
-	ListaConversasParamsEstadoBot              ListaConversasParamsEstado = "bot"
-	ListaConversasParamsEstadoEncerrada        ListaConversasParamsEstado = "encerrada"
-	ListaConversasParamsEstadoHumano           ListaConversasParamsEstado = "humano"
+	ListConversationsParamsEstadoAguardandoHumano ListConversationsParamsEstado = "aguardando_humano"
+	ListConversationsParamsEstadoBot              ListConversationsParamsEstado = "bot"
+	ListConversationsParamsEstadoEncerrada        ListConversationsParamsEstado = "encerrada"
+	ListConversationsParamsEstadoHumano           ListConversationsParamsEstado = "humano"
 )
 
-// Valid indicates whether the value is a known member of the ListaConversasParamsEstado enum.
-func (e ListaConversasParamsEstado) Valid() bool {
+// Valid indicates whether the value is a known member of the ListConversationsParamsEstado enum.
+func (e ListConversationsParamsEstado) Valid() bool {
 	switch e {
-	case ListaConversasParamsEstadoAguardandoHumano:
+	case ListConversationsParamsEstadoAguardandoHumano:
 		return true
-	case ListaConversasParamsEstadoBot:
+	case ListConversationsParamsEstadoBot:
 		return true
-	case ListaConversasParamsEstadoEncerrada:
+	case ListConversationsParamsEstadoEncerrada:
 		return true
-	case ListaConversasParamsEstadoHumano:
+	case ListConversationsParamsEstadoHumano:
 		return true
 	default:
 		return false
@@ -81,15 +81,15 @@ type Conversa struct {
 // ConversaEstado defines model for Conversa.Estado.
 type ConversaEstado string
 
-// Paginacao defines model for Paginacao.
-type Paginacao struct {
+// Pagination defines model for Pagination.
+type Pagination struct {
 	Page    int `json:"page"`
 	PerPage int `json:"per_page"`
 	Total   int `json:"total"`
 }
 
-// Problema defines model for Problema.
-type Problema struct {
+// Problem defines model for Problem.
+type Problem struct {
 	// Code código estável do catálogo de erros
 	Code   string  `json:"code"`
 	Detail *string `json:"detail,omitempty"`
@@ -104,58 +104,58 @@ type Problema struct {
 	Type     string  `json:"type"`
 }
 
-// ListaConversasParams defines parameters for ListaConversas.
-type ListaConversasParams struct {
-	Estado  *ListaConversasParamsEstado `form:"estado,omitempty" json:"estado,omitempty"`
-	Page    *int                        `form:"page,omitempty" json:"page,omitempty"`
-	PerPage *int                        `form:"per_page,omitempty" json:"per_page,omitempty"`
+// ListConversationsParams defines parameters for ListConversations.
+type ListConversationsParams struct {
+	Estado  *ListConversationsParamsEstado `form:"estado,omitempty" json:"estado,omitempty"`
+	Page    *int                           `form:"page,omitempty" json:"page,omitempty"`
+	PerPage *int                           `form:"per_page,omitempty" json:"per_page,omitempty"`
 }
 
-// ListaConversasParamsEstado defines parameters for ListaConversas.
-type ListaConversasParamsEstado string
+// ListConversationsParamsEstado defines parameters for ListConversations.
+type ListConversationsParamsEstado string
 
-// IniciaSessaoJSONBody defines body for IniciaSessao for application/json ContentType.
-type IniciaSessaoJSONBody struct {
-	Email openapi_types.Email `json:"email"`
-	Senha string              `json:"senha"`
+// CreateSessionJSONBody defines body for CreateSession for application/json ContentType.
+type CreateSessionJSONBody struct {
+	Email    openapi_types.Email `json:"email"`
+	Password string              `json:"password"`
 }
 
-// VerificaWebhookParams defines parameters for VerificaWebhook.
-type VerificaWebhookParams struct {
+// VerifyWebhookParams defines parameters for VerifyWebhook.
+type VerifyWebhookParams struct {
 	HubMode        *string `form:"hub.mode,omitempty" json:"hub.mode,omitempty"`
 	HubVerifyToken *string `form:"hub.verify_token,omitempty" json:"hub.verify_token,omitempty"`
 	HubChallenge   *string `form:"hub.challenge,omitempty" json:"hub.challenge,omitempty"`
 }
 
-// RecebeEventoWebhookJSONBody defines body for RecebeEventoWebhook for application/json ContentType.
-type RecebeEventoWebhookJSONBody map[string]any
+// ReceiveWebhookEventJSONBody defines body for ReceiveWebhookEvent for application/json ContentType.
+type ReceiveWebhookEventJSONBody map[string]any
 
-// IniciaSessaoJSONRequestBody defines body for IniciaSessao for application/json ContentType.
-type IniciaSessaoJSONRequestBody IniciaSessaoJSONBody
+// CreateSessionJSONRequestBody defines body for CreateSession for application/json ContentType.
+type CreateSessionJSONRequestBody CreateSessionJSONBody
 
-// RecebeEventoWebhookJSONRequestBody defines body for RecebeEventoWebhook for application/json ContentType.
-type RecebeEventoWebhookJSONRequestBody RecebeEventoWebhookJSONBody
+// ReceiveWebhookEventJSONRequestBody defines body for ReceiveWebhookEvent for application/json ContentType.
+type ReceiveWebhookEventJSONRequestBody ReceiveWebhookEventJSONBody
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
-	// ListaConversas Lista conversas da inbox por tempo de espera
+	// ListConversations Lista conversas da inbox por tempo de espera
 	// (GET /api/v1/conversas)
-	ListaConversas(ctx echo.Context, params ListaConversasParams) error
-	// AssumeConversa Atendente assume a conversa (atômico)
+	ListConversations(ctx echo.Context, params ListConversationsParams) error
+	// ClaimConversation Atendente assume a conversa (atômico)
 	// (POST /api/v1/conversas/{id}/assumir)
-	AssumeConversa(ctx echo.Context, id openapi_types.UUID) error
-	// EncerraSessao Encerra a sessão atual
-	// (DELETE /api/v1/sessao)
-	EncerraSessao(ctx echo.Context) error
-	// IniciaSessao Inicia sessão
-	// (POST /api/v1/sessao)
-	IniciaSessao(ctx echo.Context) error
-	// VerificaWebhook Verificação do webhook do provedor
+	ClaimConversation(ctx echo.Context, id openapi_types.UUID) error
+	// DeleteSession Encerra a sessão atual
+	// (DELETE /api/v1/sessions)
+	DeleteSession(ctx echo.Context) error
+	// CreateSession Inicia sessão
+	// (POST /api/v1/sessions)
+	CreateSession(ctx echo.Context) error
+	// VerifyWebhook Verificação do webhook do provedor
 	// (GET /webhooks/whatsapp)
-	VerificaWebhook(ctx echo.Context, params VerificaWebhookParams) error
-	// RecebeEventoWebhook Evento recebido do provedor
+	VerifyWebhook(ctx echo.Context, params VerifyWebhookParams) error
+	// ReceiveWebhookEvent Evento recebido do provedor
 	// (POST /webhooks/whatsapp)
-	RecebeEventoWebhook(ctx echo.Context) error
+	ReceiveWebhookEvent(ctx echo.Context) error
 }
 
 // ServerInterfaceWrapper converts echo contexts to parameters.
@@ -163,12 +163,12 @@ type ServerInterfaceWrapper struct {
 	Handler ServerInterface
 }
 
-// ListaConversas converts echo context to params.
-func (w *ServerInterfaceWrapper) ListaConversas(ctx echo.Context) error {
+// ListConversations converts echo context to params.
+func (w *ServerInterfaceWrapper) ListConversations(ctx echo.Context) error {
 	var err error
 
 	// Parameter object where we will unmarshal all parameters from the context
-	var params ListaConversasParams
+	var params ListConversationsParams
 	// ------------- Optional query parameter "estado" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "estado", ctx.QueryParams(), &params.Estado, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -191,12 +191,12 @@ func (w *ServerInterfaceWrapper) ListaConversas(ctx echo.Context) error {
 	}
 
 	// Invoke the callback with all the unmarshaled arguments
-	err = w.Handler.ListaConversas(ctx, params)
+	err = w.Handler.ListConversations(ctx, params)
 	return err
 }
 
-// AssumeConversa converts echo context to params.
-func (w *ServerInterfaceWrapper) AssumeConversa(ctx echo.Context) error {
+// ClaimConversation converts echo context to params.
+func (w *ServerInterfaceWrapper) ClaimConversation(ctx echo.Context) error {
 	var err error
 	// ------------- Path parameter "id" -------------
 	var id openapi_types.UUID
@@ -207,34 +207,34 @@ func (w *ServerInterfaceWrapper) AssumeConversa(ctx echo.Context) error {
 	}
 
 	// Invoke the callback with all the unmarshaled arguments
-	err = w.Handler.AssumeConversa(ctx, id)
+	err = w.Handler.ClaimConversation(ctx, id)
 	return err
 }
 
-// EncerraSessao converts echo context to params.
-func (w *ServerInterfaceWrapper) EncerraSessao(ctx echo.Context) error {
+// DeleteSession converts echo context to params.
+func (w *ServerInterfaceWrapper) DeleteSession(ctx echo.Context) error {
 	var err error
 
 	// Invoke the callback with all the unmarshaled arguments
-	err = w.Handler.EncerraSessao(ctx)
+	err = w.Handler.DeleteSession(ctx)
 	return err
 }
 
-// IniciaSessao converts echo context to params.
-func (w *ServerInterfaceWrapper) IniciaSessao(ctx echo.Context) error {
+// CreateSession converts echo context to params.
+func (w *ServerInterfaceWrapper) CreateSession(ctx echo.Context) error {
 	var err error
 
 	// Invoke the callback with all the unmarshaled arguments
-	err = w.Handler.IniciaSessao(ctx)
+	err = w.Handler.CreateSession(ctx)
 	return err
 }
 
-// VerificaWebhook converts echo context to params.
-func (w *ServerInterfaceWrapper) VerificaWebhook(ctx echo.Context) error {
+// VerifyWebhook converts echo context to params.
+func (w *ServerInterfaceWrapper) VerifyWebhook(ctx echo.Context) error {
 	var err error
 
 	// Parameter object where we will unmarshal all parameters from the context
-	var params VerificaWebhookParams
+	var params VerifyWebhookParams
 	// ------------- Optional query parameter "hub.mode" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "hub.mode", ctx.QueryParams(), &params.HubMode, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -257,16 +257,16 @@ func (w *ServerInterfaceWrapper) VerificaWebhook(ctx echo.Context) error {
 	}
 
 	// Invoke the callback with all the unmarshaled arguments
-	err = w.Handler.VerificaWebhook(ctx, params)
+	err = w.Handler.VerifyWebhook(ctx, params)
 	return err
 }
 
-// RecebeEventoWebhook converts echo context to params.
-func (w *ServerInterfaceWrapper) RecebeEventoWebhook(ctx echo.Context) error {
+// ReceiveWebhookEvent converts echo context to params.
+func (w *ServerInterfaceWrapper) ReceiveWebhookEvent(ctx echo.Context) error {
 	var err error
 
 	// Invoke the callback with all the unmarshaled arguments
-	err = w.Handler.RecebeEventoWebhook(ctx)
+	err = w.Handler.ReceiveWebhookEvent(ctx)
 	return err
 }
 
@@ -317,12 +317,12 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 		Handler: si,
 	}
 
-	router.DELETE(options.BaseURL+"/api/v1/sessao", wrapper.EncerraSessao, options.OperationMiddlewares["encerraSessao"]...)
-	router.POST(options.BaseURL+"/api/v1/sessao", wrapper.IniciaSessao, options.OperationMiddlewares["iniciaSessao"]...)
-	router.GET(options.BaseURL+"/api/v1/conversas", wrapper.ListaConversas, options.OperationMiddlewares["listaConversas"]...)
-	router.POST(options.BaseURL+"/api/v1/conversas/:id/assumir", wrapper.AssumeConversa, options.OperationMiddlewares["assumeConversa"]...)
-	router.GET(options.BaseURL+"/webhooks/whatsapp", wrapper.VerificaWebhook, options.OperationMiddlewares["verificaWebhook"]...)
-	router.POST(options.BaseURL+"/webhooks/whatsapp", wrapper.RecebeEventoWebhook, options.OperationMiddlewares["recebeEventoWebhook"]...)
+	router.DELETE(options.BaseURL+"/api/v1/sessions", wrapper.DeleteSession, options.OperationMiddlewares["deleteSession"]...)
+	router.POST(options.BaseURL+"/api/v1/sessions", wrapper.CreateSession, options.OperationMiddlewares["createSession"]...)
+	router.GET(options.BaseURL+"/api/v1/conversas", wrapper.ListConversations, options.OperationMiddlewares["listConversations"]...)
+	router.POST(options.BaseURL+"/api/v1/conversas/:id/assumir", wrapper.ClaimConversation, options.OperationMiddlewares["claimConversation"]...)
+	router.GET(options.BaseURL+"/webhooks/whatsapp", wrapper.VerifyWebhook, options.OperationMiddlewares["verifyWebhook"]...)
+	router.POST(options.BaseURL+"/webhooks/whatsapp", wrapper.ReceiveWebhookEvent, options.OperationMiddlewares["receiveWebhookEvent"]...)
 
 }
 
@@ -331,30 +331,30 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"vFfNjts2EH4Vgu0hQZW1vdmgiXLabpNm0RRdZIv2sFgYY3FsMxE5Ckk5MQI/TNBD0QI9tW/gFyuGkiVr",
-	"Le9PEvQmk/PHmW++GX+QGZmCLNrgZfpBOvQFWY/xx5mjSY4G+DsjG9AG/oSiyHUGQZMdFJXIN689Wb7z",
-	"2bxW+NrhVKbyq0HrYFDd+kFjeLVaJVKhz5wu2J5M5TPnSFgSU3IGAolXz0/Ek6NH30oWrQ2w/ROyC3Q+",
-	"+iocFeiCrsKGWQlOgVU0VugV8lllTaZSQcAHQRuUiQzLAmV6IX1w2s5kIm2Z5/JylcTXQqCxVh3lstSq",
-	"0duo8QvIXi/b5wN9AEWsg7Y0LDOhIJPt8OelAUsykc0H2gydAwXysieOW4Zb5kEbGBu0HmZoxmjunKJV",
-	"Ih2+LbVDxdfRT/2gNjCavMYssMczmGkLGdButQqYxQrVOtoGnKFjpQLdeP9toAB539WV0KKFLWMbzd4w",
-	"twDfjTKjCkddrGbrf5SekUAf1h8XmAtFIoOw/pjTjIRCgc6R70UMBtDb4bdXrOOiUx3Q+P2x7GhONeaq",
-	"98ag991Mbu5WPWmoD8A5WPJvbX0Am/U79QFC6ffUSIe8X6s66Itmu3bxdmOmcZVUGdgtIEeDWel0WJ4z",
-	"UVTp8vz2CDwda0b0RrM1C4aVx+MX5MODWqp9fKF/xGVFUNpOabf4J2SDY4ZSII7PTgW/21lgDJw58gVm",
-	"AQ7Ec+ZNFlmgU6BQKPIi6II8C3p0C63IiXs/0H3BlyLLNbLKvV+WBZ5Hf/cPxKlCG/RUZ6DIoRdoREEu",
-	"lLNy/ZdPxPH5yelpIjwaARnaQAdN2lLZRMNhykQybVZPGB6MDoZcDirQQqFlKh/Go0QWEOYxfQMo9GAx",
-	"GmQ138bDGcZJwKiMc+BUyVS+1D7ASSPGNhwYDOi8TC/q9L8t0S3b7NeckWwNji/Ehquk32NNAq0/hVMo",
-	"8yDTUSKNttqw+1HSwyt7DLbM0mP0cJhIA+9rq8PhDT4uk+4IPhwOr5m+u1O3yxQKAnSI5Lqh3AzUHgYw",
-	"GG4e6g3HX23jGEZtpKdrd1aACCRRRHsqxnM0HO1z36Rre6tIpC+NAbdsrDXw5V7UdkLvuYFEQFNUTO0Z",
-	"y1F1B/GDD1qtBuB9abSLWSbfg/9jFsAmjf34575qsRPnZpuq4ErcRtENk/yz0XI7OOwW6Iy8RwGK49ab",
-	"Ch3dpUKs8OR/3St/LoMjAQGtivz6ev1RVCUtrwDmuJGJ9yha9Ih7ENb/Gp3R/Q5U2hmjMMeAu+B4VlHV",
-	"+WbMXKnb0e58YdH17yRakvvMRqhDECB8bRpCCTmb7Qf0qdWZ3g75bYk+fEdq+RmchKZefBpwVyc9S5JH",
-	"O48WDLx/iXYW5jIdHT6OFNr+Tm5YIjbmK2v9/NNtwdVOeUb7y5M5DQqeimqvEAqn2uo40uYICqtN7hzD",
-	"g5Mo0E3N1chXdy9xIo8On9wVE/WWJNOLy22EVAXfwKNC+DuczIne+MG7OQQPRbF3/v+KLm4ov1Uat1sA",
-	"5uXkwJDqTs9bjnLWXbDT5TjQG7SfaiObQ56jnV0fxB6y7aLie/Qw1TxRFpTzalc17cMvVKBNitd/MPQU",
-	"ibo6/Fk4WqAit93P3eBeRWcKxeFwyBukQctrKIpHwj9l/Yxb3aANJNZ/Mvut/7aZI0sH4th7bSGUDsQC",
-	"cq1AQRygL346PmHvGbmCm6HkzbOLi1eY4QSfLdhui41PZRNQSvMV5GdbvFJNzk/o7J4aVpHyIq0DCSqF",
-	"nllysKnl6AvVsnbjODtaUbeEVxTbfzEXlwxE/t+w6apu8DllwGxXupzRHUKRDgbxcE4+pI+Hj4dydbn6",
-	"bwA=",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

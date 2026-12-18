@@ -8,10 +8,10 @@ import (
 	"github.com/lmittmann/tint"
 )
 
-// Novo cria o logger conforme o ambiente: texto colorido em dev, JSON em produção.
-func Novo(ambiente, nivel string) *slog.Logger {
+// New cria o logger conforme o ambiente: texto colorido em dev, JSON em produção.
+func New(environment, level string) *slog.Logger {
 	var n slog.Level
-	switch nivel {
+	switch level {
 	case "debug":
 		n = slog.LevelDebug
 	case "warn":
@@ -22,13 +22,13 @@ func Novo(ambiente, nivel string) *slog.Logger {
 		n = slog.LevelInfo
 	}
 
-	opcoes := &slog.HandlerOptions{Level: n}
+	options := &slog.HandlerOptions{Level: n}
 
 	var handler slog.Handler
-	if ambiente == "development" {
+	if environment == "development" {
 		handler = tint.NewHandler(os.Stdout, &tint.Options{Level: n})
 	} else {
-		handler = slog.NewJSONHandler(os.Stdout, opcoes)
+		handler = slog.NewJSONHandler(os.Stdout, options)
 	}
 
 	return slog.New(handler)

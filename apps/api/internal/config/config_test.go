@@ -7,7 +7,7 @@ func TestCarregarErrosAgregados(t *testing.T) {
 	t.Setenv("SCHOOL_TIMEZONE", "BRT")
 	t.Setenv("LOG_LEVEL", "verbose")
 
-	_, err := Carregar()
+	_, err := Load()
 	if err == nil {
 		t.Fatal("esperava erro de configuração")
 	}
@@ -26,15 +26,15 @@ func TestCarregarPadroes(t *testing.T) {
 	t.Setenv("WA_TOKEN", "")
 	t.Setenv("WA_HMAC_SECRET", "")
 
-	cfg, err := Carregar()
+	cfg, err := Load()
 	if err != nil {
 		t.Fatalf("não esperava erro: %v", err)
 	}
 	if cfg.Port != "8080" {
 		t.Errorf("porta padrão: esperado 8080, recebido %s", cfg.Port)
 	}
-	if cfg.FusoEscola.String() != "America/Sao_Paulo" {
-		t.Errorf("fuso: recebido %s", cfg.FusoEscola)
+	if cfg.SchoolTimezone.String() != "America/Sao_Paulo" {
+		t.Errorf("fuso: recebido %s", cfg.SchoolTimezone)
 	}
 }
 

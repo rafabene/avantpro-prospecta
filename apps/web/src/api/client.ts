@@ -1,8 +1,8 @@
 /** Cliente HTTP mínimo. O cliente gerado do contrato entra em src/api/schema.d.ts. */
 
-export type ResultadoSaude = "ok" | "indisponivel";
+export type HealthStatus = "ok" | "unavailable";
 
-export async function verificarSaude(): Promise<ResultadoSaude> {
-  const resposta = await fetch("/health/ready", { credentials: "include" });
-  return resposta.ok ? "ok" : "indisponivel";
+export async function checkHealth(): Promise<HealthStatus> {
+  const response = await fetch("/health/ready", { credentials: "include" });
+  return response.ok ? "ok" : "unavailable";
 }
