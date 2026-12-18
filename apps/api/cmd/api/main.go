@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -20,14 +21,42 @@ import (
 )
 
 func main() {
+	helpConfig := flag.Bool("config-help", false, "imprime o contrato das variáveis e sai")
+	checkConfig := flag.Bool("config-check", false, "valida a configuração atual e sai")
+	flag.Parse()
+
 	// .env é carregado antes de tudo, e só em desenvolvimento.
 	_ = godotenv.Load("../../.env")
 	_ = godotenv.Load(".env")
+
+	if *helpConfig {
+		config.PrintHelp(os.Stdout, caminhoDoExemplo())
+		return
+	}
+
+	if *checkConfig {
+		if err := config.Validate(); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			os.Exit(1)
+		}
+		fmt.Println("configuração válida")
+		return
+	}
 
 	if err := run(); err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		os.Exit(1)
 	}
+}
+
+// caminhoDoExemplo aceita rodar da raiz do repo ou de apps/api.
+func caminhoDoExemplo() string {
+	for _, caminho := range []string{"../../.env.example", ".env.example"} {
+		if _, err := os.Stat(caminho); err == nil {
+			return caminho
+		}
+	}
+	return ".env.example"
 }
 
 func run() error {

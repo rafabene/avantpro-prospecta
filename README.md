@@ -28,6 +28,14 @@ make dev            # banco + API + front; Ctrl-C encerra os três
 Em desenvolvimento o front responde em `http://localhost:5173` (Vite, com proxy para a API)
 e a API em `http://localhost:8080`. `make help` lista todos os alvos.
 
+Configuração não tem default no código: o valor de desenvolvimento está no
+`.env.example`. Para saber o que cada variável aceita e o que está em uso:
+
+```bash
+make config-help    # contrato das variáveis
+make config-check   # valida o ambiente atual
+```
+
 ## Geração de código
 
 O contrato é a fonte da verdade:

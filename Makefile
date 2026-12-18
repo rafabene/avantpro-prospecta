@@ -27,6 +27,7 @@ setup: ## Instala dependências, cria .env e instala os hooks
 	npm ci
 	@test -f .env || (cp .env.example .env && echo ".env criado a partir de .env.example")
 	lefthook install
+	@$(MAKE) --no-print-directory config-check
 	@echo "Pronto. Próximo passo: make db-up && make dev"
 
 .PHONY: dev
@@ -36,6 +37,14 @@ dev: db-up ## Banco + API + front em modo dev (Vite com proxy)
 		( cd $(API_DIR) && go run ./cmd/api ) & \
 		( cd $(WEB_DIR) && npm run dev ) & \
 		wait
+
+.PHONY: config-check
+config-check: ## Valida a configuração do ambiente atual
+	cd $(API_DIR) && go run ./cmd/api -config-check
+
+.PHONY: config-help
+config-help: ## Mostra o que cada variável aceita e o valor em uso
+	cd $(API_DIR) && go run ./cmd/api -config-help
 
 .PHONY: generate
 generate: ## Gera código a partir do contrato (Go + TS)
