@@ -1,5 +1,6 @@
 # Hooks locais. Regras em standards/git-workflow.md (repo de arquitetura).
 # Meta: pre-commit < 5s; integração e e2e ficam na CI.
+# Depois de clonar: `lefthook install` (ver AGENTS.md).
 
 pre-commit:
   parallel: true
@@ -15,7 +16,12 @@ pre-commit:
       glob: "apps/web/**/*.{ts,tsx}"
       run: npm --workspace apps/web exec -- eslint . --fix
     segredo:
-      run: bash scripts/verifica-segredo.sh
+      run: |
+        if command -v gitleaks >/dev/null 2>&1; then
+          gitleaks protect --staged --redact
+        else
+          echo "gitleaks ausente; pulando secret scan local (o job segredo da CI cobre)"
+        fi
 
 commit-msg:
   commands:
