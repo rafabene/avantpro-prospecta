@@ -51,8 +51,10 @@ make e2e            # Playwright, requer API de pé
 lefthook install
 ```
 
-Pre-commit roda format, lint do que está staged e secret scan. Regras em
-`standards/git-workflow.md` do repositório de arquitetura.
+Passo obrigatório depois de clonar: sem ele nenhum hook roda. Pre-commit roda format, lint
+do que está staged e secret scan; detalhes e demais convenções para quem trabalha no repo
+estão em [`AGENTS.md`](AGENTS.md). Regras em `standards/git-workflow.md` do repositório de
+arquitetura.
 
 ## Convenções
 
