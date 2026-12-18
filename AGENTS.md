@@ -18,8 +18,11 @@ então rode de novo sempre que desconfiar (por exemplo, depois de mudar o `lefth
 
 ```bash
 lefthook install
-git config --get core.hooksPath   # deve apontar para .git/hooks
+head -3 .git/hooks/pre-commit   # deve mencionar lefthook; vazio ou ausente = não instalado
 ```
+
+O `lefthook install` escreve em `.git/hooks`, então `git config --get core.hooksPath`
+continuar vazio é o esperado — não use isso como verificação.
 
 O que os hooks fazem:
 
