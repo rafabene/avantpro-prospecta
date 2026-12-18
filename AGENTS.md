@@ -73,7 +73,7 @@ os requisitos da máquina; esta tabela explica **quando** usar cada alvo.
 | `test` | unitário de todos os apps; sem Docker, sem rede |
 | `test-api` / `test-web` | isolar a área, como na CI |
 | `test-integration` | testcontainers, requer Docker rodando |
-| `e2e` | Playwright, requer a stack de pé |
+| `e2e` | Playwright com stack determinística (Docker): banco recriado, migrado, API e front |
 | `run` / `web` | só a API ou só o front, para depurar um lado |
 | `db-up` / `db-down` | Postgres local |
 | `migrate-up` | aplica as migrações embutidas no banco |
@@ -163,6 +163,17 @@ vive em `apps/api/internal/config/spec.go`.
 Unitário é o que a CI roda em todo PR. Integração exige Docker e cobre banco e
 repositórios; e2e (Playwright) exige a API de pé. Teste de integração nunca é substituto
 do unitário, e vice-versa.
+
+## e2e
+
+- `make e2e` sobe a stack inteira: `globalSetup` derruba o volume do Postgres, sobe de novo,
+  roda `make migrate-up`; depois o Playwright inicia API e Vite.
+- O teste **falha** se qualquer peça faltar — era o defeito do smoke anterior, que passava
+  com a API desligada.
+- Banco recriado a cada execução: e2e não depende de dado que sobrou da rodada anterior.
+- Falha publica `playwright-report/` e `test-results/` (trace, screenshot, vídeo) como
+  artifact na CI. Sem isso, e2e vermelho vira adivinhação.
+- Massa de teste por cenário entra com F0.4, quando existir tabela para semear.
 
 ## Fluxo
 
