@@ -12,6 +12,39 @@ servers:
   - url: http://localhost:8080
     description: local
 paths:
+  /health/live:
+    get:
+      operationId: getLiveness
+      summary: Processo está vivo
+      description: >-
+        Responde só `status`: nada de dependência, versão ou uptime. Liveness que depende de
+        algo reinicia processo saudável.
+      security: []
+      responses:
+        "200":
+          description: Processo vivo
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HealthStatus" }
+  /health/ready:
+    get:
+      operationId: getReadiness
+      summary: Pode receber tráfego
+      description: >-
+        Verifica as dependências do processo. O corpo diz qual delas falhou; o erro interno
+        fica no log, nunca na resposta.
+      security: []
+      responses:
+        "200":
+          description: Pronto para receber tráfego
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HealthReport" }
+        "503":
+          description: Dependência indisponível
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HealthReport" }
   /api/v1/sessions:
     post:
       operationId: createSession
@@ -150,6 +183,19 @@ components:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
   schemas:
+    HealthStatus:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [ok] }
+    HealthReport:
+      type: object
+      required: [status, dependencies]
+      properties:
+        status: { type: string, enum: [ok, fail] }
+        dependencies:
+          type: object
+          additionalProperties: { type: string, enum: [ok, fail] }
     Conversa:
       type: object
       required: [id, estado]
