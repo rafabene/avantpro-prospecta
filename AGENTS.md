@@ -131,7 +131,9 @@ vive em `apps/api/internal/config/spec.go`.
 - `make config-help` mostra o que cada variável aceita, o valor do exemplo e o valor em uso;
 - `make config-check` valida o ambiente; a CI roda o mesmo alvo contra um `.env` copiado do
   exemplo;
-- segredo nunca aparece: no help vira `***`, e no `.env.example` fica vazio.
+- segredo nunca aparece: no help vira `***`, e no `.env.example` fica vazio;
+- segredo local se gera com `openssl rand -hex 32` e vai **só** para o `.env`; segredo de
+  homologação e produção vem do secret store, nunca de comando na máquina.
 
 ## Convenções
 
