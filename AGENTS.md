@@ -76,6 +76,9 @@ os requisitos da máquina; esta tabela explica **quando** usar cada alvo.
 | `e2e` | Playwright, requer a stack de pé |
 | `run` / `web` | só a API ou só o front, para depurar um lado |
 | `db-up` / `db-down` | Postgres local |
+| `migrate-up` | aplica as migrações embutidas no banco |
+| `migrate-down` | reverte a última migração |
+| `migrate-status` | mostra versão aplicada e pendentes |
 | `db-reset` | recria o banco local do zero (**apaga os dados locais**) |
 | `clean` | remove binário e build do front; preserva `.gitkeep` e `node_modules` |
 
@@ -138,6 +141,20 @@ vive em `apps/api/internal/config/spec.go`.
 - Commits assinados. Sem `Co-Authored-By` e sem atribuição de ferramenta/IA.
 - Nenhum segredo no repositório: `.env` é local, `.env.example` é o contrato.
 - Nenhum dado do cliente no código — nome de escola, endereço e preço são placeholders.
+
+## Banco e migrações
+
+- Migrações são **SQL, embutidas no binário** (`apps/api/internal/store/migrations`,
+  `go:embed`) e rodadas por `apps/api/cmd/migrate` com [goose](https://github.com/pressly/goose).
+- Forward-only, numeradas (`0001_cria_contato.sql`), uma por PR, nunca editadas depois de
+  aplicadas (padrão `dados-e-migracoes.md`).
+- O diretório pode começar vazio: `up`/`down` sem migração é no-op e imprime "nenhuma
+  migração embutida". A primeira migração entra com a primeira tabela.
+- `make test-integration` sobe **Postgres em container descartável** (testcontainers) e prova
+  `up` → `down` → tabela sumiu, com migração de fixture — a ferramenta é testada sem
+  inventar tabela de negócio.
+- O alvo desabilita o reaper do testcontainers (`TESTCONTAINERS_RYUK_DISABLED=true`): Ryuk
+  não funciona no Podman deste ambiente, e o teste termina o container por conta própria.
 
 ## Testes
 
