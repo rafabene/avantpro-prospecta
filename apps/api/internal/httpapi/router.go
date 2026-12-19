@@ -36,6 +36,9 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db Banco) *echo.Echo {
 	e.HideBanner = true
 	e.HidePort = true
 
+	// Todo erro que escapa vira Problem; sem isto, o 404 de rota de API sai no JSON do Echo.
+	e.HTTPErrorHandler = errorHandler(log)
+
 	e.Use(middleware.Recover())
 	e.Use(middleware.RequestID())
 	e.Use(structuredLog(log))
@@ -48,32 +51,6 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db Banco) *echo.Echo {
 	}))
 	e.Use(securityHeaders)
 
-	// Vivo é o processo, e só: liveness que depende de banco reinicia o que está saudável.
-	e.GET("/health/live", func(c echo.Context) error {
-		return c.JSON(http.StatusOK, liveReport{Status: stateOK})
-	})
-
-	e.GET("/health/ready", readyHandler(cfg, log, db))
-
-	// A spec embutida é a mesma que gera o código: não tem como divergir do contrato.
-	e.GET("/api/openapi.json", func(c echo.Context) error {
-		spec, err := api.GetSpecJSON()
-		if err != nil {
-			return err
-		}
-		c.Response().Header().Set("Cache-Control", "no-cache")
-		return c.Blob(http.StatusOK, "application/json", spec)
-	})
-
-	// Visualizador só em desenvolvimento: em produção, schema exposto é mapa para quem
-	// procura rota esquecida.
-	if cfg.Environment == "development" {
-		e.GET("/api/docs", docs.Pagina)
-		e.GET("/api/docs/swagger-ui-bundle.js", docs.Bundle)
-		e.GET("/api/docs/swagger-ui.css", docs.Estilo)
-	}
-
-	// Sessão: login e logout do contrato (ADR-018).
 	authn := &authenticator{
 		users:    db,
 		sessions: auth.NewSessionService(db, cfg.SessionIdleTTL, cfg.SessionAbsoluteTTL, nil),
@@ -81,31 +58,116 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db Banco) *echo.Echo {
 		duration: cfg.SessionAbsoluteTTL,
 		logger:   log,
 	}
-	e.POST("/api/v1/sessions", authn.createSession)
-	e.DELETE("/api/v1/sessions", authn.endSession)
 
-	// Troca da própria senha: única rota protegida liberada com senha temporária.
-	e.PUT("/api/v1/sessions/password", authn.changePassword, authn.withSession)
-
-	// Gestão de usuário (admin), bloqueada até a senha temporária virar própria. A
-	// autorização default-deny e por objeto entra na #24 e troca este requireRole.
-	usuarios := e.Group("/api/v1/users", authn.withSession, denyTemporaryPassword, requireRole("admin"))
-	usuarios.POST("", authn.createUser)
-	usuarios.POST("/:id/password-reset", authn.resetUserPassword)
-
-	// Rotas de negócio entram nos handlers gerados a partir do contrato.
-	group := e.Group("/api/v1")
-	group.GET("/ping", func(c echo.Context) error {
-		return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
-	})
-
-	// Front embutido (ADR-020). Vem por último: rota de API tem precedência e o
-	// fallback da SPA não pode engolir /api, /health nem /webhooks.
-	front := webui.NewHandler()
-	e.GET("/*", front)
-	e.HEAD("/*", front)
+	registrarRotas(e, authn, cfg, tabelaDeRotas(cfg, log, db, authn))
 
 	return e
+}
+
+// tabelaDeRotas é a superfície da API em dados: método, caminho, handler e quem alcança.
+// Quem não está aqui não responde — por isso rota nova que esqueça a declaração não vira
+// porta aberta, e o teste da tabela acusa antes do merge.
+func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authenticator) []rota {
+	front := webui.NewHandler()
+
+	// Cada linha declara o próprio acesso, e o porquê vai **na linha** — quem lê uma só não
+	// deve precisar subir para um comentário de bloco. O teste cruza estas declarações com
+	// o `security` do contrato.
+	rotas := []rota{
+		{
+			metodo: http.MethodGet, caminho: "/health/live", handler: liveness,
+			acesso: acessoPublico, // sonda de liveness do orquestrador: responde sem sessão
+		},
+		{
+			metodo: http.MethodGet, caminho: "/health/ready", handler: readyHandler(cfg, log, db),
+			acesso: acessoPublico, // sonda de prontidão do orquestrador: responde sem sessão e com o banco fora
+		},
+		{
+			metodo: http.MethodGet, caminho: "/api/openapi.json", handler: specHandler,
+			acesso: acessoPublico, soDesenvolvimento: true, // a spec é o inventário da superfície: registrada só fora de produção
+		},
+		{
+			metodo: http.MethodGet, caminho: "/api/docs", handler: docs.Pagina,
+			acesso: acessoPublico, soDesenvolvimento: true, // visualizador da spec: registrado só fora de produção
+		},
+		{
+			metodo: http.MethodGet, caminho: "/api/docs/swagger-ui-bundle.js", handler: docs.Bundle,
+			acesso: acessoPublico, soDesenvolvimento: true, // asset do visualizador: registrado só fora de produção
+		},
+		{
+			metodo: http.MethodGet, caminho: "/api/docs/swagger-ui.css", handler: docs.Estilo,
+			acesso: acessoPublico, soDesenvolvimento: true, // asset do visualizador: registrado só fora de produção
+		},
+
+		{
+			metodo: http.MethodPost, caminho: "/api/v1/sessions", handler: authn.createSession,
+			acesso: acessoPublico, // login: alcançada por quem ainda não tem sessão
+		},
+		{
+			metodo: http.MethodDelete, caminho: "/api/v1/sessions", handler: authn.endSession,
+			acesso: acessoAutenticado, liberaTemporaria: true, // logout: sair não é ação de negócio, então vale com senha temporária pendente
+		},
+		{
+			metodo: http.MethodPut, caminho: "/api/v1/sessions/password", handler: authn.changePassword,
+			acesso: acessoAutenticado, liberaTemporaria: true, // a troca de senha é o que a temporária exige, então vale com ela pendente
+		},
+
+		{
+			metodo: http.MethodPost, caminho: "/api/v1/users", handler: authn.createUser,
+			acesso: acessoPorPapel, papeis: []role{roleAdmin}, // gerenciar usuário é do admin (ADR-018)
+		},
+		{
+			metodo: http.MethodPost, caminho: "/api/v1/users/:id/password-reset", handler: authn.resetUserPassword,
+			acesso: acessoPorPapel, papeis: []role{roleAdmin}, // resetar a senha de outra pessoa é gerenciar usuário: só admin (ADR-018)
+		},
+	}
+
+	// Rota de API inexistente responde 404 no formato de erro **sem** passar pelo front: o
+	// 404 da API é nosso, e não pode depender de o bundle estar embutido no binário.
+	for _, prefixo := range []string{"/api", "/health", "/webhooks"} {
+		for _, caminho := range []string{prefixo, prefixo + "/*"} {
+			rotas = append(rotas, rota{
+				metodo: http.MethodGet, caminho: caminho, handler: rotaInexistente,
+				acesso: acessoPublico, // a rota não existe: não há o que proteger
+			})
+		}
+	}
+
+	// Front embutido (ADR-020), por último: o fallback da SPA atende só o que não é API.
+	rotas = append(rotas,
+		rota{
+			metodo: http.MethodGet, caminho: "/*", handler: front,
+			acesso: acessoPublico, // front embutido (ADR-020), servido antes de existir sessão
+		},
+		rota{
+			metodo: http.MethodHead, caminho: "/*", handler: front,
+			acesso: acessoPublico, // front embutido (ADR-020), para o HEAD que precede o download
+		},
+	)
+
+	return rotas
+}
+
+// rotaInexistente responde o 404 de rota de API no formato de erro. Existe para a API não
+// depender do fallback da SPA — e para o default-deny ter resposta legível.
+func rotaInexistente(c echo.Context) error {
+	return problem(c, http.StatusNotFound, "NOT_FOUND", "Não encontrado", "")
+}
+
+// liveness responde só "estou vivo": nada de dependência, versão ou uptime, porque campo
+// novo aqui vira contrato e motivo para reiniciar processo saudável.
+func liveness(c echo.Context) error {
+	return c.JSON(http.StatusOK, liveReport{Status: stateOK})
+}
+
+// specHandler serve a spec embutida, a mesma que gera o código — não há como divergir.
+func specHandler(c echo.Context) error {
+	spec, err := api.GetSpecJSON()
+	if err != nil {
+		return err
+	}
+	c.Response().Header().Set("Cache-Control", "no-cache")
+	return c.Blob(http.StatusOK, "application/json", spec)
 }
 
 func securityHeaders(next echo.HandlerFunc) echo.HandlerFunc {
@@ -123,7 +185,14 @@ func structuredLog(log *slog.Logger) echo.MiddlewareFunc {
 		return func(c echo.Context) error {
 			ini := time.Now()
 			err := next(c)
+
 			status := c.Response().Status
+			// O erro só vira resposta depois que a pilha desenrola: sem isto, o 404 de
+			// rota de API entraria no log como 200.
+			if err != nil && status < http.StatusBadRequest {
+				status, _, _ = classificarErro(err)
+			}
+
 			nivel := slog.LevelInfo
 			if status >= 500 {
 				nivel = slog.LevelError

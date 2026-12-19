@@ -103,7 +103,9 @@ Duas consequências para quem mexe aqui:
 
 ## Documentação da API
 
-- `GET /api/openapi.json` serve a spec embutida (mesma que gera o código) — sempre disponível.
+- `GET /api/openapi.json` serve a spec embutida (mesma que gera o código) — **registrado só
+  com `ENVIRONMENT=development`**, como o visualizador: em produção, servir a spec é
+  entregar o inventário de rotas de graça.
 - `GET /api/docs` serve o Swagger UI vendorizado, **registrado só com
   `ENVIRONMENT=development`**.
 - O bundle em `apps/api/internal/docs/swagger-ui/` é vendorizado e tem versão fixa

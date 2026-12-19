@@ -132,7 +132,9 @@ func TestSecurityHeaders(t *testing.T) {
 }
 
 func TestSpecJSONVemDoBinario(t *testing.T) {
-	rec := doGet(routerForTest(t, nil, nil, &fakeBanco{}), "/api/openapi.json")
+	// A spec é embutida, mas só fica registrada em desenvolvimento: em produção, serví-la
+	// é entregar o inventário de rotas de graça.
+	rec := doGet(routerForTest(t, nil, sessionConfig(), &fakeBanco{}), "/api/openapi.json")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("esperava 200, veio %d", rec.Code)
@@ -156,7 +158,7 @@ func TestDocsSoEmDesenvolvimento(t *testing.T) {
 	}
 
 	producao := routerForTest(t, nil, &config.Config{Environment: "production", CORSOrigin: "https://exemplo"}, &fakeBanco{})
-	for _, alvo := range []string{"/api/docs", "/api/docs/swagger-ui-bundle.js", "/api/docs/swagger-ui.css"} {
+	for _, alvo := range []string{"/api/openapi.json", "/api/docs", "/api/docs/swagger-ui-bundle.js", "/api/docs/swagger-ui.css"} {
 		if rec := doGet(producao, alvo); rec.Code != http.StatusNotFound {
 			t.Errorf("%s em produção deveria dar 404, veio %d", alvo, rec.Code)
 		}
