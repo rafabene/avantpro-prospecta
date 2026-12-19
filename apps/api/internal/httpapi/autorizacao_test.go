@@ -105,7 +105,7 @@ func TestMetodoErradoEmRotaDeApiResponde404(t *testing.T) {
 
 	// O par (método, caminho) fora da tabela não é rota: o verbo errado responde igual ao
 	// caminho inexistente, porque nenhum dos dois foi declarado.
-	rec := doGet(h, "/api/v1/sessions") // /api/v1/sessions aceita POST e DELETE
+	rec := doGet(h, "/api/v1/login") // /api/v1/login só aceita POST
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("método errado deveria dar 404, veio %d (%s)", rec.Code, rec.Body.String())
 	}

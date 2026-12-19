@@ -84,7 +84,7 @@ func TestLoginCreatesSessionWithSecureCookie(t *testing.T) {
 	bank := bankWithUser(t)
 	h := routerForTest(t, nil, sessionConfig(), bank)
 
-	rec := sendRequest(h, http.MethodPost, "/api/v1/sessions",
+	rec := sendRequest(h, http.MethodPost, "/api/v1/login",
 		loginBody(t, "dona@escola.test", testPassword), nil)
 
 	if rec.Code != http.StatusCreated {
@@ -131,9 +131,9 @@ func TestLoginDoesNotDistinguishMissingEmailFromWrongPassword(t *testing.T) {
 	bank := bankWithUser(t)
 	h := routerForTest(t, nil, sessionConfig(), bank)
 
-	wrongPassword := sendRequest(h, http.MethodPost, "/api/v1/sessions",
+	wrongPassword := sendRequest(h, http.MethodPost, "/api/v1/login",
 		loginBody(t, "dona@escola.test", "senha-errada-12345"), nil)
-	missingEmail := sendRequest(h, http.MethodPost, "/api/v1/sessions",
+	missingEmail := sendRequest(h, http.MethodPost, "/api/v1/login",
 		loginBody(t, "ninguem@escola.test", testPassword), nil)
 
 	if wrongPassword.Code != http.StatusUnauthorized || missingEmail.Code != http.StatusUnauthorized {
@@ -165,14 +165,14 @@ func TestLoginRejectsInactiveUserWithSameGenericError(t *testing.T) {
 	activeBank := bankWithUser(t)
 	active := routerForTest(t, nil, sessionConfig(), activeBank)
 
-	wrong := sendRequest(active, http.MethodPost, "/api/v1/sessions",
+	wrong := sendRequest(active, http.MethodPost, "/api/v1/login",
 		loginBody(t, "dona@escola.test", "senha-errada-12345"), nil)
 
 	inactiveBank := bankWithUser(t)
 	inactiveBank.user.Active = false
 	inactive := routerForTest(t, nil, sessionConfig(), inactiveBank)
 
-	inactiveResp := sendRequest(inactive, http.MethodPost, "/api/v1/sessions",
+	inactiveResp := sendRequest(inactive, http.MethodPost, "/api/v1/login",
 		loginBody(t, "dona@escola.test", testPassword), nil)
 
 	if inactiveResp.Code != http.StatusUnauthorized {
@@ -203,7 +203,7 @@ func TestLoginRejectsInvalidPayload(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			rec := sendRequest(h, http.MethodPost, "/api/v1/sessions", tc.body, nil)
+			rec := sendRequest(h, http.MethodPost, "/api/v1/login", tc.body, nil)
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("expected 400, got %d (%s)", rec.Code, rec.Body.String())
 			}
@@ -221,11 +221,11 @@ func TestLoginRotatesExistingSession(t *testing.T) {
 	bank := bankWithUser(t)
 	h := routerForTest(t, nil, sessionConfig(), bank)
 
-	first := sendRequest(h, http.MethodPost, "/api/v1/sessions",
+	first := sendRequest(h, http.MethodPost, "/api/v1/login",
 		loginBody(t, "dona@escola.test", testPassword), nil)
 	antiga := credenciais{sessao: cookieDe(first, sessionCookieName), csrf: cookieDe(first, csrfCookieName).Value}
 
-	segundoLogin := sendRequest(h, http.MethodPost, "/api/v1/sessions",
+	segundoLogin := sendRequest(h, http.MethodPost, "/api/v1/login",
 		loginBody(t, "dona@escola.test", testPassword), antiga.sessao)
 	if segundoLogin.Code != http.StatusCreated {
 		t.Fatalf("segundo login esperava 201, veio %d (%s)", segundoLogin.Code, segundoLogin.Body.String())
@@ -243,10 +243,10 @@ func TestLoginRotatesExistingSession(t *testing.T) {
 		t.Fatalf("a sessão antiga deveria sair, restam %d", bank.totalSessions())
 	}
 
-	if stale := antiga.enviar(h, http.MethodDelete, "/api/v1/sessions", ""); stale.Code != http.StatusUnauthorized {
+	if stale := antiga.enviar(h, http.MethodDelete, "/api/v1/logout", ""); stale.Code != http.StatusUnauthorized {
 		t.Fatalf("token antigo deveria dar 401, veio %d", stale.Code)
 	}
-	if fresh := nova.enviar(h, http.MethodDelete, "/api/v1/sessions", ""); fresh.Code != http.StatusNoContent {
+	if fresh := nova.enviar(h, http.MethodDelete, "/api/v1/logout", ""); fresh.Code != http.StatusNoContent {
 		t.Fatalf("token novo deveria sair com 204, veio %d", fresh.Code)
 	}
 }
@@ -257,7 +257,7 @@ func TestLogoutRevokesSessionAndClearsCookie(t *testing.T) {
 
 	login := loginAs(t, h, "dona@escola.test", testPassword)
 
-	logout := login.enviar(h, http.MethodDelete, "/api/v1/sessions", "")
+	logout := login.enviar(h, http.MethodDelete, "/api/v1/logout", "")
 	if logout.Code != http.StatusNoContent {
 		t.Fatalf("esperava 204, veio %d", logout.Code)
 	}
@@ -273,7 +273,7 @@ func TestLogoutRevokesSessionAndClearsCookie(t *testing.T) {
 	if bank.totalSessions() != 0 {
 		t.Fatalf("a sessão deveria ser apagada, restam %d", bank.totalSessions())
 	}
-	if reuse := login.enviar(h, http.MethodDelete, "/api/v1/sessions", ""); reuse.Code != http.StatusUnauthorized {
+	if reuse := login.enviar(h, http.MethodDelete, "/api/v1/logout", ""); reuse.Code != http.StatusUnauthorized {
 		t.Fatalf("token revogado deveria dar 401, veio %d", reuse.Code)
 	}
 }
@@ -281,7 +281,7 @@ func TestLogoutRevokesSessionAndClearsCookie(t *testing.T) {
 func TestLogoutWithoutCookieReturns401(t *testing.T) {
 	h := routerForTest(t, nil, sessionConfig(), bankWithUser(t))
 
-	rec := sendRequest(h, http.MethodDelete, "/api/v1/sessions", "", nil)
+	rec := sendRequest(h, http.MethodDelete, "/api/v1/logout", "", nil)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("expected 401, got %d", rec.Code)
 	}
@@ -299,15 +299,15 @@ func TestExpiredIdleSessionReturns401AndIsNotRenewed(t *testing.T) {
 		logger:   slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)),
 	}
 	e := echo.New()
-	e.POST("/api/v1/sessions", authn.createSession)
-	e.DELETE("/api/v1/sessions", authn.endSession)
+	e.POST("/api/v1/login", authn.createSession)
+	e.DELETE("/api/v1/logout", authn.endSession)
 
-	login := sendRequest(e, http.MethodPost, "/api/v1/sessions",
+	login := sendRequest(e, http.MethodPost, "/api/v1/login",
 		loginBody(t, "dona@escola.test", testPassword), nil)
 	cookie := login.Result().Cookies()[0]
 
 	now = now.Add(31 * time.Minute)
-	expired := sendRequest(e, http.MethodDelete, "/api/v1/sessions", "", cookie)
+	expired := sendRequest(e, http.MethodDelete, "/api/v1/logout", "", cookie)
 	if expired.Code != http.StatusUnauthorized {
 		t.Fatalf("idle-expired session should return 401, got %d (%s)", expired.Code, expired.Body.String())
 	}
@@ -327,7 +327,7 @@ func TestPasswordHashIsRehashedOnLogin(t *testing.T) {
 		base64.RawStdEncoding.EncodeToString(key))
 	h := routerForTest(t, nil, sessionConfig(), bank)
 
-	rec := sendRequest(h, http.MethodPost, "/api/v1/sessions",
+	rec := sendRequest(h, http.MethodPost, "/api/v1/login",
 		loginBody(t, "dona@escola.test", testPassword), nil)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("login with old hash expected 201, got %d (%s)", rec.Code, rec.Body.String())
@@ -345,7 +345,7 @@ func TestLoginDoesNotLeakSecretsInLog(t *testing.T) {
 	log := slog.New(slog.NewJSONHandler(&buf, nil))
 	h := routerForTest(t, log, sessionConfig(), bankWithUser(t))
 
-	rec := sendRequest(h, http.MethodPost, "/api/v1/sessions",
+	rec := sendRequest(h, http.MethodPost, "/api/v1/login",
 		loginBody(t, "dona@escola.test", testPassword), nil)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("expected 201, got %d", rec.Code)
@@ -365,7 +365,7 @@ func TestLoginPropagatesDatabaseFailure(t *testing.T) {
 	bank.userErr = context.DeadlineExceeded
 	h := routerForTest(t, nil, sessionConfig(), bank)
 
-	rec := sendRequest(h, http.MethodPost, "/api/v1/sessions",
+	rec := sendRequest(h, http.MethodPost, "/api/v1/login",
 		loginBody(t, "dona@escola.test", testPassword), nil)
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("database failure should return 500, got %d", rec.Code)

@@ -27,7 +27,7 @@ func TestMutacaoSemTokenRespondeInvalidCSRF(t *testing.T) {
 	h := routerForTest(t, nil, sessionConfig(), bankWithRole(t, "admin"))
 	login := loginAs(t, h, "dona@escola.test", testPassword)
 
-	rec := login.semCSRF(h, http.MethodPut, "/api/v1/sessions/password",
+	rec := login.semCSRF(h, http.MethodPut, "/api/v1/users/me/password",
 		`{"current_password":"`+testPassword+`","password":"`+senhaNovaValida+`"}`)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("esperava 403, veio %d (%s)", rec.Code, rec.Body.String())
@@ -44,7 +44,7 @@ func TestTokenDeOutraSessaoRespondeInvalidCSRF(t *testing.T) {
 
 	// Cookie de uma sessão com o token de outra: não são o mesmo par.
 	cruzado := credenciais{sessao: primeira.sessao, csrf: segunda.csrf}
-	rec := cruzado.enviar(h, http.MethodPut, "/api/v1/sessions/password",
+	rec := cruzado.enviar(h, http.MethodPut, "/api/v1/users/me/password",
 		`{"current_password":"`+testPassword+`","password":"`+senhaNovaValida+`"}`)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("token de outra sessão deveria dar 403, veio %d (%s)", rec.Code, rec.Body.String())
@@ -82,7 +82,7 @@ func TestGETNaoAlcancaRotaQueMuta(t *testing.T) {
 	login := loginAs(t, h, "dona@escola.test", testPassword)
 
 	// O verbo da rota é PUT: por GET ela não é alcançável, então não há mutação por leitura.
-	rec := login.enviar(h, http.MethodGet, "/api/v1/sessions/password", "")
+	rec := login.enviar(h, http.MethodGet, "/api/v1/users/me/password", "")
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("GET numa rota de mutação deveria dar 404, veio %d (%s)", rec.Code, rec.Body.String())
 	}
@@ -97,7 +97,7 @@ func TestMethodOverrideNaoEhHonrado(t *testing.T) {
 
 	// O padrão proíbe method-override: o cabeçalho não rebaixa a mutação para leitura, e
 	// o CSRF continua sendo exigido.
-	req := httptest.NewRequest(http.MethodPut, "/api/v1/sessions/password",
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/users/me/password",
 		strings.NewReader(`{"current_password":"`+testPassword+`","password":"`+senhaNovaValida+`"}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-HTTP-Method-Override", http.MethodGet)
@@ -116,7 +116,7 @@ func TestOrigemDeOutroSiteRespondeInvalidOrigin(t *testing.T) {
 	login := loginAs(t, h, "dona@escola.test", testPassword)
 
 	emOutraOrigem := func(origem string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPut, "/api/v1/sessions/password",
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/users/me/password",
 			strings.NewReader(`{"current_password":"`+testPassword+`","password":"`+senhaNovaValida+`"}`))
 		req.Header.Set("Content-Type", "application/json")
 		if origem != "" {
@@ -148,7 +148,7 @@ func TestOrigemDaPropriaApiPassa(t *testing.T) {
 
 	// O visualizador da spec é servido pela própria API, então a origem dele é a nossa —
 	// e não a allowlist do CORS, que é o front.
-	req := httptest.NewRequest(http.MethodPut, "/api/v1/sessions/password",
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/users/me/password",
 		strings.NewReader(`{"current_password":"`+testPassword+`","password":"`+senhaNovaValida+`"}`))
 	req.Host = "localhost:8080"
 	req.Header.Set("Content-Type", "application/json")
@@ -166,7 +166,7 @@ func TestOrigemDaPropriaApiPassa(t *testing.T) {
 func TestLoginComOrigemDeOutroSiteRespondeInvalidOrigin(t *testing.T) {
 	h := routerForTest(t, nil, sessionConfig(), bankWithRole(t, "admin"))
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/sessions",
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/login",
 		strings.NewReader(loginBody(t, "dona@escola.test", testPassword)))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Origin", "https://malicioso.example")
@@ -185,7 +185,7 @@ func TestTokenDeCSRFNaoApareceNoLog(t *testing.T) {
 	h := routerForTest(t, log, sessionConfig(), bankWithRole(t, "admin"))
 
 	login := loginAs(t, h, "dona@escola.test", testPassword)
-	rec := login.enviar(h, http.MethodPut, "/api/v1/sessions/password",
+	rec := login.enviar(h, http.MethodPut, "/api/v1/users/me/password",
 		`{"current_password":"`+testPassword+`","password":"`+senhaNovaValida+`"}`)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("esperava 204, veio %d (%s)", rec.Code, rec.Body.String())

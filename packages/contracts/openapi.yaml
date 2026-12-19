@@ -45,7 +45,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/HealthReport" }
-  /api/v1/sessions:
+  /api/v1/login:
     post:
       operationId: createSession
       summary: Inicia sessão
@@ -72,6 +72,7 @@ paths:
           $ref: "#/components/responses/Problem"
         "429":
           $ref: "#/components/responses/Problem"
+  /api/v1/logout:
     delete:
       operationId: deleteSession
       summary: Encerra a sessão atual
@@ -80,7 +81,7 @@ paths:
           description: Sessão encerrada
         "401":
           $ref: "#/components/responses/Problem"
-  /api/v1/sessions/password:
+  /api/v1/users/me/password:
     put:
       operationId: changePassword
       summary: Troca a própria senha
@@ -127,7 +128,7 @@ paths:
           $ref: "#/components/responses/Problem"
         "409":
           $ref: "#/components/responses/Problem"
-  /api/v1/users/{id}/password-reset:
+  /api/v1/users/{id}/password:
     post:
       operationId: resetUserPassword
       summary: Gera nova senha temporária e revoga as sessões

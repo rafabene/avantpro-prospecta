@@ -51,7 +51,7 @@ type authenticator struct {
 	origemPermitida string
 }
 
-// createSession atende POST /api/v1/sessions.
+// createSession atende POST /api/v1/login.
 func (a *authenticator) createSession(c echo.Context) error {
 	var body api.CreateSessionJSONBody
 	if err := c.Bind(&body); err != nil {
@@ -131,7 +131,7 @@ func (a *authenticator) falhaDeLogin(ctx context.Context, email, ip string) {
 	}
 }
 
-// endSession atende DELETE /api/v1/sessions.
+// endSession atende DELETE /api/v1/logout.
 func (a *authenticator) endSession(c echo.Context) error {
 	token := sessionTokenFromCookie(c)
 	if token == "" {
@@ -163,7 +163,7 @@ func (a *authenticator) endSession(c echo.Context) error {
 	return c.NoContent(http.StatusNoContent)
 }
 
-// changePassword atende PUT /api/v1/sessions/password. É a única rota liberada enquanto a
+// changePassword atende PUT /api/v1/users/me/password. É a única rota liberada enquanto a
 // senha temporária não for trocada.
 func (a *authenticator) changePassword(c echo.Context) error {
 	sessao, ok := sessaoDoContexto(c)

@@ -143,7 +143,7 @@ func TestSpecJSONVemDoBinario(t *testing.T) {
 		t.Fatalf("content-type inesperado: %q", tipo)
 	}
 	corpo := rec.Body.String()
-	for _, esperado := range []string{`"openapi"`, "/api/v1/conversas", "/api/v1/sessions"} {
+	for _, esperado := range []string{`"openapi"`, "/api/v1/conversas", "/api/v1/login"} {
 		if !strings.Contains(corpo, esperado) {
 			t.Errorf("spec deveria conter %s", esperado)
 		}

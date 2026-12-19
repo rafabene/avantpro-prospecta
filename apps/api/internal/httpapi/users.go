@@ -83,7 +83,7 @@ func (a *authenticator) createUser(c echo.Context) error {
 	})
 }
 
-// resetUserPassword atende POST /api/v1/users/{id}/password-reset. Marca troca obrigatória
+// resetUserPassword atende POST /api/v1/users/{id}/password. Marca troca obrigatória
 // e derruba as sessões do usuário; sem e-mail transacional, a senha volta para o admin.
 func (a *authenticator) resetUserPassword(c echo.Context) error {
 	ctx := c.Request().Context()

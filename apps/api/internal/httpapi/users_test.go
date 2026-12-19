@@ -29,7 +29,7 @@ type credenciais struct {
 
 func loginAs(t *testing.T, h http.Handler, email, password string) credenciais {
 	t.Helper()
-	rec := sendRequest(h, http.MethodPost, "/api/v1/sessions", loginBody(t, email, password), nil)
+	rec := sendRequest(h, http.MethodPost, "/api/v1/login", loginBody(t, email, password), nil)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("login deveria dar 201, veio %d (%s)", rec.Code, rec.Body.String())
 	}
@@ -253,7 +253,7 @@ func TestResetUserPasswordRevogaSessoesEMarcaTroca(t *testing.T) {
 		t.Fatalf("preparar sessão do alvo: %v", err)
 	}
 
-	rec := login.enviar(h, http.MethodPost, "/api/v1/users/alvo-1/password-reset", "")
+	rec := login.enviar(h, http.MethodPost, "/api/v1/users/alvo-1/password", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("esperava 200, veio %d (%s)", rec.Code, rec.Body.String())
 	}
@@ -284,7 +284,7 @@ func TestResetUserPasswordDeUsuarioDesconhecidoResponde404(t *testing.T) {
 	h := routerForTest(t, nil, sessionConfig(), bank)
 	login := loginAs(t, h, "dona@escola.test", testPassword)
 
-	rec := login.enviar(h, http.MethodPost, "/api/v1/users/00000000-0000-4000-8000-000000000000/password-reset", "")
+	rec := login.enviar(h, http.MethodPost, "/api/v1/users/00000000-0000-4000-8000-000000000000/password", "")
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("esperava 404, veio %d (%s)", rec.Code, rec.Body.String())
 	}
@@ -304,7 +304,7 @@ func TestSessaoComSenhaTemporariaSoAlcancaATroca(t *testing.T) {
 	}
 	assertProblemCode(t, bloqueado, "TEMPORARY_PASSWORD_EXPIRED")
 
-	liberado := login.enviar(h, http.MethodPut, "/api/v1/sessions/password",
+	liberado := login.enviar(h, http.MethodPut, "/api/v1/users/me/password",
 		`{"current_password":"`+testPassword+`","password":"`+senhaNovaValida+`"}`)
 	if liberado.Code != http.StatusNoContent {
 		t.Fatalf("a troca de senha deveria ser liberada, veio %d (%s)", liberado.Code, liberado.Body.String())
