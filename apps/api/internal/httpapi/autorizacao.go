@@ -2,9 +2,11 @@ package httpapi
 
 import (
 	"net/http"
+	neturl "net/url"
 
 	"github.com/labstack/echo/v4"
 
+	"github.com/rafabene/avantpro-prospecta/apps/api/internal/auth"
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/config"
 )
 
@@ -59,14 +61,25 @@ func registrarRotas(e *echo.Echo, authn *authenticator, cfg *config.Config, rota
 	}
 }
 
-// middlewares traduz a declaração em pilha. A ordem importa: resolve a sessão, barra a
-// senha temporária e só então confere o papel.
+// middlewares traduz a declaração em pilha. A ordem importa: confere a origem, resolve a
+// sessão, exige o CSRF, barra a senha temporária e só então checa o papel.
 func (a *authenticator) middlewares(r rota) []echo.MiddlewareFunc {
-	if r.acesso == acessoPublico {
-		return nil
+	var cadeia []echo.MiddlewareFunc
+
+	// A origem vale para toda mutação, inclusive o login: é o que cobre login CSRF, que o
+	// token não cobre por decisão da #25.
+	if metodoQueMudaEstado(r.metodo) {
+		cadeia = append(cadeia, exigirOrigem(a.origemPermitida))
 	}
 
-	cadeia := []echo.MiddlewareFunc{a.withSession}
+	if r.acesso == acessoPublico {
+		return cadeia
+	}
+
+	cadeia = append(cadeia, a.withSession)
+	if metodoQueMudaEstado(r.metodo) {
+		cadeia = append(cadeia, exigirCSRF)
+	}
 	if !r.liberaTemporaria {
 		cadeia = append(cadeia, negarSenhaTemporaria)
 	}
@@ -74,6 +87,61 @@ func (a *authenticator) middlewares(r rota) []echo.MiddlewareFunc {
 		cadeia = append(cadeia, exigirPapel(r.papeis...))
 	}
 	return cadeia
+}
+
+// metodoQueMudaEstado diz se o verbo muda estado. Leitura nunca passa por CSRF; mutação
+// sempre passa. `GET` que altera estado é proibido pelo padrão, e a tabela não o expressa:
+// só estes quatro verbos alcançam um handler que muta.
+func metodoQueMudaEstado(metodo string) bool {
+	switch metodo {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		return true
+	default:
+		return false
+	}
+}
+
+// exigirCSRF é o synchronizer token: o valor de verdade vive no servidor, ligado àquela
+// sessão, então token de outra sessão não serve. O front reenvia o token em claro e aqui
+// ele é comparado pelo hash, em tempo constante.
+func exigirCSRF(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		sessao, ok := sessaoDoContexto(c)
+		if !ok {
+			return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Sem sessão", "")
+		}
+		enviado := c.Request().Header.Get(csrfHeaderName)
+		if sessao.CSRFHash == "" || !auth.ConstantTimeEqual(auth.HashToken(enviado), sessao.CSRFHash) {
+			return problem(c, http.StatusForbidden, "INVALID_CSRF", "Token de CSRF inválido", "")
+		}
+		return next(c)
+	}
+}
+
+// exigirOrigem recusa mutação cuja origem declarada não é a nossa. Três casos passam: a
+// allowlist do CORS (o front em outra porta, em desenvolvimento), a própria origem da API
+// (o visualizador da spec, servido por ela mesma) e a ausência de `Origin` — cliente que
+// não é navegador, e aí não há CSRF de navegador a temer.
+func exigirOrigem(permitida string) echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			origem := c.Request().Header.Get("Origin")
+			if origem == "" || origem == permitida || mesmaOrigem(origem, c.Request().Host) {
+				return next(c)
+			}
+			return problem(c, http.StatusForbidden, "INVALID_ORIGIN", "Origem não permitida", "")
+		}
+	}
+}
+
+// mesmaOrigem compara só o host. O esquema atrás de proxy que termina TLS é adivinhação, e
+// o host já basta: página servida por nós não é CSRF; página de outro host é.
+func mesmaOrigem(origem, host string) bool {
+	url, err := neturl.Parse(origem)
+	if err != nil {
+		return false
+	}
+	return url.Host == host
 }
 
 // exigirPapel nega quem não tem nenhum dos papéis declarados. A ação é checada no

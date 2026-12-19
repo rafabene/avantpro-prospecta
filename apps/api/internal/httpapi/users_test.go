@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/api"
@@ -19,13 +20,61 @@ func bankWithRole(t *testing.T, role string) *fakeBanco {
 	return bank
 }
 
-func loginAs(t *testing.T, h http.Handler, email, password string) *http.Cookie {
+// credenciais guarda o que o login devolve: o cookie de sessão e o token de CSRF. Mutação
+// sem os dois não passa, então o teste carrega os dois juntos.
+type credenciais struct {
+	sessao *http.Cookie
+	csrf   string
+}
+
+func loginAs(t *testing.T, h http.Handler, email, password string) credenciais {
 	t.Helper()
-	rec := sendRequest(h, http.MethodPost, "/api/v1/sessions", loginBody(t, email, password), nil)
+	rec := sendRequest(h, http.MethodPost, "/api/v1/login", loginBody(t, email, password), nil)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("login deveria dar 201, veio %d (%s)", rec.Code, rec.Body.String())
 	}
-	return rec.Result().Cookies()[0]
+
+	var c credenciais
+	for _, cookie := range rec.Result().Cookies() {
+		switch cookie.Name {
+		case sessionCookieName:
+			c.sessao = cookie
+		case csrfCookieName:
+			c.csrf = cookie.Value
+		}
+	}
+	if c.sessao == nil || c.csrf == "" {
+		t.Fatalf("login deveria devolver sessão e CSRF: %+v", rec.Result().Cookies())
+	}
+	return c
+}
+
+// enviar manda a requisição com o cookie de sessão e o cabeçalho de CSRF, que é o que uma
+// mutação exige.
+func (c credenciais) enviar(h http.Handler, metodo, alvo, corpo string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(metodo, alvo, strings.NewReader(corpo))
+	if corpo != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if c.sessao != nil {
+		req.AddCookie(c.sessao)
+	}
+	if c.csrf != "" {
+		req.Header.Set(csrfHeaderName, c.csrf)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+// cookieDe acha o cookie pelo nome: o login devolve dois, então índice não serve.
+func cookieDe(rec *httptest.ResponseRecorder, nome string) *http.Cookie {
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == nome {
+			return c
+		}
+	}
+	return nil
 }
 
 func assertProblemCode(t *testing.T, rec *httptest.ResponseRecorder, code string) {
@@ -44,10 +93,10 @@ func assertProblemCode(t *testing.T, rec *httptest.ResponseRecorder, code string
 func TestCreateUserComoAdminDevolveSenhaTemporaria(t *testing.T) {
 	bank := bankWithRole(t, "admin")
 	h := routerForTest(t, nil, sessionConfig(), bank)
-	cookie := loginAs(t, h, "dona@escola.test", testPassword)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
 
-	rec := sendRequest(h, http.MethodPost, "/api/v1/users",
-		`{"email":"nova@escola.test","role":"atendente"}`, cookie)
+	rec := login.enviar(h, http.MethodPost, "/api/v1/users",
+		`{"email":"nova@escola.test","role":"atendente"}`)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("esperava 201, veio %d (%s)", rec.Code, rec.Body.String())
 	}
@@ -73,10 +122,10 @@ func TestCreateUserComoAdminDevolveSenhaTemporaria(t *testing.T) {
 func TestCreateUserSemPapelAdminResponde403(t *testing.T) {
 	bank := bankWithRole(t, "atendente")
 	h := routerForTest(t, nil, sessionConfig(), bank)
-	cookie := loginAs(t, h, "dona@escola.test", testPassword)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
 
-	rec := sendRequest(h, http.MethodPost, "/api/v1/users",
-		`{"email":"nova@escola.test","role":"atendente"}`, cookie)
+	rec := login.enviar(h, http.MethodPost, "/api/v1/users",
+		`{"email":"nova@escola.test","role":"atendente"}`)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("esperava 403, veio %d (%s)", rec.Code, rec.Body.String())
 	}
@@ -101,10 +150,10 @@ func TestCreateUserComEmailEmUsoResponde409(t *testing.T) {
 	bank := bankWithRole(t, "admin")
 	bank.createUserErr = store.ErrEmailInUse
 	h := routerForTest(t, nil, sessionConfig(), bank)
-	cookie := loginAs(t, h, "dona@escola.test", testPassword)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
 
-	rec := sendRequest(h, http.MethodPost, "/api/v1/users",
-		`{"email":"dona@escola.test","role":"admin"}`, cookie)
+	rec := login.enviar(h, http.MethodPost, "/api/v1/users",
+		`{"email":"dona@escola.test","role":"admin"}`)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("esperava 409, veio %d (%s)", rec.Code, rec.Body.String())
 	}
@@ -114,14 +163,14 @@ func TestCreateUserComEmailEmUsoResponde409(t *testing.T) {
 func TestCreateUserRejeitaCorpoInvalido(t *testing.T) {
 	bank := bankWithRole(t, "admin")
 	h := routerForTest(t, nil, sessionConfig(), bank)
-	cookie := loginAs(t, h, "dona@escola.test", testPassword)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
 
 	for nome, corpo := range map[string]string{
 		"json quebrado":  `{"email":`,
 		"email invalido": `{"email":"nao-e-email","role":"admin"}`,
 		"papel invalido": `{"email":"nova@escola.test","role":"diretor"}`,
 	} {
-		rec := sendRequest(h, http.MethodPost, "/api/v1/users", corpo, cookie)
+		rec := login.enviar(h, http.MethodPost, "/api/v1/users", corpo)
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("%s: esperava 400, veio %d (%s)", nome, rec.Code, rec.Body.String())
 		}
@@ -135,7 +184,7 @@ func TestCreateUserRejeitaCorpoInvalido(t *testing.T) {
 func TestCreateUserDevolveTodosOsErrosDeUmaVez(t *testing.T) {
 	bank := bankWithRole(t, "admin")
 	h := routerForTest(t, nil, sessionConfig(), bank)
-	cookie := loginAs(t, h, "dona@escola.test", testPassword)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
 
 	// Um erro de cada vez obrigaria o admin a reenviar só para descobrir o próximo, então
 	// o corpo com dois campos errados precisa voltar com os dois.
@@ -154,7 +203,7 @@ func TestCreateUserDevolveTodosOsErrosDeUmaVez(t *testing.T) {
 	}
 
 	for nome, caso := range casos {
-		rec := sendRequest(h, http.MethodPost, "/api/v1/users", caso.corpo, cookie)
+		rec := login.enviar(h, http.MethodPost, "/api/v1/users", caso.corpo)
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("%s: esperava 400, veio %d (%s)", nome, rec.Code, rec.Body.String())
 		}
@@ -197,14 +246,14 @@ func TestResetUserPasswordRevogaSessoesEMarcaTroca(t *testing.T) {
 		"alvo-1": {ID: "alvo-1", Email: "alvo@escola.test", Role: "atendente", Active: true},
 	}
 	h := routerForTest(t, nil, sessionConfig(), bank)
-	cookie := loginAs(t, h, "dona@escola.test", testPassword)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
 
 	// O alvo tem uma sessão aberta que precisa cair no reset.
 	if err := bank.CreateSession(context.Background(), auth.Session{ID: "s1", UserID: "alvo-1", TokenHash: "hash-alvo"}); err != nil {
 		t.Fatalf("preparar sessão do alvo: %v", err)
 	}
 
-	rec := sendRequest(h, http.MethodPost, "/api/v1/users/alvo-1/password-reset", "", cookie)
+	rec := login.enviar(h, http.MethodPost, "/api/v1/users/alvo-1/password", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("esperava 200, veio %d (%s)", rec.Code, rec.Body.String())
 	}
@@ -233,9 +282,9 @@ func TestResetUserPasswordDeUsuarioDesconhecidoResponde404(t *testing.T) {
 	bank := bankWithRole(t, "admin")
 	bank.byID = map[string]store.User{}
 	h := routerForTest(t, nil, sessionConfig(), bank)
-	cookie := loginAs(t, h, "dona@escola.test", testPassword)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
 
-	rec := sendRequest(h, http.MethodPost, "/api/v1/users/00000000-0000-4000-8000-000000000000/password-reset", "", cookie)
+	rec := login.enviar(h, http.MethodPost, "/api/v1/users/00000000-0000-4000-8000-000000000000/password", "")
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("esperava 404, veio %d (%s)", rec.Code, rec.Body.String())
 	}
@@ -246,17 +295,17 @@ func TestSessaoComSenhaTemporariaSoAlcancaATroca(t *testing.T) {
 	bank := bankWithRole(t, "admin")
 	bank.user.MustChangePassword = true
 	h := routerForTest(t, nil, sessionConfig(), bank)
-	cookie := loginAs(t, h, "dona@escola.test", testPassword)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
 
-	bloqueado := sendRequest(h, http.MethodPost, "/api/v1/users",
-		`{"email":"nova@escola.test","role":"admin"}`, cookie)
+	bloqueado := login.enviar(h, http.MethodPost, "/api/v1/users",
+		`{"email":"nova@escola.test","role":"admin"}`)
 	if bloqueado.Code != http.StatusForbidden {
 		t.Fatalf("com senha temporária a rota de admin deveria dar 403, veio %d (%s)", bloqueado.Code, bloqueado.Body.String())
 	}
 	assertProblemCode(t, bloqueado, "TEMPORARY_PASSWORD_EXPIRED")
 
-	liberado := sendRequest(h, http.MethodPut, "/api/v1/sessions/password",
-		`{"current_password":"`+testPassword+`","password":"`+senhaNovaValida+`"}`, cookie)
+	liberado := login.enviar(h, http.MethodPut, "/api/v1/users/me/password",
+		`{"current_password":"`+testPassword+`","password":"`+senhaNovaValida+`"}`)
 	if liberado.Code != http.StatusNoContent {
 		t.Fatalf("a troca de senha deveria ser liberada, veio %d (%s)", liberado.Code, liberado.Body.String())
 	}

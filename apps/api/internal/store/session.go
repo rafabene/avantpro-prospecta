@@ -14,9 +14,9 @@ import (
 // CreateSession grava só o hash do token — o token em claro não entra no banco.
 func (p *Postgres) CreateSession(ctx context.Context, s auth.Session) error {
 	_, err := p.Pool.Exec(ctx, `
-		insert into session (id, user_id, token_hash, created_at, last_seen_at, expires_at)
-		values ($1, $2, $3, $4, $5, $6)`,
-		s.ID, s.UserID, s.TokenHash, s.CreatedAt, s.LastSeenAt, s.ExpiresAt)
+		insert into session (id, user_id, token_hash, csrf_hash, created_at, last_seen_at, expires_at)
+		values ($1, $2, $3, $4, $5, $6, $7)`,
+		s.ID, s.UserID, s.TokenHash, s.CSRFHash, s.CreatedAt, s.LastSeenAt, s.ExpiresAt)
 	if err != nil {
 		return fmt.Errorf("create session: %w", err)
 	}
@@ -29,12 +29,12 @@ func (p *Postgres) SessionByTokenHash(ctx context.Context, tokenHash string) (au
 	var s auth.Session
 	err := p.Pool.QueryRow(ctx, `
 		select s.id, s.user_id, u.role, s.created_at, s.last_seen_at, s.expires_at, s.token_hash,
-		       u.must_change_password
+		       s.csrf_hash, u.must_change_password
 		from session s
 		join app_user u on u.id = s.user_id
 		where s.token_hash = $1 and u.active`, tokenHash).
 		Scan(&s.ID, &s.UserID, &s.Role, &s.CreatedAt, &s.LastSeenAt, &s.ExpiresAt, &s.TokenHash,
-			&s.MustChangePassword)
+			&s.CSRFHash, &s.MustChangePassword)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return auth.Session{}, auth.ErrSessionNotFound
 	}
@@ -77,9 +77,9 @@ func (p *Postgres) DeleteUserSessions(ctx context.Context, userID string) error 
 func (p *Postgres) RotateSession(ctx context.Context, oldID string, s auth.Session) error {
 	tag, err := p.Pool.Exec(ctx, `
 		update session
-		set id = $2, token_hash = $3, last_seen_at = $4
+		set id = $2, token_hash = $3, csrf_hash = $4, last_seen_at = $5
 		where id = $1`,
-		oldID, s.ID, s.TokenHash, s.LastSeenAt)
+		oldID, s.ID, s.TokenHash, s.CSRFHash, s.LastSeenAt)
 	if err != nil {
 		return fmt.Errorf("rotate session: %w", err)
 	}

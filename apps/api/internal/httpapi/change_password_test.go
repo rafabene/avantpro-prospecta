@@ -19,21 +19,26 @@ const senhaErrada = "senha-errada-12345"
 func TestTrocaDeSenhaRevogaTodasAsSessoesELimpaCookie(t *testing.T) {
 	bank := bankWithRole(t, "admin")
 	h := routerForTest(t, nil, sessionConfig(), bank)
-	cookie := loginAs(t, h, "dona@escola.test", testPassword)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
 
 	// Uma segunda sessão do mesmo usuário também precisa cair.
 	if err := bank.CreateSession(context.Background(), auth.Session{ID: "outra", UserID: bank.user.ID, TokenHash: "outro-hash"}); err != nil {
 		t.Fatalf("preparar segunda sessão: %v", err)
 	}
 
-	rec := sendRequest(h, http.MethodPut, "/api/v1/sessions/password",
-		`{"current_password":"`+testPassword+`","password":"`+senhaNovaValida+`"}`, cookie)
+	rec := login.enviar(h, http.MethodPut, "/api/v1/users/me/password",
+		`{"current_password":"`+testPassword+`","password":"`+senhaNovaValida+`"}`)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("esperava 204, veio %d (%s)", rec.Code, rec.Body.String())
 	}
-	limpo := rec.Result().Cookies()
-	if len(limpo) != 1 || limpo[0].MaxAge >= 0 {
-		t.Fatalf("a troca deveria limpar o cookie: %+v", limpo)
+	limpos := rec.Result().Cookies()
+	if len(limpos) != 2 {
+		t.Fatalf("a troca deveria limpar sessão e CSRF, veio %d: %+v", len(limpos), limpos)
+	}
+	for _, c := range limpos {
+		if c.MaxAge >= 0 {
+			t.Fatalf("cookie %s não foi limpo: %+v", c.Name, c)
+		}
 	}
 	if bank.totalSessions() != 0 {
 		t.Fatalf("todas as sessões deveriam cair, restam %d", bank.totalSessions())
@@ -45,8 +50,8 @@ func TestTrocaDeSenhaRevogaTodasAsSessoesELimpaCookie(t *testing.T) {
 		t.Fatal("o hash guardado deveria conferir com a senha nova")
 	}
 
-	if repetido := sendRequest(h, http.MethodPut, "/api/v1/sessions/password",
-		`{"current_password":"`+senhaNovaValida+`","password":"`+senhaNovaValida+`"}`, cookie); repetido.Code != http.StatusUnauthorized {
+	if repetido := login.enviar(h, http.MethodPut, "/api/v1/users/me/password",
+		`{"current_password":"`+senhaNovaValida+`","password":"`+senhaNovaValida+`"}`); repetido.Code != http.StatusUnauthorized {
 		t.Fatalf("sessão revogada deveria dar 401, veio %d", repetido.Code)
 	}
 }
@@ -54,10 +59,10 @@ func TestTrocaDeSenhaRevogaTodasAsSessoesELimpaCookie(t *testing.T) {
 func TestTrocaDeSenhaRejeitaSenhaAtualErrada(t *testing.T) {
 	bank := bankWithRole(t, "admin")
 	h := routerForTest(t, nil, sessionConfig(), bank)
-	cookie := loginAs(t, h, "dona@escola.test", testPassword)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
 
-	rec := sendRequest(h, http.MethodPut, "/api/v1/sessions/password",
-		`{"current_password":"`+senhaErrada+`","password":"`+senhaNovaValida+`"}`, cookie)
+	rec := login.enviar(h, http.MethodPut, "/api/v1/users/me/password",
+		`{"current_password":"`+senhaErrada+`","password":"`+senhaNovaValida+`"}`)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("esperava 401, veio %d (%s)", rec.Code, rec.Body.String())
 	}
@@ -70,10 +75,10 @@ func TestTrocaDeSenhaRejeitaSenhaAtualErrada(t *testing.T) {
 func TestTrocaDeSenhaRejeitaRepetirAAtual(t *testing.T) {
 	bank := bankWithRole(t, "admin")
 	h := routerForTest(t, nil, sessionConfig(), bank)
-	cookie := loginAs(t, h, "dona@escola.test", testPassword)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
 
-	rec := sendRequest(h, http.MethodPut, "/api/v1/sessions/password",
-		`{"current_password":"`+testPassword+`","password":"`+testPassword+`"}`, cookie)
+	rec := login.enviar(h, http.MethodPut, "/api/v1/users/me/password",
+		`{"current_password":"`+testPassword+`","password":"`+testPassword+`"}`)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("repetir a senha não cumpriria a troca: esperava 400, veio %d (%s)", rec.Code, rec.Body.String())
 	}
@@ -83,10 +88,10 @@ func TestTrocaDeSenhaRejeitaRepetirAAtual(t *testing.T) {
 func TestTrocaDeSenhaRejeitaNovaCurta(t *testing.T) {
 	bank := bankWithRole(t, "admin")
 	h := routerForTest(t, nil, sessionConfig(), bank)
-	cookie := loginAs(t, h, "dona@escola.test", testPassword)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
 
-	rec := sendRequest(h, http.MethodPut, "/api/v1/sessions/password",
-		`{"current_password":"`+testPassword+`","password":"curta"}`, cookie)
+	rec := login.enviar(h, http.MethodPut, "/api/v1/users/me/password",
+		`{"current_password":"`+testPassword+`","password":"curta"}`)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("esperava 400, veio %d (%s)", rec.Code, rec.Body.String())
 	}
@@ -96,7 +101,7 @@ func TestTrocaDeSenhaRejeitaNovaCurta(t *testing.T) {
 func TestTrocaDeSenhaSemSessaoResponde401(t *testing.T) {
 	h := routerForTest(t, nil, sessionConfig(), bankWithRole(t, "admin"))
 
-	rec := sendRequest(h, http.MethodPut, "/api/v1/sessions/password",
+	rec := sendRequest(h, http.MethodPut, "/api/v1/users/me/password",
 		`{"current_password":"`+testPassword+`","password":"`+senhaNovaValida+`"}`, nil)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("esperava 401, veio %d", rec.Code)
@@ -119,17 +124,17 @@ func TestLoginBloqueadoPorTentativasResponde429(t *testing.T) {
 		logger:   slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)),
 	}
 	e := echo.New()
-	e.POST("/api/v1/sessions", authn.createSession)
+	e.POST("/api/v1/login", authn.createSession)
 
 	for i := 0; i < 2; i++ {
-		rec := sendRequest(e, http.MethodPost, "/api/v1/sessions",
+		rec := sendRequest(e, http.MethodPost, "/api/v1/login",
 			loginBody(t, "dona@escola.test", "senha-errada-12345"), nil)
 		if rec.Code != http.StatusUnauthorized {
 			t.Fatalf("falha %d esperava 401, veio %d", i, rec.Code)
 		}
 	}
 
-	bloqueado := sendRequest(e, http.MethodPost, "/api/v1/sessions",
+	bloqueado := sendRequest(e, http.MethodPost, "/api/v1/login",
 		loginBody(t, "dona@escola.test", testPassword), nil)
 	if bloqueado.Code != http.StatusTooManyRequests {
 		t.Fatalf("esperava 429, veio %d (%s)", bloqueado.Code, bloqueado.Body.String())

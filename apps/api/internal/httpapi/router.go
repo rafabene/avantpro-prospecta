@@ -52,11 +52,12 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db Banco) *echo.Echo {
 	e.Use(securityHeaders)
 
 	authn := &authenticator{
-		users:    db,
-		sessions: auth.NewSessionService(db, cfg.SessionIdleTTL, cfg.SessionAbsoluteTTL, nil),
-		throttle: auth.NewLoginThrottle(auth.DefaultLoginPolicy(), nil),
-		duration: cfg.SessionAbsoluteTTL,
-		logger:   log,
+		users:           db,
+		sessions:        auth.NewSessionService(db, cfg.SessionIdleTTL, cfg.SessionAbsoluteTTL, nil),
+		throttle:        auth.NewLoginThrottle(auth.DefaultLoginPolicy(), nil),
+		duration:        cfg.SessionAbsoluteTTL,
+		logger:          log,
+		origemPermitida: cfg.CORSOrigin,
 	}
 
 	registrarRotas(e, authn, cfg, tabelaDeRotas(cfg, log, db, authn))
@@ -100,15 +101,15 @@ func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authen
 		},
 
 		{
-			metodo: http.MethodPost, caminho: "/api/v1/sessions", handler: authn.createSession,
+			metodo: http.MethodPost, caminho: "/api/v1/login", handler: authn.createSession,
 			acesso: acessoPublico, // login: alcançada por quem ainda não tem sessão
 		},
 		{
-			metodo: http.MethodDelete, caminho: "/api/v1/sessions", handler: authn.endSession,
+			metodo: http.MethodDelete, caminho: "/api/v1/logout", handler: authn.endSession,
 			acesso: acessoAutenticado, liberaTemporaria: true, // logout: sair não é ação de negócio, então vale com senha temporária pendente
 		},
 		{
-			metodo: http.MethodPut, caminho: "/api/v1/sessions/password", handler: authn.changePassword,
+			metodo: http.MethodPut, caminho: "/api/v1/users/me/password", handler: authn.changePassword,
 			acesso: acessoAutenticado, liberaTemporaria: true, // a troca de senha é o que a temporária exige, então vale com ela pendente
 		},
 
@@ -117,7 +118,7 @@ func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authen
 			acesso: acessoPorPapel, papeis: []role{roleAdmin}, // gerenciar usuário é do admin (ADR-018)
 		},
 		{
-			metodo: http.MethodPost, caminho: "/api/v1/users/:id/password-reset", handler: authn.resetUserPassword,
+			metodo: http.MethodPost, caminho: "/api/v1/users/:id/password", handler: authn.resetUserPassword,
 			acesso: acessoPorPapel, papeis: []role{roleAdmin}, // resetar a senha de outra pessoa é gerenciar usuário: só admin (ADR-018)
 		},
 	}

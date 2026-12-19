@@ -59,7 +59,7 @@ func TestAuthRepositoryAgainstPostgres(t *testing.T) {
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	service := auth.NewSessionService(db, 30*time.Minute, 168*time.Hour, func() time.Time { return now })
 
-	token, err := service.Create(ctx, userID, user.Role, false)
+	token, _, err := service.Create(ctx, userID, user.Role, false)
 	if err != nil {
 		t.Fatalf("create session: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestAuthRepositoryAgainstPostgres(t *testing.T) {
 
 	// A rotação troca id e token no lugar, e o token antigo deixa de casar.
 	now = now.Add(10 * time.Minute)
-	rotatedToken, err := service.Rotate(ctx, token)
+	rotatedToken, _, err := service.Rotate(ctx, token)
 	if err != nil {
 		t.Fatalf("rotate session: %v", err)
 	}
@@ -120,9 +120,9 @@ func TestAuthRepositoryAgainstPostgres(t *testing.T) {
 		otherID, "outra@escola.test", passwordHash, "atendente"); err != nil {
 		t.Fatalf("insert other user: %v", err)
 	}
-	first, _ := service.Create(ctx, userID, "admin", false)
-	second, _ := service.Create(ctx, userID, "admin", false)
-	other, _ := service.Create(ctx, otherID, "atendente", false)
+	first, _, _ := service.Create(ctx, userID, "admin", false)
+	second, _, _ := service.Create(ctx, userID, "admin", false)
+	other, _, _ := service.Create(ctx, otherID, "atendente", false)
 
 	if err := service.RevokeAllForUser(ctx, userID); err != nil {
 		t.Fatalf("revoke all: %v", err)
@@ -203,7 +203,7 @@ func TestUserPasswordFlowAgainstPostgres(t *testing.T) {
 
 	// A sessao carrega a marca de troca obrigatoria, que o middleware usa para bloquear.
 	servico := auth.NewSessionService(db, 30*time.Minute, 168*time.Hour, time.Now)
-	token, err := servico.Create(ctx, id.String(), "atendente", true)
+	token, _, err := servico.Create(ctx, id.String(), "atendente", true)
 	if err != nil {
 		t.Fatalf("create session: %v", err)
 	}
@@ -236,7 +236,7 @@ func TestUserPasswordFlowAgainstPostgres(t *testing.T) {
 	}
 
 	// Da marca limpa em diante, a sessao nova nao marca troca obrigatoria.
-	limpa, err := servico.Create(ctx, id.String(), "atendente", false)
+	limpa, _, err := servico.Create(ctx, id.String(), "atendente", false)
 	if err != nil {
 		t.Fatalf("create second session: %v", err)
 	}
