@@ -76,40 +76,40 @@ func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authen
 	rotas := []rota{
 		{
 			metodo: http.MethodGet, caminho: "/health/live", handler: liveness,
-			acesso: acessoPublico, // sonda do orquestrador: não pode exigir sessão
+			acesso: acessoPublico, // sonda de liveness do orquestrador: responde sem sessão
 		},
 		{
 			metodo: http.MethodGet, caminho: "/health/ready", handler: readyHandler(cfg, log, db),
-			acesso: acessoPublico, // idem, e precisa responder mesmo com o banco fora
+			acesso: acessoPublico, // sonda de prontidão do orquestrador: responde sem sessão e com o banco fora
 		},
 		{
 			metodo: http.MethodGet, caminho: "/api/openapi.json", handler: specHandler,
-			acesso: acessoPublico, soDesenvolvimento: true, // spec é o inventário da superfície: só fora de produção
+			acesso: acessoPublico, soDesenvolvimento: true, // a spec é o inventário da superfície: registrada só fora de produção
 		},
 		{
 			metodo: http.MethodGet, caminho: "/api/docs", handler: docs.Pagina,
-			acesso: acessoPublico, soDesenvolvimento: true, // visualizador da spec: só fora de produção
+			acesso: acessoPublico, soDesenvolvimento: true, // visualizador da spec: registrado só fora de produção
 		},
 		{
 			metodo: http.MethodGet, caminho: "/api/docs/swagger-ui-bundle.js", handler: docs.Bundle,
-			acesso: acessoPublico, soDesenvolvimento: true, // asset do visualizador: só fora de produção
+			acesso: acessoPublico, soDesenvolvimento: true, // asset do visualizador: registrado só fora de produção
 		},
 		{
 			metodo: http.MethodGet, caminho: "/api/docs/swagger-ui.css", handler: docs.Estilo,
-			acesso: acessoPublico, soDesenvolvimento: true, // asset do visualizador: só fora de produção
+			acesso: acessoPublico, soDesenvolvimento: true, // asset do visualizador: registrado só fora de produção
 		},
 
 		{
 			metodo: http.MethodPost, caminho: "/api/v1/sessions", handler: authn.createSession,
-			acesso: acessoPublico, // login é quem cria a sessão, então não pode exigi-la
+			acesso: acessoPublico, // login: alcançada por quem ainda não tem sessão
 		},
 		{
 			metodo: http.MethodDelete, caminho: "/api/v1/sessions", handler: authn.endSession,
-			acesso: acessoAutenticado, liberaTemporaria: true, // sair não é ação de negócio: liberado com senha pendente
+			acesso: acessoAutenticado, liberaTemporaria: true, // logout: sair não é ação de negócio, então vale com senha temporária pendente
 		},
 		{
 			metodo: http.MethodPut, caminho: "/api/v1/sessions/password", handler: authn.changePassword,
-			acesso: acessoAutenticado, liberaTemporaria: true, // é a troca que a senha temporária exige
+			acesso: acessoAutenticado, liberaTemporaria: true, // a troca de senha é o que a temporária exige, então vale com ela pendente
 		},
 
 		{
@@ -118,7 +118,7 @@ func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authen
 		},
 		{
 			metodo: http.MethodPost, caminho: "/api/v1/users/:id/password-reset", handler: authn.resetUserPassword,
-			acesso: acessoPorPapel, papeis: []role{roleAdmin}, // idem: resetar senha alheia é gerenciar usuário
+			acesso: acessoPorPapel, papeis: []role{roleAdmin}, // resetar a senha de outra pessoa é gerenciar usuário: só admin (ADR-018)
 		},
 	}
 
@@ -128,7 +128,7 @@ func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authen
 		for _, caminho := range []string{prefixo, prefixo + "/*"} {
 			rotas = append(rotas, rota{
 				metodo: http.MethodGet, caminho: caminho, handler: rotaInexistente,
-				acesso: acessoPublico, // não há o que proteger: a rota não existe
+				acesso: acessoPublico, // a rota não existe: não há o que proteger
 			})
 		}
 	}
@@ -137,11 +137,11 @@ func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authen
 	rotas = append(rotas,
 		rota{
 			metodo: http.MethodGet, caminho: "/*", handler: front,
-			acesso: acessoPublico, // o próprio front é servido antes de existir sessão
+			acesso: acessoPublico, // front embutido (ADR-020), servido antes de existir sessão
 		},
 		rota{
 			metodo: http.MethodHead, caminho: "/*", handler: front,
-			acesso: acessoPublico, // idem, para o HEAD que precede o download
+			acesso: acessoPublico, // front embutido (ADR-020), para o HEAD que precede o download
 		},
 	)
 
