@@ -11,6 +11,7 @@ import (
 	"github.com/labstack/echo/v4/middleware"
 
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/api"
+	"github.com/rafabene/avantpro-prospecta/apps/api/internal/auth"
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/config"
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/docs"
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/store"
@@ -22,8 +23,15 @@ type HealthChecker interface {
 	Ping(ctx context.Context) error
 }
 
+// Banco é o que a API precisa do PostgreSQL: prontidão, login e sessão.
+type Banco interface {
+	HealthChecker
+	Users
+	auth.SessionRepository
+}
+
 // NewRouter devolve o Echo configurado.
-func NewRouter(cfg *config.Config, log *slog.Logger, db HealthChecker) *echo.Echo {
+func NewRouter(cfg *config.Config, log *slog.Logger, db Banco) *echo.Echo {
 	e := echo.New()
 	e.HideBanner = true
 	e.HidePort = true
@@ -63,6 +71,17 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db HealthChecker) *echo.Ech
 		e.GET("/api/docs/swagger-ui-bundle.js", docs.Bundle)
 		e.GET("/api/docs/swagger-ui.css", docs.Estilo)
 	}
+
+	// Sessão: login e logout do contrato. Autorização por papel (F0.1) e CSRF entram nas
+	// tasks seguintes, não aqui.
+	authn := &authenticator{
+		users:    db,
+		sessions: auth.NewSessionService(db, cfg.SessionIdleTTL, cfg.SessionAbsoluteTTL, nil),
+		duration: cfg.SessionAbsoluteTTL,
+		logger:   log,
+	}
+	e.POST("/api/v1/sessions", authn.createSession)
+	e.DELETE("/api/v1/sessions", authn.endSession)
 
 	// Rotas de negócio entram nos handlers gerados a partir do contrato.
 	group := e.Group("/api/v1")
@@ -113,4 +132,4 @@ func structuredLog(log *slog.Logger) echo.MiddlewareFunc {
 	}
 }
 
-var _ HealthChecker = (*store.Postgres)(nil)
+var _ Banco = (*store.Postgres)(nil)

@@ -66,6 +66,8 @@ paths:
           headers:
             Set-Cookie:
               schema: { type: string }
+        "400":
+          $ref: "#/components/responses/Problem"
         "401":
           $ref: "#/components/responses/Problem"
         "429":
