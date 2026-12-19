@@ -27,15 +27,21 @@ func (a *authenticator) createUser(c echo.Context) error {
 	}
 
 	email := strings.TrimSpace(body.Email)
-	role := string(body.Role)
+	role := strings.TrimSpace(string(body.Role))
 
 	// Coleta todos os erros antes de responder: um de cada vez obriga o admin a reenviar
-	// só para descobrir o próximo.
+	// só para descobrir o próximo. Os sub-códigos saem do vocabulário do padrão de erros.
 	var campos []erroDeCampo
-	if !validEmail(email) {
+	switch {
+	case email == "":
+		campos = append(campos, erroDeCampo{Campo: "email", Codigo: "REQUIRED", Mensagem: "Informe o e-mail"})
+	case !validEmail(email):
 		campos = append(campos, erroDeCampo{Campo: "email", Codigo: "INVALID_FORMAT", Mensagem: "E-mail inválido"})
 	}
-	if !papeisValidos[role] {
+	switch {
+	case role == "":
+		campos = append(campos, erroDeCampo{Campo: "role", Codigo: "REQUIRED", Mensagem: "Informe o papel"})
+	case !papeisValidos[role]:
 		campos = append(campos, erroDeCampo{Campo: "role", Codigo: "INVALID_VALUE", Mensagem: "Papel inválido: use admin, atendente ou professora"})
 	}
 	if len(campos) > 0 {

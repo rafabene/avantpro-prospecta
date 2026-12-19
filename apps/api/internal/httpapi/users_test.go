@@ -137,42 +137,55 @@ func TestCreateUserDevolveTodosOsErrosDeUmaVez(t *testing.T) {
 	h := routerForTest(t, nil, sessionConfig(), bank)
 	cookie := loginAs(t, h, "dona@escola.test", testPassword)
 
-	// E-mail e papel errados no mesmo corpo precisam voltar juntos: um de cada vez obriga
-	// o admin a reenviar só para descobrir o próximo.
-	rec := sendRequest(h, http.MethodPost, "/api/v1/users",
-		`{"email":"nao-e-email","role":"diretor"}`, cookie)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("esperava 400, veio %d (%s)", rec.Code, rec.Body.String())
+	// Um erro de cada vez obrigaria o admin a reenviar só para descobrir o próximo, então
+	// o corpo com dois campos errados precisa voltar com os dois.
+	casos := map[string]struct {
+		corpo  string
+		espera map[string]string
+	}{
+		"formato e valor": {
+			`{"email":"nao-e-email","role":"diretor"}`,
+			map[string]string{"email": "INVALID_FORMAT", "role": "INVALID_VALUE"},
+		},
+		"campos ausentes": {
+			`{}`,
+			map[string]string{"email": "REQUIRED", "role": "REQUIRED"},
+		},
 	}
 
-	var problema struct {
-		Code   string `json:"code"`
-		Errors []struct {
-			Field   string `json:"field"`
-			Code    string `json:"code"`
-			Message string `json:"message"`
-		} `json:"errors"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &problema); err != nil {
-		t.Fatalf("resposta deveria ser Problem: %v (%s)", err, rec.Body.String())
-	}
-	if problema.Code != "VALIDATION_FAILED" {
-		t.Fatalf("esperava VALIDATION_FAILED, veio %s", problema.Code)
-	}
-	if len(problema.Errors) != 2 {
-		t.Fatalf("os dois campos errados devem vir juntos, veio %d: %s", len(problema.Errors), rec.Body.String())
-	}
-
-	campos := map[string]bool{}
-	for _, erro := range problema.Errors {
-		if erro.Field == "" || erro.Code == "" || erro.Message == "" {
-			t.Fatalf("erro de campo precisa de field, code e message: %+v", erro)
+	for nome, caso := range casos {
+		rec := sendRequest(h, http.MethodPost, "/api/v1/users", caso.corpo, cookie)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s: esperava 400, veio %d (%s)", nome, rec.Code, rec.Body.String())
 		}
-		campos[erro.Field] = true
+
+		var problema struct {
+			Code   string `json:"code"`
+			Errors []struct {
+				Field   string `json:"field"`
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			} `json:"errors"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &problema); err != nil {
+			t.Fatalf("%s: resposta deveria ser Problem: %v (%s)", nome, err, rec.Body.String())
+		}
+		if problema.Code != "VALIDATION_FAILED" {
+			t.Fatalf("%s: esperava VALIDATION_FAILED, veio %s", nome, problema.Code)
+		}
+		if len(problema.Errors) != len(caso.espera) {
+			t.Fatalf("%s: esperava %d erros, veio %d: %s", nome, len(caso.espera), len(problema.Errors), rec.Body.String())
+		}
+		for _, erro := range problema.Errors {
+			if erro.Message == "" {
+				t.Fatalf("%s: erro de campo precisa de message: %+v", nome, erro)
+			}
+			if caso.espera[erro.Field] != erro.Code {
+				t.Fatalf("%s: campo %s esperava %q, veio %q", nome, erro.Field, caso.espera[erro.Field], erro.Code)
+			}
+		}
 	}
-	if !campos["email"] || !campos["role"] {
-		t.Fatalf("esperava erro de email e de role, veio %v", campos)
-	}
+
 	if len(bank.createdUsers) != 0 {
 		t.Fatal("corpo inválido não pode criar usuário")
 	}
