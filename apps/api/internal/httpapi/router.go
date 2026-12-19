@@ -70,43 +70,79 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db Banco) *echo.Echo {
 func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authenticator) []rota {
 	front := webui.NewHandler()
 
-	// Público aqui é decisão, não esquecimento — e o porquê de cada exceção vai no
-	// comentário ao lado. O teste cruza estas declarações com o `security` do contrato.
+	// Cada linha declara o próprio acesso, e o porquê vai **na linha** — quem lê uma só não
+	// deve precisar subir para um comentário de bloco. O teste cruza estas declarações com
+	// o `security` do contrato.
 	rotas := []rota{
-		// Sonda do orquestrador: não pode depender de banco nem de sessão.
-		{metodo: http.MethodGet, caminho: "/health/live", handler: liveness, acesso: acessoPublico},
-		{metodo: http.MethodGet, caminho: "/health/ready", handler: readyHandler(cfg, log, db), acesso: acessoPublico},
+		{
+			metodo: http.MethodGet, caminho: "/health/live", handler: liveness,
+			acesso: acessoPublico, // sonda do orquestrador: não pode exigir sessão
+		},
+		{
+			metodo: http.MethodGet, caminho: "/health/ready", handler: readyHandler(cfg, log, db),
+			acesso: acessoPublico, // idem, e precisa responder mesmo com o banco fora
+		},
+		{
+			metodo: http.MethodGet, caminho: "/api/openapi.json", handler: specHandler,
+			acesso: acessoPublico, soDesenvolvimento: true, // spec é o inventário da superfície: só fora de produção
+		},
+		{
+			metodo: http.MethodGet, caminho: "/api/docs", handler: docs.Pagina,
+			acesso: acessoPublico, soDesenvolvimento: true, // visualizador da spec: só fora de produção
+		},
+		{
+			metodo: http.MethodGet, caminho: "/api/docs/swagger-ui-bundle.js", handler: docs.Bundle,
+			acesso: acessoPublico, soDesenvolvimento: true, // asset do visualizador: só fora de produção
+		},
+		{
+			metodo: http.MethodGet, caminho: "/api/docs/swagger-ui.css", handler: docs.Estilo,
+			acesso: acessoPublico, soDesenvolvimento: true, // asset do visualizador: só fora de produção
+		},
 
-		// Spec e visualizador são mapa da superfície da API: só existem onde não há
-		// produção. Expor em produção é entregar o inventário de rotas de graça.
-		{metodo: http.MethodGet, caminho: "/api/openapi.json", handler: specHandler, acesso: acessoPublico, soDesenvolvimento: true},
-		{metodo: http.MethodGet, caminho: "/api/docs", handler: docs.Pagina, acesso: acessoPublico, soDesenvolvimento: true},
-		{metodo: http.MethodGet, caminho: "/api/docs/swagger-ui-bundle.js", handler: docs.Bundle, acesso: acessoPublico, soDesenvolvimento: true},
-		{metodo: http.MethodGet, caminho: "/api/docs/swagger-ui.css", handler: docs.Estilo, acesso: acessoPublico, soDesenvolvimento: true},
+		{
+			metodo: http.MethodPost, caminho: "/api/v1/sessions", handler: authn.createSession,
+			acesso: acessoPublico, // login é quem cria a sessão, então não pode exigi-la
+		},
+		{
+			metodo: http.MethodDelete, caminho: "/api/v1/sessions", handler: authn.endSession,
+			acesso: acessoAutenticado, liberaTemporaria: true, // sair não é ação de negócio: liberado com senha pendente
+		},
+		{
+			metodo: http.MethodPut, caminho: "/api/v1/sessions/password", handler: authn.changePassword,
+			acesso: acessoAutenticado, liberaTemporaria: true, // é a troca que a senha temporária exige
+		},
 
-		// Login é a rota que cria a sessão, então não pode exigi-la.
-		{metodo: http.MethodPost, caminho: "/api/v1/sessions", handler: authn.createSession, acesso: acessoPublico},
-		// Troca de senha e logout são as únicas liberadas com senha temporária pendente.
-		{metodo: http.MethodDelete, caminho: "/api/v1/sessions", handler: authn.endSession, acesso: acessoAutenticado, senhaTemporaria: true},
-		{metodo: http.MethodPut, caminho: "/api/v1/sessions/password", handler: authn.changePassword, acesso: acessoAutenticado, senhaTemporaria: true},
-
-		// Gerenciar usuário é do admin (ADR-018).
-		{metodo: http.MethodPost, caminho: "/api/v1/users", handler: authn.createUser, acesso: acessoPorPapel, papeis: []role{roleAdmin}},
-		{metodo: http.MethodPost, caminho: "/api/v1/users/:id/password-reset", handler: authn.resetUserPassword, acesso: acessoPorPapel, papeis: []role{roleAdmin}},
+		{
+			metodo: http.MethodPost, caminho: "/api/v1/users", handler: authn.createUser,
+			acesso: acessoPorPapel, papeis: []role{roleAdmin}, // gerenciar usuário é do admin (ADR-018)
+		},
+		{
+			metodo: http.MethodPost, caminho: "/api/v1/users/:id/password-reset", handler: authn.resetUserPassword,
+			acesso: acessoPorPapel, papeis: []role{roleAdmin}, // idem: resetar senha alheia é gerenciar usuário
+		},
 	}
 
 	// Rota de API inexistente responde 404 no formato de erro **sem** passar pelo front: o
 	// 404 da API é nosso, e não pode depender de o bundle estar embutido no binário.
 	for _, prefixo := range []string{"/api", "/health", "/webhooks"} {
 		for _, caminho := range []string{prefixo, prefixo + "/*"} {
-			rotas = append(rotas, rota{metodo: http.MethodGet, caminho: caminho, handler: rotaInexistente, acesso: acessoPublico})
+			rotas = append(rotas, rota{
+				metodo: http.MethodGet, caminho: caminho, handler: rotaInexistente,
+				acesso: acessoPublico, // não há o que proteger: a rota não existe
+			})
 		}
 	}
 
 	// Front embutido (ADR-020), por último: o fallback da SPA atende só o que não é API.
 	rotas = append(rotas,
-		rota{metodo: http.MethodGet, caminho: "/*", handler: front, acesso: acessoPublico},
-		rota{metodo: http.MethodHead, caminho: "/*", handler: front, acesso: acessoPublico},
+		rota{
+			metodo: http.MethodGet, caminho: "/*", handler: front,
+			acesso: acessoPublico, // o próprio front é servido antes de existir sessão
+		},
+		rota{
+			metodo: http.MethodHead, caminho: "/*", handler: front,
+			acesso: acessoPublico, // idem, para o HEAD que precede o download
+		},
 	)
 
 	return rotas

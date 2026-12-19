@@ -41,9 +41,9 @@ type rota struct {
 	acesso acesso
 	// papeis é quem alcança a rota. Obrigatório quando acesso é acessoPorPapel.
 	papeis []role
-	// senhaTemporaria libera a rota para sessão com troca de senha pendente. O default é
-	// bloquear: só a troca de senha e o logout abrem a porteira.
-	senhaTemporaria bool
+	// liberaTemporaria permite a sessão com troca de senha pendente. O default é bloquear:
+	// só a troca de senha e o logout abrem a porteira.
+	liberaTemporaria bool
 	// soDesenvolvimento registra a rota apenas em desenvolvimento (spec e visualizador).
 	soDesenvolvimento bool
 }
@@ -67,7 +67,7 @@ func (a *authenticator) middlewares(r rota) []echo.MiddlewareFunc {
 	}
 
 	cadeia := []echo.MiddlewareFunc{a.withSession}
-	if !r.senhaTemporaria {
+	if !r.liberaTemporaria {
 		cadeia = append(cadeia, negarSenhaTemporaria)
 	}
 	if r.acesso == acessoPorPapel {
