@@ -3,10 +3,15 @@ package store
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+// ErrNotFound é ausência de linha, não falha de banco. Fica no arquivo base do pacote
+// para não pertencer a nenhum arquivo de agregado.
+var ErrNotFound = errors.New("record not found")
 
 // Postgres embrulha o pool de conexões.
 type Postgres struct {

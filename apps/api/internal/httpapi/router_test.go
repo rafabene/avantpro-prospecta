@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -15,11 +14,7 @@ import (
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/config"
 )
 
-type fakeChecker struct{ err error }
-
-func (v *fakeChecker) Ping(context.Context) error { return v.err }
-
-func routerForTest(t *testing.T, log *slog.Logger, cfg *config.Config, v HealthChecker) http.Handler {
+func routerForTest(t *testing.T, log *slog.Logger, cfg *config.Config, v Banco) http.Handler {
 	t.Helper()
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -46,7 +41,7 @@ func readHealth(t *testing.T, rec *httptest.ResponseRecorder) healthReport {
 }
 
 func TestReadyReportsDependencyAndRecovers(t *testing.T) {
-	db := &fakeChecker{err: errors.New("conexão recusada")}
+	db := &fakeBanco{pingErr: errors.New("conexão recusada")}
 	h := routerForTest(t, nil, nil, db)
 
 	rec := doGet(h, "/health/ready")
@@ -61,7 +56,7 @@ func TestReadyReportsDependencyAndRecovers(t *testing.T) {
 		t.Fatalf("resposta não pode vazar erro interno: %s", rec.Body.String())
 	}
 
-	db.err = nil
+	db.pingErr = nil
 	rec = doGet(h, "/health/ready")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("com db de volta, esperava 200, veio %d", rec.Code)
@@ -73,7 +68,7 @@ func TestReadyReportsDependencyAndRecovers(t *testing.T) {
 
 func TestReadyFlagsMissingCredential(t *testing.T) {
 	cfg := &config.Config{CORSOrigin: "http://localhost:5173", ChannelProvider: "pilot"}
-	h := routerForTest(t, nil, cfg, &fakeChecker{})
+	h := routerForTest(t, nil, cfg, &fakeBanco{})
 
 	rec := doGet(h, "/health/ready")
 	if rec.Code != http.StatusServiceUnavailable {
@@ -86,7 +81,7 @@ func TestReadyFlagsMissingCredential(t *testing.T) {
 }
 
 func TestLiveReportsProcessOnly(t *testing.T) {
-	h := routerForTest(t, nil, nil, &fakeChecker{err: errors.New("sem db")})
+	h := routerForTest(t, nil, nil, &fakeBanco{pingErr: errors.New("sem db")})
 	rec := doGet(h, "/health/live")
 
 	if rec.Code != http.StatusOK {
@@ -108,7 +103,7 @@ func TestLiveReportsProcessOnly(t *testing.T) {
 func TestStructuredLogHasRequestID(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&buf, nil))
-	h := routerForTest(t, log, nil, &fakeChecker{})
+	h := routerForTest(t, log, nil, &fakeBanco{})
 
 	doGet(h, "/health/live")
 
@@ -124,7 +119,7 @@ func TestStructuredLogHasRequestID(t *testing.T) {
 }
 
 func TestSecurityHeaders(t *testing.T) {
-	rec := doGet(routerForTest(t, nil, nil, &fakeChecker{}), "/health/live")
+	rec := doGet(routerForTest(t, nil, nil, &fakeBanco{}), "/health/live")
 	for cabecalho, esperado := range map[string]string{
 		"X-Content-Type-Options": "nosniff",
 		"Referrer-Policy":        "no-referrer",
@@ -137,7 +132,7 @@ func TestSecurityHeaders(t *testing.T) {
 }
 
 func TestSpecJSONVemDoBinario(t *testing.T) {
-	rec := doGet(routerForTest(t, nil, nil, &fakeChecker{}), "/api/openapi.json")
+	rec := doGet(routerForTest(t, nil, nil, &fakeBanco{}), "/api/openapi.json")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("esperava 200, veio %d", rec.Code)
@@ -154,13 +149,13 @@ func TestSpecJSONVemDoBinario(t *testing.T) {
 }
 
 func TestDocsSoEmDesenvolvimento(t *testing.T) {
-	dev := routerForTest(t, nil, &config.Config{Environment: "development", CORSOrigin: "http://localhost:5173"}, &fakeChecker{})
+	dev := routerForTest(t, nil, &config.Config{Environment: "development", CORSOrigin: "http://localhost:5173"}, &fakeBanco{})
 	rec := doGet(dev, "/api/docs")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "/api/openapi.json") {
 		t.Fatalf("em dev, /api/docs deveria servir o visualizador: %d", rec.Code)
 	}
 
-	producao := routerForTest(t, nil, &config.Config{Environment: "production", CORSOrigin: "https://exemplo"}, &fakeChecker{})
+	producao := routerForTest(t, nil, &config.Config{Environment: "production", CORSOrigin: "https://exemplo"}, &fakeBanco{})
 	for _, alvo := range []string{"/api/docs", "/api/docs/swagger-ui-bundle.js", "/api/docs/swagger-ui.css"} {
 		if rec := doGet(producao, alvo); rec.Code != http.StatusNotFound {
 			t.Errorf("%s em produção deveria dar 404, veio %d", alvo, rec.Code)
@@ -169,7 +164,7 @@ func TestDocsSoEmDesenvolvimento(t *testing.T) {
 }
 
 func TestDocsServeAssetVendorizado(t *testing.T) {
-	dev := routerForTest(t, nil, &config.Config{Environment: "development", CORSOrigin: "http://localhost:5173"}, &fakeChecker{})
+	dev := routerForTest(t, nil, &config.Config{Environment: "development", CORSOrigin: "http://localhost:5173"}, &fakeBanco{})
 
 	js := doGet(dev, "/api/docs/swagger-ui-bundle.js")
 	if js.Code != http.StatusOK || js.Body.Len() < 1000 {

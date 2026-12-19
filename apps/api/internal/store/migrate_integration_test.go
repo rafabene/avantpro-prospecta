@@ -14,9 +14,34 @@ import (
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 )
 
-// As migrações de fixture existem para provar o fluxo up/down num banco descartável sem
-// inventar tabela de negócio antes de o domínio ser decidido.
-func migracoesDeTeste() fstest.MapFS {
+// startPostgres dá a cada teste de integração seu próprio container PostgreSQL descartável.
+func startPostgres(t *testing.T) string {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	t.Cleanup(cancel)
+
+	container, err := tcpostgres.Run(ctx, "postgres:17-alpine",
+		tcpostgres.WithDatabase("prospecta"),
+		tcpostgres.WithUsername("prospecta"),
+		tcpostgres.WithPassword("prospecta"),
+		tcpostgres.BasicWaitStrategies(),
+	)
+	if err != nil {
+		t.Fatalf("start container: %v", err)
+	}
+	testcontainers.CleanupContainer(t, container)
+
+	dsn, err := container.ConnectionString(ctx, "sslmode=disable")
+	if err != nil {
+		t.Fatalf("connection string: %v", err)
+	}
+	return dsn
+}
+
+// Migrações de fixture provam o fluxo up -> up repetido -> down sem acoplar o teste do
+// runner a um schema de negócio.
+func fixtureMigrations() fstest.MapFS {
 	return fstest.MapFS{
 		"0001_tabela_de_teste.sql": {Data: []byte(`-- +goose Up
 CREATE TABLE tabela_de_teste (id integer PRIMARY KEY);
@@ -27,71 +52,90 @@ DROP TABLE tabela_de_teste;
 	}
 }
 
-func TestMigracoesUpEDownEmContainerDescartavel(t *testing.T) {
+func TestMigrationsUpReapplyAndDownInDisposableContainer(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 
-	container, err := tcpostgres.Run(ctx, "postgres:17-alpine",
-		tcpostgres.WithDatabase("prospecta"),
-		tcpostgres.WithUsername("prospecta"),
-		tcpostgres.WithPassword("prospecta"),
-		tcpostgres.BasicWaitStrategies(),
-	)
-	if err != nil {
-		t.Fatalf("subir container: %v", err)
-	}
-	testcontainers.CleanupContainer(t, container)
+	dsn := startPostgres(t)
+	migrations := fixtureMigrations()
 
-	dsn, err := container.ConnectionString(ctx, "sslmode=disable")
-	if err != nil {
-		t.Fatalf("connection string: %v", err)
-	}
-
-	migracoes := migracoesDeTeste()
-
-	if err := Aplicar(ctx, dsn, migracoes, "up"); err != nil {
+	if err := Aplicar(ctx, dsn, migrations, "up"); err != nil {
 		t.Fatalf("up: %v", err)
 	}
-	if !existeTabela(t, ctx, dsn, "tabela_de_teste") {
-		t.Fatal("up deveria ter criado a tabela")
+	if !existsTable(t, ctx, dsn, "tabela_de_teste") {
+		t.Fatal("up should have created the table")
 	}
 
-	// up de novo é no-op: a versão já aplicada é registrada pelo goose.
-	if err := Aplicar(ctx, dsn, migracoes, "up"); err != nil {
-		t.Fatalf("up repetido: %v", err)
+	// up de novo é no-op: o goose registra a versão aplicada.
+	if err := Aplicar(ctx, dsn, migrations, "up"); err != nil {
+		t.Fatalf("repeated up: %v", err)
 	}
 
-	if err := Aplicar(ctx, dsn, migracoes, "down"); err != nil {
+	if err := Aplicar(ctx, dsn, migrations, "down"); err != nil {
 		t.Fatalf("down: %v", err)
 	}
-	if existeTabela(t, ctx, dsn, "tabela_de_teste") {
-		t.Fatal("down deveria ter removido a tabela")
+	if existsTable(t, ctx, dsn, "tabela_de_teste") {
+		t.Fatal("down should have removed the table")
+	}
+
+	// Reaplicar depois de reverter: a migração precisa continuar idempotente entre ciclos.
+	if err := Aplicar(ctx, dsn, migrations, "up"); err != nil {
+		t.Fatalf("re-up after down: %v", err)
+	}
+	if !existsTable(t, ctx, dsn, "tabela_de_teste") {
+		t.Fatal("re-up should recreate the table")
+	}
+}
+
+func TestEmbeddedMigrationsCreateAndDropAuthTables(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+
+	dsn := startPostgres(t)
+	base := Migracoes()
+
+	if err := Aplicar(ctx, dsn, base, "up"); err != nil {
+		t.Fatalf("up embedded: %v", err)
+	}
+	for _, table := range []string{"app_user", "session"} {
+		if !existsTable(t, ctx, dsn, table) {
+			t.Fatalf("up should have created %s", table)
+		}
+	}
+
+	if err := Aplicar(ctx, dsn, base, "down"); err != nil {
+		t.Fatalf("down embedded: %v", err)
+	}
+	for _, table := range []string{"app_user", "session"} {
+		if existsTable(t, ctx, dsn, table) {
+			t.Fatalf("down should have dropped %s", table)
+		}
 	}
 }
 
 func TestComandoInvalidoEhRecusado(t *testing.T) {
-	if err := Aplicar(context.Background(), "", migracoesDeTeste(), "drop"); err == nil {
-		t.Fatal("comando desconhecido deveria falhar antes de tocar no banco")
+	if err := Aplicar(context.Background(), "", fixtureMigrations(), "drop"); err == nil {
+		t.Fatal("unknown command should fail before touching the database")
 	}
 }
 
-func existeTabela(t *testing.T, ctx context.Context, dsn, nome string) bool {
+func existsTable(t *testing.T, ctx context.Context, dsn, name string) bool {
 	t.Helper()
 
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
-		t.Fatalf("abrir conexão: %v", err)
+		t.Fatalf("open connection: %v", err)
 	}
 	defer db.Close()
 
-	var existe bool
+	var exists bool
 	err = db.QueryRowContext(ctx, `
 		select exists (
 			select 1 from information_schema.tables
 			where table_schema = 'public' and table_name = $1
-		)`, nome).Scan(&existe)
+		)`, name).Scan(&exists)
 	if err != nil {
-		t.Fatalf("consultar tabela: %v", err)
+		t.Fatalf("query table: %v", err)
 	}
-	return existe
+	return exists
 }
