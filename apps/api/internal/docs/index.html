@@ -34,6 +34,17 @@
         deepLinking: true,
         withCredentials: true,
         displayRequestDuration: true,
+        // CSRF: o token chega no cookie `__Host-csrf` (legível de propósito); o
+        // visualizador o reenvia no cabeçalho, senão mutação nenhuma passaria.
+        requestInterceptor: (req) => {
+          const csrf = document.cookie
+            .split("; ")
+            .find((c) => c.startsWith("__Host-csrf="));
+          if (csrf) {
+            req.headers["X-CSRF-Token"] = decodeURIComponent(csrf.split("=")[1]);
+          }
+          return req;
+        },
       });
     </script>
   </body>

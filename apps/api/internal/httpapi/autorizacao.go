@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	neturl "net/url"
 
 	"github.com/labstack/echo/v4"
 
@@ -117,17 +118,30 @@ func exigirCSRF(next echo.HandlerFunc) echo.HandlerFunc {
 	}
 }
 
-// exigirOrigem recusa mutação cuja origem declarada não é a permitida. Origem ausente é
-// cliente que não é navegador — e aí não há CSRF de navegador a temer.
+// exigirOrigem recusa mutação cuja origem declarada não é a nossa. Três casos passam: a
+// allowlist do CORS (o front em outra porta, em desenvolvimento), a própria origem da API
+// (o visualizador da spec, servido por ela mesma) e a ausência de `Origin` — cliente que
+// não é navegador, e aí não há CSRF de navegador a temer.
 func exigirOrigem(permitida string) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
-			if origem := c.Request().Header.Get("Origin"); origem != "" && origem != permitida {
-				return problem(c, http.StatusForbidden, "INVALID_ORIGIN", "Origem não permitida", "")
+			origem := c.Request().Header.Get("Origin")
+			if origem == "" || origem == permitida || mesmaOrigem(origem, c.Request().Host) {
+				return next(c)
 			}
-			return next(c)
+			return problem(c, http.StatusForbidden, "INVALID_ORIGIN", "Origem não permitida", "")
 		}
 	}
+}
+
+// mesmaOrigem compara só o host. O esquema atrás de proxy que termina TLS é adivinhação, e
+// o host já basta: página servida por nós não é CSRF; página de outro host é.
+func mesmaOrigem(origem, host string) bool {
+	url, err := neturl.Parse(origem)
+	if err != nil {
+		return false
+	}
+	return url.Host == host
 }
 
 // exigirPapel nega quem não tem nenhum dos papéis declarados. A ação é checada no

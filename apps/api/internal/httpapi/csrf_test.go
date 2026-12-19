@@ -142,6 +142,27 @@ func TestOrigemDeOutroSiteRespondeInvalidOrigin(t *testing.T) {
 	}
 }
 
+func TestOrigemDaPropriaApiPassa(t *testing.T) {
+	h := routerForTest(t, nil, sessionConfig(), bankWithRole(t, "admin"))
+	login := loginAs(t, h, "dona@escola.test", testPassword)
+
+	// O visualizador da spec é servido pela própria API, então a origem dele é a nossa —
+	// e não a allowlist do CORS, que é o front.
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/sessions/password",
+		strings.NewReader(`{"current_password":"`+testPassword+`","password":"`+senhaNovaValida+`"}`))
+	req.Host = "localhost:8080"
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "http://localhost:8080")
+	req.AddCookie(login.sessao)
+	req.Header.Set(csrfHeaderName, login.csrf)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("origem da própria API deveria passar, veio %d (%s)", rec.Code, rec.Body.String())
+	}
+}
+
 func TestLoginComOrigemDeOutroSiteRespondeInvalidOrigin(t *testing.T) {
 	h := routerForTest(t, nil, sessionConfig(), bankWithRole(t, "admin"))
 
