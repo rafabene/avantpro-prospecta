@@ -36,6 +36,9 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db Banco) *echo.Echo {
 	e.HideBanner = true
 	e.HidePort = true
 
+	// Todo erro que escapa vira Problem; sem isto, o 404 de rota de API sai no JSON do Echo.
+	e.HTTPErrorHandler = errorHandler(log)
+
 	e.Use(middleware.Recover())
 	e.Use(middleware.RequestID())
 	e.Use(structuredLog(log))
@@ -48,32 +51,6 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db Banco) *echo.Echo {
 	}))
 	e.Use(securityHeaders)
 
-	// Vivo é o processo, e só: liveness que depende de banco reinicia o que está saudável.
-	e.GET("/health/live", func(c echo.Context) error {
-		return c.JSON(http.StatusOK, liveReport{Status: stateOK})
-	})
-
-	e.GET("/health/ready", readyHandler(cfg, log, db))
-
-	// A spec embutida é a mesma que gera o código: não tem como divergir do contrato.
-	e.GET("/api/openapi.json", func(c echo.Context) error {
-		spec, err := api.GetSpecJSON()
-		if err != nil {
-			return err
-		}
-		c.Response().Header().Set("Cache-Control", "no-cache")
-		return c.Blob(http.StatusOK, "application/json", spec)
-	})
-
-	// Visualizador só em desenvolvimento: em produção, schema exposto é mapa para quem
-	// procura rota esquecida.
-	if cfg.Environment == "development" {
-		e.GET("/api/docs", docs.Pagina)
-		e.GET("/api/docs/swagger-ui-bundle.js", docs.Bundle)
-		e.GET("/api/docs/swagger-ui.css", docs.Estilo)
-	}
-
-	// Sessão: login e logout do contrato (ADR-018).
 	authn := &authenticator{
 		users:    db,
 		sessions: auth.NewSessionService(db, cfg.SessionIdleTTL, cfg.SessionAbsoluteTTL, nil),
@@ -81,31 +58,100 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db Banco) *echo.Echo {
 		duration: cfg.SessionAbsoluteTTL,
 		logger:   log,
 	}
-	e.POST("/api/v1/sessions", authn.createSession)
-	e.DELETE("/api/v1/sessions", authn.endSession)
 
-	// Troca da própria senha: única rota protegida liberada com senha temporária.
-	e.PUT("/api/v1/sessions/password", authn.changePassword, authn.withSession)
-
-	// Gestão de usuário (admin), bloqueada até a senha temporária virar própria. A
-	// autorização default-deny e por objeto entra na #24 e troca este requireRole.
-	usuarios := e.Group("/api/v1/users", authn.withSession, denyTemporaryPassword, requireRole("admin"))
-	usuarios.POST("", authn.createUser)
-	usuarios.POST("/:id/password-reset", authn.resetUserPassword)
-
-	// Rotas de negócio entram nos handlers gerados a partir do contrato.
-	group := e.Group("/api/v1")
-	group.GET("/ping", func(c echo.Context) error {
-		return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
-	})
-
-	// Front embutido (ADR-020). Vem por último: rota de API tem precedência e o
-	// fallback da SPA não pode engolir /api, /health nem /webhooks.
-	front := webui.NewHandler()
-	e.GET("/*", front)
-	e.HEAD("/*", front)
+	registrarRotas(e, authn, cfg, tabelaDeRotas(cfg, log, db, authn))
 
 	return e
+}
+
+// tabelaDeRotas é a superfície da API em dados: método, caminho, handler e quem alcança.
+// Quem não está aqui não responde — por isso rota nova que esqueça a declaração não vira
+// porta aberta, e o teste da tabela acusa antes do merge.
+func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authenticator) []rota {
+	front := webui.NewHandler()
+
+	return []rota{
+		// Infra: público é decisão, não esquecimento — o motivo vai ao lado.
+		{
+			metodo: http.MethodGet, caminho: "/health/live", handler: liveness,
+			acesso: acessoPublico, motivo: "sonda do orquestrador; não pode depender de banco",
+		},
+		{
+			metodo: http.MethodGet, caminho: "/health/ready", handler: readyHandler(cfg, log, db),
+			acesso: acessoPublico, motivo: "sonda do orquestrador; precisa responder sem sessão",
+		},
+		{
+			metodo: http.MethodGet, caminho: "/api/openapi.json", handler: specHandler,
+			acesso: acessoPublico, motivo: "a spec é a mesma que gera o código; não revela rota inexistente",
+		},
+		{
+			metodo: http.MethodGet, caminho: "/api/docs", handler: docs.Pagina,
+			acesso: acessoPublico, motivo: "visualizador da spec, registrado só em desenvolvimento",
+			soDesenvolvimento: true,
+		},
+		{
+			metodo: http.MethodGet, caminho: "/api/docs/swagger-ui-bundle.js", handler: docs.Bundle,
+			acesso: acessoPublico, motivo: "asset do visualizador, registrado só em desenvolvimento",
+			soDesenvolvimento: true,
+		},
+		{
+			metodo: http.MethodGet, caminho: "/api/docs/swagger-ui.css", handler: docs.Estilo,
+			acesso: acessoPublico, motivo: "asset do visualizador, registrado só em desenvolvimento",
+			soDesenvolvimento: true,
+		},
+
+		// Sessão (ADR-018). Login e logout não exigem papel; a troca de senha e o logout
+		// são as únicas liberadas com senha temporária pendente.
+		{
+			metodo: http.MethodPost, caminho: "/api/v1/sessions", handler: authn.createSession,
+			acesso: acessoPublico, motivo: "login: é a rota que cria a sessão",
+		},
+		{
+			metodo: http.MethodDelete, caminho: "/api/v1/sessions", handler: authn.endSession,
+			acesso: acessoAutenticado, senhaTemporaria: true,
+		},
+		{
+			metodo: http.MethodPut, caminho: "/api/v1/sessions/password", handler: authn.changePassword,
+			acesso: acessoAutenticado, senhaTemporaria: true,
+		},
+
+		// Gestão de usuário: só admin (ADR-018).
+		{
+			metodo: http.MethodPost, caminho: "/api/v1/users", handler: authn.createUser,
+			acesso: acessoPorPapel, papeis: []role{roleAdmin},
+		},
+		{
+			metodo: http.MethodPost, caminho: "/api/v1/users/:id/password-reset", handler: authn.resetUserPassword,
+			acesso: acessoPorPapel, papeis: []role{roleAdmin},
+		},
+
+		// Front embutido (ADR-020), por último: o fallback da SPA não pode engolir /api,
+		// /health nem /webhooks — o handler devolve 404 nesses prefixos.
+		{
+			metodo: http.MethodGet, caminho: "/*", handler: front,
+			acesso: acessoPublico, motivo: "front embutido no binário (ADR-020)",
+		},
+		{
+			metodo: http.MethodHead, caminho: "/*", handler: front,
+			acesso: acessoPublico, motivo: "front embutido no binário (ADR-020)",
+		},
+	}
+}
+
+// liveness responde só "estou vivo": nada de dependência, versão ou uptime, porque campo
+// novo aqui vira contrato e motivo para reiniciar processo saudável.
+func liveness(c echo.Context) error {
+	return c.JSON(http.StatusOK, liveReport{Status: stateOK})
+}
+
+// specHandler serve a spec embutida, a mesma que gera o código — não há como divergir.
+func specHandler(c echo.Context) error {
+	spec, err := api.GetSpecJSON()
+	if err != nil {
+		return err
+	}
+	c.Response().Header().Set("Cache-Control", "no-cache")
+	return c.Blob(http.StatusOK, "application/json", spec)
 }
 
 func securityHeaders(next echo.HandlerFunc) echo.HandlerFunc {
@@ -123,7 +169,14 @@ func structuredLog(log *slog.Logger) echo.MiddlewareFunc {
 		return func(c echo.Context) error {
 			ini := time.Now()
 			err := next(c)
+
 			status := c.Response().Status
+			// O erro só vira resposta depois que a pilha desenrola: sem isto, o 404 de
+			// rota de API entraria no log como 200.
+			if err != nil && status < http.StatusBadRequest {
+				status, _, _ = classificarErro(err)
+			}
+
 			nivel := slog.LevelInfo
 			if status >= 500 {
 				nivel = slog.LevelError

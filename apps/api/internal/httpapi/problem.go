@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -58,4 +60,30 @@ func writeProblem(c echo.Context, status int, p api.Problem) error {
 		return c.NoContent(http.StatusInternalServerError)
 	}
 	return c.Blob(status, "application/problem+json", body)
+}
+
+// errorHandler renderiza como Problem todo erro que escapa dos handlers. Sem ele, o 404 de
+// rota de API sai no JSON do Echo — fora do padrão e sem código estável.
+func errorHandler(log *slog.Logger) echo.HTTPErrorHandler {
+	return func(err error, c echo.Context) {
+		if c.Response().Committed {
+			return
+		}
+		status, code, titulo := classificarErro(err)
+		if status >= http.StatusInternalServerError {
+			log.ErrorContext(c.Request().Context(), "erro não tratado",
+				"error", err, "path", c.Request().URL.Path)
+		}
+		_ = problem(c, status, code, titulo, "")
+	}
+}
+
+// classificarErro traduz o erro do Echo. Método errado em rota de API vira 404: responder
+// 405 revelaria que o caminho existe com outro verbo.
+func classificarErro(err error) (int, string, string) {
+	var he *echo.HTTPError
+	if errors.As(err, &he) && (he.Code == http.StatusNotFound || he.Code == http.StatusMethodNotAllowed) {
+		return http.StatusNotFound, "NOT_FOUND", "Não encontrado"
+	}
+	return http.StatusInternalServerError, "INTERNAL", "Erro interno"
 }

@@ -231,32 +231,6 @@ func (a *authenticator) withSession(next echo.HandlerFunc) echo.HandlerFunc {
 	}
 }
 
-// denyTemporaryPassword bloqueia tudo até a senha temporária virar senha própria.
-func denyTemporaryPassword(next echo.HandlerFunc) echo.HandlerFunc {
-	return func(c echo.Context) error {
-		if sessao, ok := sessaoDoContexto(c); ok && sessao.MustChangePassword {
-			return problem(c, http.StatusForbidden, "TEMPORARY_PASSWORD_EXPIRED", "Troque a senha temporária antes de continuar", "")
-		}
-		return next(c)
-	}
-}
-
-// requireRole é provisório: a autorização default-deny e por objeto entra na #24 e substitui.
-func requireRole(role string) echo.MiddlewareFunc {
-	return func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
-			sessao, ok := sessaoDoContexto(c)
-			if !ok {
-				return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Sem sessão", "")
-			}
-			if sessao.Role != role {
-				return problem(c, http.StatusForbidden, "FORBIDDEN", "Sem permissão", "")
-			}
-			return next(c)
-		}
-	}
-}
-
 func sessaoDoContexto(c echo.Context) (auth.Session, bool) {
 	sessao, ok := c.Get(sessionContextKey).(auth.Session)
 	return sessao, ok
