@@ -36,15 +36,15 @@ type rota struct {
 	metodo  string
 	caminho string
 	handler echo.HandlerFunc
-	acesso  acesso
-	// motivo explica a exceção pública. Obrigatório quando acesso é acessoPublico.
-	motivo string
+	// acesso é obrigatório: o zero (acessoNenhum) não passa no teste, e rota sem ele não é
+	// registrada. O porquê de cada exceção pública vai em comentário, ao lado da rota.
+	acesso acesso
 	// papeis é quem alcança a rota. Obrigatório quando acesso é acessoPorPapel.
 	papeis []role
 	// senhaTemporaria libera a rota para sessão com troca de senha pendente. O default é
 	// bloquear: só a troca de senha e o logout abrem a porteira.
 	senhaTemporaria bool
-	// soDesenvolvimento registra a rota apenas em desenvolvimento (visualizador da spec).
+	// soDesenvolvimento registra a rota apenas em desenvolvimento (spec e visualizador).
 	soDesenvolvimento bool
 }
 

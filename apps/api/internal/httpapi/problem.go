@@ -78,8 +78,9 @@ func errorHandler(log *slog.Logger) echo.HTTPErrorHandler {
 	}
 }
 
-// classificarErro traduz o erro do Echo. Método errado em rota de API vira 404: responder
-// 405 revelaria que o caminho existe com outro verbo.
+// classificarErro traduz o erro do Echo para o nosso Problem. O par (método, caminho) que
+// não está na tabela **não é rota**: caminho inexistente e verbo errado respondem igual,
+// porque nenhum dos dois foi declarado.
 func classificarErro(err error) (int, string, string) {
 	var he *echo.HTTPError
 	if errors.As(err, &he) && (he.Code == http.StatusNotFound || he.Code == http.StatusMethodNotAllowed) {
