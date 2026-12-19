@@ -123,8 +123,8 @@ start: ## Roda o binário de build
 	$(API_DIR)/bin/prospecta
 
 .PHONY: run
-run: ## Sobe só a API em modo dev
-	cd $(API_DIR) && go run ./cmd/api
+run: ## Sobe só a API, recarregando ao salvar (sem o front)
+	cd $(API_DIR) && go run $(AIR)
 
 .PHONY: web
 web: ## Sobe só o front em modo dev

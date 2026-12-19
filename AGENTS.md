@@ -74,7 +74,7 @@ os requisitos da máquina; esta tabela explica **quando** usar cada alvo.
 | `test-api` / `test-web` | isolar a área, como na CI |
 | `test-integration` | testcontainers, requer Docker rodando |
 | `e2e` | Playwright com stack determinística (Docker): banco recriado, migrado, API e front |
-| `run` / `web` | só a API ou só o front, para depurar um lado |
+| `run` / `web` | só a API (com recarga) ou só o front, para depurar um lado |
 | `db-up` / `db-down` | Postgres local |
 | `migrate-up` | aplica as migrações embutidas no banco |
 | `migrate-down` | reverte a última migração |
