@@ -77,8 +77,11 @@ func TestTodaRotaDeApiConstaNoContrato(t *testing.T) {
 }
 
 // superficieDoContrato separa a API do produto da infraestrutura: a spec não descreve
-// /api/openapi.json, o visualizador nem o fallback da SPA.
+// /api/openapi.json, o visualizador, o fallback da SPA nem os catch-all de 404.
 func superficieDoContrato(caminho string) bool {
+	if strings.Contains(caminho, "*") {
+		return false
+	}
 	for _, prefixo := range []string{"/api/v1/", "/health/", "/webhooks/"} {
 		if strings.HasPrefix(caminho, prefixo) {
 			return true

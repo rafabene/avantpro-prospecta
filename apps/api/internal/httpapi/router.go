@@ -70,7 +70,7 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db Banco) *echo.Echo {
 func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authenticator) []rota {
 	front := webui.NewHandler()
 
-	return []rota{
+	rotas := []rota{
 		// Infra: público é decisão, não esquecimento — o motivo vai ao lado.
 		{
 			metodo: http.MethodGet, caminho: "/health/live", handler: liveness,
@@ -100,8 +100,8 @@ func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authen
 			soDesenvolvimento: true,
 		},
 
-		// Sessão (ADR-018). Login e logout não exigem papel; a troca de senha e o logout
-		// são as únicas liberadas com senha temporária pendente.
+		// Sessão (ADR-018). Login é pública; a troca de senha e o logout são as únicas
+		// liberadas com senha temporária pendente.
 		{
 			metodo: http.MethodPost, caminho: "/api/v1/sessions", handler: authn.createSession,
 			acesso: acessoPublico, motivo: "login: é a rota que cria a sessão",
@@ -124,18 +124,39 @@ func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authen
 			metodo: http.MethodPost, caminho: "/api/v1/users/:id/password-reset", handler: authn.resetUserPassword,
 			acesso: acessoPorPapel, papeis: []role{roleAdmin},
 		},
+	}
 
-		// Front embutido (ADR-020), por último: o fallback da SPA não pode engolir /api,
-		// /health nem /webhooks — o handler devolve 404 nesses prefixos.
-		{
+	// Rota de API inexistente responde 404 no formato de erro **sem** passar pelo front: o
+	// 404 da API é nosso, e não pode depender de o bundle estar embutido no binário.
+	for _, prefixo := range []string{"/api", "/health", "/webhooks"} {
+		for _, caminho := range []string{prefixo, prefixo + "/*"} {
+			rotas = append(rotas, rota{
+				metodo: http.MethodGet, caminho: caminho, handler: rotaInexistente,
+				acesso: acessoPublico,
+				motivo: "rota de API inexistente responde 404 no formato de erro",
+			})
+		}
+	}
+
+	// Front embutido (ADR-020), por último: o fallback da SPA atende só o que não é API.
+	rotas = append(rotas,
+		rota{
 			metodo: http.MethodGet, caminho: "/*", handler: front,
 			acesso: acessoPublico, motivo: "front embutido no binário (ADR-020)",
 		},
-		{
+		rota{
 			metodo: http.MethodHead, caminho: "/*", handler: front,
 			acesso: acessoPublico, motivo: "front embutido no binário (ADR-020)",
 		},
-	}
+	)
+
+	return rotas
+}
+
+// rotaInexistente responde o 404 de rota de API no formato de erro. Existe para a API não
+// depender do fallback da SPA — e para o default-deny ter resposta legível.
+func rotaInexistente(c echo.Context) error {
+	return problem(c, http.StatusNotFound, "NOT_FOUND", "Não encontrado", "")
 }
 
 // liveness responde só "estou vivo": nada de dependência, versão ou uptime, porque campo
