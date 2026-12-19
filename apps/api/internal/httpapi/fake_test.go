@@ -17,7 +17,13 @@ type fakeBanco struct {
 	user    store.User
 	userErr error
 
+	byID          map[string]store.User
+	createdUsers  []store.User
+	createdHashes []string
+	createUserErr error
+
 	updatedPasswordHash string
+	updatedMustChange   bool
 
 	mu       sync.Mutex
 	sessions map[string]auth.Session
@@ -35,13 +41,54 @@ func (f *fakeBanco) UserByEmail(_ context.Context, email string) (store.User, er
 	return f.user, nil
 }
 
-func (f *fakeBanco) UpdatePasswordHash(_ context.Context, userID, passwordHash string) error {
-	if f.user.ID != userID {
-		return store.ErrNotFound
+func (f *fakeBanco) UserByID(_ context.Context, id string) (store.User, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if usuario, ok := f.byID[id]; ok {
+		return usuario, nil
+	}
+	if f.user.ID == id {
+		return f.user, nil
+	}
+	return store.User{}, store.ErrNotFound
+}
+
+func (f *fakeBanco) CreateUser(_ context.Context, u store.User, passwordHash string) error {
+	if f.createUserErr != nil {
+		return f.createUserErr
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.byID == nil {
+		f.byID = map[string]store.User{}
+	}
+	f.byID[u.ID] = u
+	f.createdUsers = append(f.createdUsers, u)
+	f.createdHashes = append(f.createdHashes, passwordHash)
+	return nil
+}
+
+func (f *fakeBanco) UpdatePassword(_ context.Context, userID, passwordHash string, mustChangePassword bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	encontrado := false
+	if f.user.ID == userID {
+		f.user.PasswordHash = passwordHash
+		f.user.MustChangePassword = mustChangePassword
+		encontrado = true
+	}
+	if usuario, ok := f.byID[userID]; ok {
+		usuario.PasswordHash = passwordHash
+		usuario.MustChangePassword = mustChangePassword
+		f.byID[userID] = usuario
+		encontrado = true
+	}
+	if !encontrado {
+		return store.ErrNotFound
+	}
 	f.updatedPasswordHash = passwordHash
+	f.updatedMustChange = mustChangePassword
 	return nil
 }
 
@@ -125,6 +172,18 @@ func (f *fakeBanco) totalSessions() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return len(f.sessions)
+}
+
+func (f *fakeBanco) sessionsOf(userID string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	total := 0
+	for _, s := range f.sessions {
+		if s.UserID == userID {
+			total++
+		}
+	}
+	return total
 }
 
 func (f *fakeBanco) sessionHashes() []string {

@@ -78,7 +78,7 @@ func TestCreateAndResolveRefreshesIdle(t *testing.T) {
 	now, clock := fakeClock(time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
 	service := NewSessionService(repo, 30*time.Minute, 168*time.Hour, clock)
 
-	token, err := service.Create(context.Background(), "usuario-1", "admin")
+	token, err := service.Create(context.Background(), "usuario-1", "admin", false)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -111,7 +111,7 @@ func TestTokenIsNeverStoredInClear(t *testing.T) {
 	repo := newMemoryRepo()
 	service := NewSessionService(repo, 30*time.Minute, 168*time.Hour, time.Now)
 
-	token, err := service.Create(context.Background(), "usuario-1", "admin")
+	token, err := service.Create(context.Background(), "usuario-1", "admin", false)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestIdleExpiryDeletesSession(t *testing.T) {
 	now, clock := fakeClock(time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
 	service := NewSessionService(repo, 30*time.Minute, 168*time.Hour, clock)
 
-	token, _ := service.Create(context.Background(), "usuario-1", "admin")
+	token, _ := service.Create(context.Background(), "usuario-1", "admin", false)
 	*now = now.Add(31 * time.Minute)
 
 	if _, err := service.Resolve(context.Background(), token); !errors.Is(err, ErrExpiredSession) {
@@ -150,7 +150,7 @@ func TestAbsoluteExpiryWinsEvenWithActivity(t *testing.T) {
 	now, clock := fakeClock(time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
 	service := NewSessionService(repo, 30*time.Minute, 2*time.Hour, clock)
 
-	token, _ := service.Create(context.Background(), "usuario-1", "admin")
+	token, _ := service.Create(context.Background(), "usuario-1", "admin", false)
 
 	// Usa a cada 29 min: a ociosidade nunca estoura, mas o limite absoluto de 2h estoura.
 	for i := 0; i < 4; i++ {
@@ -172,7 +172,7 @@ func TestRotateReplacesIDAndToken(t *testing.T) {
 	now, clock := fakeClock(time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
 	service := NewSessionService(repo, 30*time.Minute, 168*time.Hour, clock)
 
-	oldToken, err := service.Create(context.Background(), "usuario-1", "atendente")
+	oldToken, err := service.Create(context.Background(), "usuario-1", "atendente", false)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -213,7 +213,7 @@ func TestRotateExpiredSessionIsRejected(t *testing.T) {
 	now, clock := fakeClock(time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
 	service := NewSessionService(repo, 30*time.Minute, 168*time.Hour, clock)
 
-	token, _ := service.Create(context.Background(), "usuario-1", "admin")
+	token, _ := service.Create(context.Background(), "usuario-1", "admin", false)
 	*now = now.Add(31 * time.Minute)
 
 	if _, err := service.Rotate(context.Background(), token); !errors.Is(err, ErrExpiredSession) {
@@ -228,9 +228,9 @@ func TestRevokeAndRevokeAllForUser(t *testing.T) {
 	repo := newMemoryRepo()
 	service := NewSessionService(repo, 30*time.Minute, 168*time.Hour, time.Now)
 
-	first, _ := service.Create(context.Background(), "usuario-1", "admin")
-	second, _ := service.Create(context.Background(), "usuario-1", "admin")
-	other, _ := service.Create(context.Background(), "usuario-2", "atendente")
+	first, _ := service.Create(context.Background(), "usuario-1", "admin", false)
+	second, _ := service.Create(context.Background(), "usuario-1", "admin", false)
+	other, _ := service.Create(context.Background(), "usuario-2", "atendente", false)
 
 	if err := service.Revoke(context.Background(), first); err != nil {
 		t.Fatalf("revoke: %v", err)

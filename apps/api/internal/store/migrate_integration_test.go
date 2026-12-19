@@ -5,6 +5,8 @@ package store
 import (
 	"context"
 	"database/sql"
+	"io/fs"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -103,8 +105,24 @@ func TestEmbeddedMigrationsCreateAndDropAuthTables(t *testing.T) {
 		}
 	}
 
-	if err := Aplicar(ctx, dsn, base, "down"); err != nil {
-		t.Fatalf("down embedded: %v", err)
+	// Uma migração por `down`: reverter até o fim exige uma chamada por arquivo .sql.
+	entradas, err := fs.ReadDir(base, ".")
+	if err != nil {
+		t.Fatalf("listar migrações: %v", err)
+	}
+	total := 0
+	for _, entrada := range entradas {
+		if !entrada.IsDir() && strings.HasSuffix(entrada.Name(), ".sql") {
+			total++
+		}
+	}
+	if total == 0 {
+		t.Fatal("deveria haver migrações embutidas")
+	}
+	for i := 0; i < total; i++ {
+		if err := Aplicar(ctx, dsn, base, "down"); err != nil {
+			t.Fatalf("down %d: %v", i+1, err)
+		}
 	}
 	for _, table := range []string{"app_user", "session"} {
 		if existsTable(t, ctx, dsn, table) {

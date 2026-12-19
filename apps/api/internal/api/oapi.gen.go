@@ -95,6 +95,27 @@ func (e HealthStatusStatus) Valid() bool {
 	}
 }
 
+// Defines values for Role.
+const (
+	Admin      Role = "admin"
+	Atendente  Role = "atendente"
+	Professora Role = "professora"
+)
+
+// Valid indicates whether the value is a known member of the Role enum.
+func (e Role) Valid() bool {
+	switch e {
+	case Admin:
+		return true
+	case Atendente:
+		return true
+	case Professora:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListConversationsParamsEstado.
 const (
 	ListConversationsParamsEstadoAguardandoHumano ListConversationsParamsEstado = "aguardando_humano"
@@ -119,6 +140,12 @@ func (e ListConversationsParamsEstado) Valid() bool {
 	}
 }
 
+// ChangePasswordBody defines model for ChangePasswordBody.
+type ChangePasswordBody struct {
+	CurrentPassword string `json:"current_password"`
+	Password        string `json:"password"`
+}
+
 // Conversa defines model for Conversa.
 type Conversa struct {
 	AguardandoDesde  *time.Time          `json:"aguardando_desde"`
@@ -131,6 +158,27 @@ type Conversa struct {
 
 // ConversaEstado defines model for Conversa.Estado.
 type ConversaEstado string
+
+// CreateUserBody defines model for CreateUserBody.
+type CreateUserBody struct {
+	// Email validado pelo servidor com VALIDATION_FAILED
+	Email string `json:"email"`
+
+	// Role Papel fixo do usuário (ADR-018)
+	Role Role `json:"role"`
+}
+
+// CreatedUser defines model for CreatedUser.
+type CreatedUser struct {
+	Email openapi_types.Email `json:"email"`
+	Id    openapi_types.UUID  `json:"id"`
+
+	// Role Papel fixo do usuário (ADR-018)
+	Role Role `json:"role"`
+
+	// TemporaryPassword Só aparece nesta resposta; não é recuperável depois
+	TemporaryPassword string `json:"temporary_password"`
+}
 
 // HealthReport defines model for HealthReport.
 type HealthReport struct {
@@ -162,17 +210,28 @@ type Pagination struct {
 // Problem defines model for Problem.
 type Problem struct {
 	// Code código estável do catálogo de erros
-	Code   string  `json:"code"`
-	Detail *string `json:"detail,omitempty"`
-	Errors *[]struct {
-		Code    *string `json:"code,omitempty"`
-		Field   *string `json:"field,omitempty"`
-		Message *string `json:"message,omitempty"`
-	} `json:"errors,omitempty"`
-	Instance *string `json:"instance,omitempty"`
-	Status   int     `json:"status"`
-	Title    string  `json:"title"`
-	Type     string  `json:"type"`
+	Code     string          `json:"code"`
+	Detail   *string         `json:"detail,omitempty"`
+	Errors   *[]ProblemError `json:"errors,omitempty"`
+	Instance *string         `json:"instance,omitempty"`
+	Status   int             `json:"status"`
+	Title    string          `json:"title"`
+	Type     string          `json:"type"`
+}
+
+// ProblemError defines model for ProblemError.
+type ProblemError struct {
+	Code    *string `json:"code,omitempty"`
+	Field   *string `json:"field,omitempty"`
+	Message *string `json:"message,omitempty"`
+}
+
+// Role Papel fixo do usuário (ADR-018)
+type Role string
+
+// TemporaryPassword defines model for TemporaryPassword.
+type TemporaryPassword struct {
+	TemporaryPassword string `json:"temporary_password"`
 }
 
 // ListConversationsParams defines parameters for ListConversations.
@@ -187,8 +246,9 @@ type ListConversationsParamsEstado string
 
 // CreateSessionJSONBody defines body for CreateSession for application/json ContentType.
 type CreateSessionJSONBody struct {
-	Email    openapi_types.Email `json:"email"`
-	Password string              `json:"password"`
+	// Email validado pelo servidor com VALIDATION_FAILED
+	Email    string `json:"email"`
+	Password string `json:"password"`
 }
 
 // VerifyWebhookParams defines parameters for VerifyWebhook.
@@ -203,6 +263,12 @@ type ReceiveWebhookEventJSONBody map[string]any
 
 // CreateSessionJSONRequestBody defines body for CreateSession for application/json ContentType.
 type CreateSessionJSONRequestBody CreateSessionJSONBody
+
+// ChangePasswordJSONRequestBody defines body for ChangePassword for application/json ContentType.
+type ChangePasswordJSONRequestBody = ChangePasswordBody
+
+// CreateUserJSONRequestBody defines body for CreateUser for application/json ContentType.
+type CreateUserJSONRequestBody = CreateUserBody
 
 // ReceiveWebhookEventJSONRequestBody defines body for ReceiveWebhookEvent for application/json ContentType.
 type ReceiveWebhookEventJSONRequestBody ReceiveWebhookEventJSONBody
@@ -221,6 +287,15 @@ type ServerInterface interface {
 	// CreateSession Inicia sessão
 	// (POST /api/v1/sessions)
 	CreateSession(ctx echo.Context) error
+	// ChangePassword Troca a própria senha
+	// (PUT /api/v1/sessions/password)
+	ChangePassword(ctx echo.Context) error
+	// CreateUser Cria usuário com senha temporária
+	// (POST /api/v1/users)
+	CreateUser(ctx echo.Context) error
+	// ResetUserPassword Gera nova senha temporária e revoga as sessões
+	// (POST /api/v1/users/{id}/password-reset)
+	ResetUserPassword(ctx echo.Context, id openapi_types.UUID) error
 	// GetLiveness Processo está vivo
 	// (GET /health/live)
 	GetLiveness(ctx echo.Context) error
@@ -303,6 +378,40 @@ func (w *ServerInterfaceWrapper) CreateSession(ctx echo.Context) error {
 
 	// Invoke the callback with all the unmarshaled arguments
 	err = w.Handler.CreateSession(ctx)
+	return err
+}
+
+// ChangePassword converts echo context to params.
+func (w *ServerInterfaceWrapper) ChangePassword(ctx echo.Context) error {
+	var err error
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.ChangePassword(ctx)
+	return err
+}
+
+// CreateUser converts echo context to params.
+func (w *ServerInterfaceWrapper) CreateUser(ctx echo.Context) error {
+	var err error
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.CreateUser(ctx)
+	return err
+}
+
+// ResetUserPassword converts echo context to params.
+func (w *ServerInterfaceWrapper) ResetUserPassword(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.ResetUserPassword(ctx, id)
 	return err
 }
 
@@ -416,6 +525,9 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 	router.GET(options.BaseURL+"/health/ready", wrapper.GetReadiness, options.OperationMiddlewares["getReadiness"]...)
 	router.DELETE(options.BaseURL+"/api/v1/sessions", wrapper.DeleteSession, options.OperationMiddlewares["deleteSession"]...)
 	router.POST(options.BaseURL+"/api/v1/sessions", wrapper.CreateSession, options.OperationMiddlewares["createSession"]...)
+	router.PUT(options.BaseURL+"/api/v1/sessions/password", wrapper.ChangePassword, options.OperationMiddlewares["changePassword"]...)
+	router.POST(options.BaseURL+"/api/v1/users", wrapper.CreateUser, options.OperationMiddlewares["createUser"]...)
+	router.POST(options.BaseURL+"/api/v1/users/:id/password-reset", wrapper.ResetUserPassword, options.OperationMiddlewares["resetUserPassword"]...)
 	router.GET(options.BaseURL+"/api/v1/conversas", wrapper.ListConversations, options.OperationMiddlewares["listConversations"]...)
 	router.POST(options.BaseURL+"/api/v1/conversas/:id/assumir", wrapper.ClaimConversation, options.OperationMiddlewares["claimConversation"]...)
 	router.GET(options.BaseURL+"/webhooks/whatsapp", wrapper.VerifyWebhook, options.OperationMiddlewares["verifyWebhook"]...)
@@ -428,35 +540,46 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

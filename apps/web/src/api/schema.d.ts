@@ -62,6 +62,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sessions/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Troca a própria senha
+         * @description Permitida mesmo quando a sessão está marcada com `must_change_password`. As demais rotas ficam bloqueadas com `TEMPORARY_PASSWORD_EXPIRED` até a troca acontecer.
+         */
+        put: operations["changePassword"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cria usuário com senha temporária
+         * @description Só `admin`. A senha temporária é gerada pelo sistema e aparece uma única vez na resposta; o usuário precisa trocá-la no primeiro acesso.
+         */
+        post: operations["createUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{id}/password-reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Gera nova senha temporária e revoga as sessões
+         * @description Só `admin`. Marca troca obrigatória no próximo acesso e revoga todas as sessões do usuário. Sem e-mail transacional: a senha volta na resposta para o admin repassar.
+         */
+        post: operations["resetUserPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/conversas": {
         parameters: {
             query?: never;
@@ -151,6 +211,37 @@ export interface components {
             per_page: number;
             total: number;
         };
+        /**
+         * @description Papel fixo do usuário (ADR-018)
+         * @enum {string}
+         */
+        Role: "admin" | "atendente" | "professora";
+        CreateUserBody: {
+            /** @description validado pelo servidor com VALIDATION_FAILED */
+            email: string;
+            role: components["schemas"]["Role"];
+        };
+        CreatedUser: {
+            /** Format: uuid */
+            id: string;
+            /** Format: email */
+            email: string;
+            role: components["schemas"]["Role"];
+            /** @description Só aparece nesta resposta; não é recuperável depois */
+            temporary_password: string;
+        };
+        TemporaryPassword: {
+            temporary_password: string;
+        };
+        ChangePasswordBody: {
+            current_password: string;
+            password: string;
+        };
+        ProblemError: {
+            field?: string;
+            code?: string;
+            message?: string;
+        };
         Problem: {
             type: string;
             title: string;
@@ -159,11 +250,7 @@ export interface components {
             code: string;
             detail?: string;
             instance?: string;
-            errors?: {
-                field?: string;
-                code?: string;
-                message?: string;
-            }[];
+            errors?: components["schemas"]["ProblemError"][];
         };
     };
     responses: {
@@ -243,7 +330,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** Format: email */
+                    /** @description validado pelo servidor com VALIDATION_FAILED */
                     email: string;
                     password: string;
                 };
@@ -280,6 +367,84 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Problem"];
+        };
+    };
+    changePassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangePasswordBody"];
+            };
+        };
+        responses: {
+            /** @description Senha trocada; todas as sessões foram revogadas */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+        };
+    };
+    createUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateUserBody"];
+            };
+        };
+        responses: {
+            /** @description Usuário criado */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedUser"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+        };
+    };
+    resetUserPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Senha temporária gerada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemporaryPassword"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
         };
     };
     listConversations: {
