@@ -217,7 +217,7 @@ export interface components {
          */
         Role: "admin" | "atendente" | "professora";
         CreateUserBody: {
-            /** Format: email */
+            /** @description validado pelo servidor com VALIDATION_FAILED */
             email: string;
             role: components["schemas"]["Role"];
         };
@@ -237,6 +237,11 @@ export interface components {
             current_password: string;
             password: string;
         };
+        ProblemError: {
+            field?: string;
+            code?: string;
+            message?: string;
+        };
         Problem: {
             type: string;
             title: string;
@@ -245,11 +250,7 @@ export interface components {
             code: string;
             detail?: string;
             instance?: string;
-            errors?: {
-                field?: string;
-                code?: string;
-                message?: string;
-            }[];
+            errors?: components["schemas"]["ProblemError"][];
         };
     };
     responses: {
@@ -329,7 +330,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** Format: email */
+                    /** @description validado pelo servidor com VALIDATION_FAILED */
                     email: string;
                     password: string;
                 };

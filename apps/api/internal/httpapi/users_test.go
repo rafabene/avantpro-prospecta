@@ -132,6 +132,52 @@ func TestCreateUserRejeitaCorpoInvalido(t *testing.T) {
 	}
 }
 
+func TestCreateUserDevolveTodosOsErrosDeUmaVez(t *testing.T) {
+	bank := bankWithRole(t, "admin")
+	h := routerForTest(t, nil, sessionConfig(), bank)
+	cookie := loginAs(t, h, "dona@escola.test", testPassword)
+
+	// E-mail e papel errados no mesmo corpo precisam voltar juntos: um de cada vez obriga
+	// o admin a reenviar só para descobrir o próximo.
+	rec := sendRequest(h, http.MethodPost, "/api/v1/users",
+		`{"email":"nao-e-email","role":"diretor"}`, cookie)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("esperava 400, veio %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	var problema struct {
+		Code   string `json:"code"`
+		Errors []struct {
+			Field   string `json:"field"`
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &problema); err != nil {
+		t.Fatalf("resposta deveria ser Problem: %v (%s)", err, rec.Body.String())
+	}
+	if problema.Code != "VALIDATION_FAILED" {
+		t.Fatalf("esperava VALIDATION_FAILED, veio %s", problema.Code)
+	}
+	if len(problema.Errors) != 2 {
+		t.Fatalf("os dois campos errados devem vir juntos, veio %d: %s", len(problema.Errors), rec.Body.String())
+	}
+
+	campos := map[string]bool{}
+	for _, erro := range problema.Errors {
+		if erro.Field == "" || erro.Code == "" || erro.Message == "" {
+			t.Fatalf("erro de campo precisa de field, code e message: %+v", erro)
+		}
+		campos[erro.Field] = true
+	}
+	if !campos["email"] || !campos["role"] {
+		t.Fatalf("esperava erro de email e de role, veio %v", campos)
+	}
+	if len(bank.createdUsers) != 0 {
+		t.Fatal("corpo inválido não pode criar usuário")
+	}
+}
+
 func TestResetUserPasswordRevogaSessoesEMarcaTroca(t *testing.T) {
 	bank := bankWithRole(t, "admin")
 	bank.byID = map[string]store.User{

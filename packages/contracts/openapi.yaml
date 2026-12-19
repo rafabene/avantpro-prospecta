@@ -58,7 +58,7 @@ paths:
               type: object
               required: [email, password]
               properties:
-                email: { type: string, format: email }
+                email: { type: string, description: "validado pelo servidor com VALIDATION_FAILED" }
                 password: { type: string, minLength: 12, maxLength: 128 }
       responses:
         "201":
@@ -296,7 +296,7 @@ components:
       type: object
       required: [email, role]
       properties:
-        email: { type: string, format: email }
+        email: { type: string, description: "validado pelo servidor com VALIDATION_FAILED" }
         role: { $ref: "#/components/schemas/Role" }
     CreatedUser:
       type: object
@@ -319,6 +319,12 @@ components:
       properties:
         current_password: { type: string }
         password: { type: string, minLength: 12, maxLength: 128 }
+    ProblemError:
+      type: object
+      properties:
+        field: { type: string }
+        code: { type: string }
+        message: { type: string }
     Problem:
       type: object
       required: [type, title, status, code]
@@ -331,9 +337,4 @@ components:
         instance: { type: string }
         errors:
           type: array
-          items:
-            type: object
-            properties:
-              field: { type: string }
-              code: { type: string }
-              message: { type: string }
+          items: { $ref: "#/components/schemas/ProblemError" }

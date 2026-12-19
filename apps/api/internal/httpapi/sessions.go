@@ -49,7 +49,7 @@ func (a *authenticator) createSession(c echo.Context) error {
 		return problem(c, http.StatusBadRequest, "VALIDATION_FAILED", "Corpo inválido", "")
 	}
 
-	email := strings.TrimSpace(string(body.Email))
+	email := strings.TrimSpace(body.Email)
 	if !validEmail(email) || !validPassword(body.Password) {
 		return problem(c, http.StatusBadRequest, "VALIDATION_FAILED", "E-mail ou senha inválidos", "")
 	}

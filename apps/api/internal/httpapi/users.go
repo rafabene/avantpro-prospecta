@@ -26,13 +26,20 @@ func (a *authenticator) createUser(c echo.Context) error {
 		return problem(c, http.StatusBadRequest, "VALIDATION_FAILED", "Corpo inválido", "")
 	}
 
-	email := strings.TrimSpace(string(body.Email))
-	if !validEmail(email) {
-		return problem(c, http.StatusBadRequest, "VALIDATION_FAILED", "E-mail inválido", "")
-	}
+	email := strings.TrimSpace(body.Email)
 	role := string(body.Role)
+
+	// Coleta todos os erros antes de responder: um de cada vez obriga o admin a reenviar
+	// só para descobrir o próximo.
+	var campos []erroDeCampo
+	if !validEmail(email) {
+		campos = append(campos, erroDeCampo{Campo: "email", Codigo: "INVALID_FORMAT", Mensagem: "E-mail inválido"})
+	}
 	if !papeisValidos[role] {
-		return problem(c, http.StatusBadRequest, "VALIDATION_FAILED", "Papel inválido", "")
+		campos = append(campos, erroDeCampo{Campo: "role", Codigo: "INVALID_VALUE", Mensagem: "Papel inválido: use admin, atendente ou professora"})
+	}
+	if len(campos) > 0 {
+		return problemFields(c, "VALIDATION_FAILED", "Dados inválidos", campos)
 	}
 
 	ctx := c.Request().Context()
