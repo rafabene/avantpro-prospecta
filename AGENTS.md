@@ -59,7 +59,7 @@ os requisitos da máquina; esta tabela explica **quando** usar cada alvo.
 | --- | --- |
 | `help` | dúvida sobre o que existe; é o alvo default |
 | `setup` | uma vez por clone: dependências, `.env` a partir do exemplo, hooks e `config-check` |
-| `dev` | dia a dia: banco, API e Vite juntos; `Ctrl-C` encerra os três |
+| `dev` | dia a dia: banco **migrado**, API com recarregamento (`air`) e Vite juntos; `Ctrl-C` encerra os três |
 | `config-check` | antes de culpar o código: valida a configuração do ambiente atual |
 | `config-help` | não sabe o que uma variável aceita, ou qual valor está em uso: imprime o contrato |
 | `web-build` | só o build do front, sem gerar binário: depurar bundle ou embutir à mão |
