@@ -31,6 +31,7 @@ type Session struct {
 	LastSeenAt         time.Time
 	ExpiresAt          time.Time
 	TokenHash          string
+	CSRFHash           string
 	MustChangePassword bool
 }
 
@@ -67,16 +68,21 @@ func NewSessionService(repo SessionRepository, idleTimeout, absoluteTimeout time
 	}
 }
 
-// Create abre uma sessão e devolve o token em claro, que só pode ir para o cookie.
-func (s *SessionService) Create(ctx context.Context, userID, role string, mustChangePassword bool) (string, error) {
+// Create abre uma sessão e devolve o token em claro (que só pode ir para o cookie) e o
+// token de CSRF daquela sessão (que o front lê e reenvia no cabeçalho).
+func (s *SessionService) Create(ctx context.Context, userID, role string, mustChangePassword bool) (string, string, error) {
 	token, err := newToken()
 	if err != nil {
-		return "", err
+		return "", "", err
+	}
+	csrf, err := newToken()
+	if err != nil {
+		return "", "", err
 	}
 	now := s.now().UTC()
 	id, err := newID()
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 
 	session := Session{
@@ -86,13 +92,14 @@ func (s *SessionService) Create(ctx context.Context, userID, role string, mustCh
 		CreatedAt:          now,
 		LastSeenAt:         now,
 		ExpiresAt:          now.Add(s.absoluteTimeout),
-		TokenHash:          hashToken(token),
+		TokenHash:          HashToken(token),
+		CSRFHash:           HashToken(csrf),
 		MustChangePassword: mustChangePassword,
 	}
 	if err := s.repo.CreateSession(ctx, session); err != nil {
-		return "", err
+		return "", "", err
 	}
-	return token, nil
+	return token, csrf, nil
 }
 
 // Resolve valida o token e renova a ociosidade sem estender o limite absoluto. O
@@ -117,40 +124,45 @@ func (s *SessionService) Resolve(ctx context.Context, token string) (Session, er
 	return session, nil
 }
 
-// Rotate troca o id e o token da sessão mantendo criação e limite absoluto originais. O
-// token antigo para de funcionar na hora.
-func (s *SessionService) Rotate(ctx context.Context, token string) (string, error) {
+// Rotate troca o id, o token e o CSRF da sessão mantendo criação e limite absoluto
+// originais. O token antigo para de funcionar na hora, e o CSRF antigo junto.
+func (s *SessionService) Rotate(ctx context.Context, token string) (string, string, error) {
 	session, err := s.lookup(ctx, token)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 
 	now := s.now().UTC()
 	if s.expired(session, now) {
 		_ = s.repo.DeleteSession(ctx, session.ID)
-		return "", ErrExpiredSession
+		return "", "", ErrExpiredSession
 	}
 
-	newToken, err := newToken()
+	rotatedToken, err := newToken()
 	if err != nil {
-		return "", err
+		return "", "", err
+	}
+	csrf, err := newToken()
+	if err != nil {
+		return "", "", err
 	}
 	newIDValue, err := newID()
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 
 	rotated := session
 	rotated.ID = newIDValue
-	rotated.TokenHash = hashToken(newToken)
+	rotated.TokenHash = HashToken(rotatedToken)
+	rotated.CSRFHash = HashToken(csrf)
 	rotated.LastSeenAt = now
 	if err := s.repo.RotateSession(ctx, session.ID, rotated); err != nil {
 		if errors.Is(err, ErrSessionNotFound) {
-			return "", ErrInvalidSession
+			return "", "", ErrInvalidSession
 		}
-		return "", err
+		return "", "", err
 	}
-	return newToken, nil
+	return rotatedToken, csrf, nil
 }
 
 // Revoke encerra a sessão de um token (logout).
@@ -172,7 +184,7 @@ func (s *SessionService) lookup(ctx context.Context, token string) (Session, err
 	if token == "" {
 		return Session{}, ErrInvalidSession
 	}
-	expectedHash := hashToken(token)
+	expectedHash := HashToken(token)
 	session, err := s.repo.SessionByTokenHash(ctx, expectedHash)
 	if err != nil {
 		if errors.Is(err, ErrSessionNotFound) {
@@ -192,8 +204,9 @@ func (s *SessionService) expired(session Session, now time.Time) bool {
 	return !now.Before(session.ExpiresAt) || now.Sub(session.LastSeenAt) > s.idleTimeout
 }
 
-// hashToken guarda só o SHA-256 do token: vazar a tabela não entrega cookie utilizável.
-func hashToken(token string) string {
+// HashToken guarda só o SHA-256 do token: vazar a tabela não entrega cookie utilizável.
+// Serve ao token de sessão e ao de CSRF — os dois só existem em claro no cliente.
+func HashToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
@@ -212,4 +225,10 @@ func newID() (string, error) {
 		return "", fmt.Errorf("generate session id: %w", err)
 	}
 	return id.String(), nil
+}
+
+// ConstantTimeEqual compara dois segredos sem vazar tempo: o front reenvia o token de CSRF
+// em claro, e a comparação não pode depender do conteúdo.
+func ConstantTimeEqual(a, b string) bool {
+	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }

@@ -52,11 +52,12 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db Banco) *echo.Echo {
 	e.Use(securityHeaders)
 
 	authn := &authenticator{
-		users:    db,
-		sessions: auth.NewSessionService(db, cfg.SessionIdleTTL, cfg.SessionAbsoluteTTL, nil),
-		throttle: auth.NewLoginThrottle(auth.DefaultLoginPolicy(), nil),
-		duration: cfg.SessionAbsoluteTTL,
-		logger:   log,
+		users:           db,
+		sessions:        auth.NewSessionService(db, cfg.SessionIdleTTL, cfg.SessionAbsoluteTTL, nil),
+		throttle:        auth.NewLoginThrottle(auth.DefaultLoginPolicy(), nil),
+		duration:        cfg.SessionAbsoluteTTL,
+		logger:          log,
+		origemPermitida: cfg.CORSOrigin,
 	}
 
 	registrarRotas(e, authn, cfg, tabelaDeRotas(cfg, log, db, authn))

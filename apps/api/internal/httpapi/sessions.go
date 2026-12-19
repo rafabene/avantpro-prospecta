@@ -26,6 +26,13 @@ const sessionCookieName = "__Host-session"
 // sessionContextKey carrega a sessão resolvida no contexto da requisição.
 const sessionContextKey = "session"
 
+// csrfHeaderName é onde o front reenvia o token de CSRF; csrfCookieName é de onde ele lê.
+// O cookie repete o `__Host-` da sessão, mas **não** é HttpOnly: o front precisa lê-lo.
+const (
+	csrfHeaderName = "X-CSRF-Token"
+	csrfCookieName = "__Host-csrf"
+)
+
 // Users é o que a API precisa do banco para login, senha e cadastro.
 type Users interface {
 	UserByEmail(ctx context.Context, email string) (store.User, error)
@@ -40,6 +47,8 @@ type authenticator struct {
 	throttle *auth.LoginThrottle
 	duration time.Duration
 	logger   *slog.Logger
+	// origemPermitida é a allowlist de um valor só: a origem do front (ADR-018).
+	origemPermitida string
 }
 
 // createSession atende POST /api/v1/sessions.
@@ -100,7 +109,7 @@ func (a *authenticator) createSession(c echo.Context) error {
 		}
 	}
 
-	token, err := a.sessions.Create(ctx, usuario.ID, usuario.Role, usuario.MustChangePassword)
+	token, csrf, err := a.sessions.Create(ctx, usuario.ID, usuario.Role, usuario.MustChangePassword)
 	if err != nil {
 		a.logger.ErrorContext(ctx, "falha ao criar sessão", "error", err)
 		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível iniciar a sessão", "")
@@ -108,6 +117,7 @@ func (a *authenticator) createSession(c echo.Context) error {
 
 	a.throttle.Reset(email)
 	a.setSessionCookie(c, token)
+	a.setCSRFCookie(c, csrf)
 	return c.NoContent(http.StatusCreated)
 }
 
@@ -133,7 +143,7 @@ func (a *authenticator) endSession(c echo.Context) error {
 	// Logout exige sessão válida: token expirado responde 401, não 204.
 	if _, err := a.sessions.Resolve(ctx, token); err != nil {
 		if errors.Is(err, auth.ErrInvalidSession) || errors.Is(err, auth.ErrExpiredSession) {
-			a.clearSessionCookie(c)
+			a.clearCookies(c)
 			return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Sem sessão", "")
 		}
 		a.logger.ErrorContext(ctx, "falha ao resolver sessão no logout", "error", err)
@@ -142,14 +152,14 @@ func (a *authenticator) endSession(c echo.Context) error {
 
 	if err := a.sessions.Revoke(ctx, token); err != nil {
 		if errors.Is(err, auth.ErrInvalidSession) {
-			a.clearSessionCookie(c)
+			a.clearCookies(c)
 			return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Sem sessão", "")
 		}
 		a.logger.ErrorContext(ctx, "falha ao revogar sessão no logout", "error", err)
 		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível encerrar a sessão", "")
 	}
 
-	a.clearSessionCookie(c)
+	a.clearCookies(c)
 	return c.NoContent(http.StatusNoContent)
 }
 
@@ -203,7 +213,7 @@ func (a *authenticator) changePassword(c echo.Context) error {
 		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível trocar a senha", "")
 	}
 
-	a.clearSessionCookie(c)
+	a.clearCookies(c)
 	return c.NoContent(http.StatusNoContent)
 }
 
@@ -219,7 +229,7 @@ func (a *authenticator) withSession(next echo.HandlerFunc) echo.HandlerFunc {
 		sessao, err := a.sessions.Resolve(ctx, token)
 		if err != nil {
 			if errors.Is(err, auth.ErrInvalidSession) || errors.Is(err, auth.ErrExpiredSession) {
-				a.clearSessionCookie(c)
+				a.clearCookies(c)
 				return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Sem sessão", "")
 			}
 			a.logger.ErrorContext(ctx, "falha ao resolver sessão", "error", err)
@@ -244,6 +254,34 @@ func (a *authenticator) setSessionCookie(c echo.Context, token string) {
 		MaxAge:   int(a.duration.Seconds()),
 		Secure:   true,
 		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+// setCSRFCookie entrega o token ao front. Não é HttpOnly de propósito: o front precisa
+// lê-lo para reenviar no cabeçalho. O valor que vale é o do servidor, ligado à sessão.
+func (a *authenticator) setCSRFCookie(c echo.Context, token string) {
+	c.SetCookie(&http.Cookie{
+		Name:     csrfCookieName,
+		Value:    token,
+		Path:     "/",
+		MaxAge:   int(a.duration.Seconds()),
+		Secure:   true,
+		HttpOnly: false,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+// clearCookies derruba os dois: sem sessão, o token de CSRF não serve para nada.
+func (a *authenticator) clearCookies(c echo.Context) {
+	a.clearSessionCookie(c)
+	c.SetCookie(&http.Cookie{
+		Name:     csrfCookieName,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		Secure:   true,
+		HttpOnly: false,
 		SameSite: http.SameSiteLaxMode,
 	})
 }

@@ -91,13 +91,16 @@ func TestLoginCreatesSessionWithSecureCookie(t *testing.T) {
 		t.Fatalf("expected 201, got %d (%s)", rec.Code, rec.Body.String())
 	}
 
-	cookies := rec.Result().Cookies()
-	if len(cookies) != 1 {
-		t.Fatalf("expected one cookie, got %d", len(cookies))
+	cookie := cookieDe(rec, sessionCookieName)
+	if cookie == nil {
+		t.Fatalf("login deveria definir %s: %+v", sessionCookieName, rec.Result().Cookies())
 	}
-	cookie := cookies[0]
-	if cookie.Name != sessionCookieName {
-		t.Fatalf("cookie should be %s, got %s", sessionCookieName, cookie.Name)
+	csrf := cookieDe(rec, csrfCookieName)
+	if csrf == nil {
+		t.Fatalf("login deveria definir %s: %+v", csrfCookieName, rec.Result().Cookies())
+	}
+	if !csrf.Secure || csrf.HttpOnly {
+		t.Fatalf("o cookie de CSRF precisa ser Secure e legível pelo front, sem HttpOnly: %+v", csrf)
 	}
 	if !cookie.Secure || !cookie.HttpOnly {
 		t.Fatalf("cookie needs Secure and HttpOnly: %+v", cookie)
@@ -220,26 +223,31 @@ func TestLoginRotatesExistingSession(t *testing.T) {
 
 	first := sendRequest(h, http.MethodPost, "/api/v1/sessions",
 		loginBody(t, "dona@escola.test", testPassword), nil)
-	oldCookie := first.Result().Cookies()[0]
+	antiga := credenciais{sessao: cookieDe(first, sessionCookieName), csrf: cookieDe(first, csrfCookieName).Value}
 
-	second := sendRequest(h, http.MethodPost, "/api/v1/sessions",
-		loginBody(t, "dona@escola.test", testPassword), oldCookie)
-	if second.Code != http.StatusCreated {
-		t.Fatalf("second login expected 201, got %d (%s)", second.Code, second.Body.String())
+	segundoLogin := sendRequest(h, http.MethodPost, "/api/v1/sessions",
+		loginBody(t, "dona@escola.test", testPassword), antiga.sessao)
+	if segundoLogin.Code != http.StatusCreated {
+		t.Fatalf("segundo login esperava 201, veio %d (%s)", segundoLogin.Code, segundoLogin.Body.String())
 	}
-	newCookie := second.Result().Cookies()[0]
-	if newCookie.Value == oldCookie.Value {
-		t.Fatal("login must rotate the session token")
+	nova := credenciais{sessao: cookieDe(segundoLogin, sessionCookieName), csrf: cookieDe(segundoLogin, csrfCookieName).Value}
+
+	if nova.sessao.Value == antiga.sessao.Value {
+		t.Fatal("o login tem que rotacionar o token de sessão")
+	}
+	// O CSRF gira junto: manter o antigo seria manter válido o que o login trocou.
+	if nova.csrf == antiga.csrf {
+		t.Fatal("o login tem que rotacionar também o token de CSRF")
 	}
 	if bank.totalSessions() != 1 {
-		t.Fatalf("old session should be revoked, have %d", bank.totalSessions())
+		t.Fatalf("a sessão antiga deveria sair, restam %d", bank.totalSessions())
 	}
 
-	if stale := sendRequest(h, http.MethodDelete, "/api/v1/sessions", "", oldCookie); stale.Code != http.StatusUnauthorized {
-		t.Fatalf("old token should be rejected with 401, got %d", stale.Code)
+	if stale := antiga.enviar(h, http.MethodDelete, "/api/v1/sessions", ""); stale.Code != http.StatusUnauthorized {
+		t.Fatalf("token antigo deveria dar 401, veio %d", stale.Code)
 	}
-	if fresh := sendRequest(h, http.MethodDelete, "/api/v1/sessions", "", newCookie); fresh.Code != http.StatusNoContent {
-		t.Fatalf("new token should log out with 204, got %d", fresh.Code)
+	if fresh := nova.enviar(h, http.MethodDelete, "/api/v1/sessions", ""); fresh.Code != http.StatusNoContent {
+		t.Fatalf("token novo deveria sair com 204, veio %d", fresh.Code)
 	}
 }
 
@@ -247,23 +255,26 @@ func TestLogoutRevokesSessionAndClearsCookie(t *testing.T) {
 	bank := bankWithUser(t)
 	h := routerForTest(t, nil, sessionConfig(), bank)
 
-	login := sendRequest(h, http.MethodPost, "/api/v1/sessions",
-		loginBody(t, "dona@escola.test", testPassword), nil)
-	cookie := login.Result().Cookies()[0]
+	login := loginAs(t, h, "dona@escola.test", testPassword)
 
-	logout := sendRequest(h, http.MethodDelete, "/api/v1/sessions", "", cookie)
+	logout := login.enviar(h, http.MethodDelete, "/api/v1/sessions", "")
 	if logout.Code != http.StatusNoContent {
-		t.Fatalf("expected 204, got %d", logout.Code)
+		t.Fatalf("esperava 204, veio %d", logout.Code)
 	}
-	cleared := logout.Result().Cookies()
-	if len(cleared) != 1 || cleared[0].MaxAge >= 0 {
-		t.Fatalf("logout should clear the cookie: %+v", cleared)
+	limpos := logout.Result().Cookies()
+	if len(limpos) != 2 {
+		t.Fatalf("logout deveria limpar sessão e CSRF, veio %d: %+v", len(limpos), limpos)
+	}
+	for _, c := range limpos {
+		if c.MaxAge >= 0 {
+			t.Fatalf("cookie %s não foi limpo: %+v", c.Name, c)
+		}
 	}
 	if bank.totalSessions() != 0 {
-		t.Fatalf("session should be deleted, %d remain", bank.totalSessions())
+		t.Fatalf("a sessão deveria ser apagada, restam %d", bank.totalSessions())
 	}
-	if reuse := sendRequest(h, http.MethodDelete, "/api/v1/sessions", "", cookie); reuse.Code != http.StatusUnauthorized {
-		t.Fatalf("revoked token should return 401, got %d", reuse.Code)
+	if reuse := login.enviar(h, http.MethodDelete, "/api/v1/sessions", ""); reuse.Code != http.StatusUnauthorized {
+		t.Fatalf("token revogado deveria dar 401, veio %d", reuse.Code)
 	}
 }
 
