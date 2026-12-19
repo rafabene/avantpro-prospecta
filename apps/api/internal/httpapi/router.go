@@ -41,8 +41,9 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db Banco) *echo.Echo {
 	e.Use(structuredLog(log))
 	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
 		AllowOrigins:     []string{cfg.CORSOrigin},
-		AllowMethods:     []string{http.MethodGet, http.MethodPost, http.MethodPatch, http.MethodDelete},
+		AllowMethods:     []string{http.MethodGet, http.MethodPost, http.MethodPatch, http.MethodPut, http.MethodDelete},
 		AllowHeaders:     []string{"Content-Type", "X-CSRF-Token", "X-Request-Id"},
+		ExposeHeaders:    []string{"Retry-After"},
 		AllowCredentials: true,
 	}))
 	e.Use(securityHeaders)
@@ -72,16 +73,25 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db Banco) *echo.Echo {
 		e.GET("/api/docs/swagger-ui.css", docs.Estilo)
 	}
 
-	// Sessão: login e logout do contrato. Autorização por papel (F0.1) e CSRF entram nas
-	// tasks seguintes, não aqui.
+	// Sessão: login e logout do contrato (ADR-018).
 	authn := &authenticator{
 		users:    db,
 		sessions: auth.NewSessionService(db, cfg.SessionIdleTTL, cfg.SessionAbsoluteTTL, nil),
+		throttle: auth.NewLoginThrottle(auth.DefaultLoginPolicy(), nil),
 		duration: cfg.SessionAbsoluteTTL,
 		logger:   log,
 	}
 	e.POST("/api/v1/sessions", authn.createSession)
 	e.DELETE("/api/v1/sessions", authn.endSession)
+
+	// Troca da própria senha: única rota protegida liberada com senha temporária.
+	e.PUT("/api/v1/sessions/password", authn.changePassword, authn.withSession)
+
+	// Gestão de usuário (admin), bloqueada até a senha temporária virar própria. A
+	// autorização default-deny e por objeto entra na #24 e troca este requireRole.
+	usuarios := e.Group("/api/v1/users", authn.withSession, denyTemporaryPassword, requireRole("admin"))
+	usuarios.POST("", authn.createUser)
+	usuarios.POST("/:id/password-reset", authn.resetUserPassword)
 
 	// Rotas de negócio entram nos handlers gerados a partir do contrato.
 	group := e.Group("/api/v1")

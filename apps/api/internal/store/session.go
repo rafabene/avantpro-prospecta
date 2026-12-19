@@ -28,11 +28,13 @@ func (p *Postgres) CreateSession(ctx context.Context, s auth.Session) error {
 func (p *Postgres) SessionByTokenHash(ctx context.Context, tokenHash string) (auth.Session, error) {
 	var s auth.Session
 	err := p.Pool.QueryRow(ctx, `
-		select s.id, s.user_id, u.role, s.created_at, s.last_seen_at, s.expires_at, s.token_hash
+		select s.id, s.user_id, u.role, s.created_at, s.last_seen_at, s.expires_at, s.token_hash,
+		       u.must_change_password
 		from session s
 		join app_user u on u.id = s.user_id
 		where s.token_hash = $1 and u.active`, tokenHash).
-		Scan(&s.ID, &s.UserID, &s.Role, &s.CreatedAt, &s.LastSeenAt, &s.ExpiresAt, &s.TokenHash)
+		Scan(&s.ID, &s.UserID, &s.Role, &s.CreatedAt, &s.LastSeenAt, &s.ExpiresAt, &s.TokenHash,
+			&s.MustChangePassword)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return auth.Session{}, auth.ErrSessionNotFound
 	}

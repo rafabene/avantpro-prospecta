@@ -283,6 +283,7 @@ func TestExpiredIdleSessionReturns401AndIsNotRenewed(t *testing.T) {
 	authn := &authenticator{
 		users:    bank,
 		sessions: auth.NewSessionService(bank, 30*time.Minute, 168*time.Hour, clock),
+		throttle: auth.NewLoginThrottle(auth.DefaultLoginPolicy(), clock),
 		duration: 168 * time.Hour,
 		logger:   slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)),
 	}

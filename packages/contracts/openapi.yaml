@@ -80,6 +80,77 @@ paths:
           description: Sessão encerrada
         "401":
           $ref: "#/components/responses/Problem"
+  /api/v1/sessions/password:
+    put:
+      operationId: changePassword
+      summary: Troca a própria senha
+      description: >-
+        Permitida mesmo quando a sessão está marcada com `must_change_password`. As demais
+        rotas ficam bloqueadas com `TEMPORARY_PASSWORD_EXPIRED` até a troca acontecer.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangePasswordBody" }
+      responses:
+        "204":
+          description: Senha trocada; todas as sessões foram revogadas
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+  /api/v1/users:
+    post:
+      operationId: createUser
+      summary: Cria usuário com senha temporária
+      description: >-
+        Só `admin`. A senha temporária é gerada pelo sistema e aparece uma única vez na
+        resposta; o usuário precisa trocá-la no primeiro acesso.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateUserBody" }
+      responses:
+        "201":
+          description: Usuário criado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreatedUser" }
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+  /api/v1/users/{id}/password-reset:
+    post:
+      operationId: resetUserPassword
+      summary: Gera nova senha temporária e revoga as sessões
+      description: >-
+        Só `admin`. Marca troca obrigatória no próximo acesso e revoga todas as sessões do
+        usuário. Sem e-mail transacional: a senha volta na resposta para o admin repassar.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Senha temporária gerada
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TemporaryPassword" }
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
   /api/v1/conversas:
     get:
       operationId: listConversations
@@ -217,6 +288,37 @@ components:
         page: { type: integer }
         per_page: { type: integer }
         total: { type: integer }
+    Role:
+      type: string
+      description: Papel fixo do usuário (ADR-018)
+      enum: [admin, atendente, professora]
+    CreateUserBody:
+      type: object
+      required: [email, role]
+      properties:
+        email: { type: string, format: email }
+        role: { $ref: "#/components/schemas/Role" }
+    CreatedUser:
+      type: object
+      required: [id, email, role, temporary_password]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        role: { $ref: "#/components/schemas/Role" }
+        temporary_password:
+          type: string
+          description: Só aparece nesta resposta; não é recuperável depois
+    TemporaryPassword:
+      type: object
+      required: [temporary_password]
+      properties:
+        temporary_password: { type: string }
+    ChangePasswordBody:
+      type: object
+      required: [current_password, password]
+      properties:
+        current_password: { type: string }
+        password: { type: string, minLength: 12, maxLength: 128 }
     Problem:
       type: object
       required: [type, title, status, code]

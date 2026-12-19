@@ -24,13 +24,14 @@ var (
 
 // Session é o registro no servidor. O token em claro existe só no cookie do cliente.
 type Session struct {
-	ID         string
-	UserID     string
-	Role       string
-	CreatedAt  time.Time
-	LastSeenAt time.Time
-	ExpiresAt  time.Time
-	TokenHash  string
+	ID                 string
+	UserID             string
+	Role               string
+	CreatedAt          time.Time
+	LastSeenAt         time.Time
+	ExpiresAt          time.Time
+	TokenHash          string
+	MustChangePassword bool
 }
 
 // SessionRepository é a fronteira de persistência da sessão. Ser interface permite testar
@@ -67,7 +68,7 @@ func NewSessionService(repo SessionRepository, idleTimeout, absoluteTimeout time
 }
 
 // Create abre uma sessão e devolve o token em claro, que só pode ir para o cookie.
-func (s *SessionService) Create(ctx context.Context, userID, role string) (string, error) {
+func (s *SessionService) Create(ctx context.Context, userID, role string, mustChangePassword bool) (string, error) {
 	token, err := newToken()
 	if err != nil {
 		return "", err
@@ -79,13 +80,14 @@ func (s *SessionService) Create(ctx context.Context, userID, role string) (strin
 	}
 
 	session := Session{
-		ID:         id,
-		UserID:     userID,
-		Role:       role,
-		CreatedAt:  now,
-		LastSeenAt: now,
-		ExpiresAt:  now.Add(s.absoluteTimeout),
-		TokenHash:  hashToken(token),
+		ID:                 id,
+		UserID:             userID,
+		Role:               role,
+		CreatedAt:          now,
+		LastSeenAt:         now,
+		ExpiresAt:          now.Add(s.absoluteTimeout),
+		TokenHash:          hashToken(token),
+		MustChangePassword: mustChangePassword,
 	}
 	if err := s.repo.CreateSession(ctx, session); err != nil {
 		return "", err

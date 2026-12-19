@@ -6,15 +6,20 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
+
+// ErrEmailInUse indica e-mail já cadastrado; a unicidade é do banco, não do código.
+var ErrEmailInUse = errors.New("email already in use")
 
 // User é a linha de app_user que o login precisa.
 type User struct {
-	ID           string
-	Email        string
-	PasswordHash string
-	Role         string
-	Active       bool
+	ID                 string
+	Email              string
+	PasswordHash       string
+	Role               string
+	Active             bool
+	MustChangePassword bool
 }
 
 // UserByEmail devolve ErrNotFound quando o e-mail não existe. Quem chama não distingue
@@ -22,10 +27,10 @@ type User struct {
 func (p *Postgres) UserByEmail(ctx context.Context, email string) (User, error) {
 	var u User
 	err := p.Pool.QueryRow(ctx, `
-		select id, email, password_hash, role, active
+		select id, email, password_hash, role, active, must_change_password
 		from app_user
 		where email = $1`, email).
-		Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.Active)
+		Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.Active, &u.MustChangePassword)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrNotFound
 	}
@@ -35,12 +40,50 @@ func (p *Postgres) UserByEmail(ctx context.Context, email string) (User, error) 
 	return u, nil
 }
 
-// UpdatePasswordHash grava o hash depois de login ou troca de senha. A senha em claro
-// nunca chega a esta camada.
-func (p *Postgres) UpdatePasswordHash(ctx context.Context, userID, passwordHash string) error {
-	tag, err := p.Pool.Exec(ctx, `update app_user set password_hash = $2 where id = $1`, userID, passwordHash)
+// UserByID é o caminho das ações sobre um usuário já identificado (reset, troca de senha).
+func (p *Postgres) UserByID(ctx context.Context, id string) (User, error) {
+	var u User
+	err := p.Pool.QueryRow(ctx, `
+		select id, email, password_hash, role, active, must_change_password
+		from app_user
+		where id = $1`, id).
+		Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.Active, &u.MustChangePassword)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return User{}, ErrNotFound
+	}
 	if err != nil {
-		return fmt.Errorf("update password hash: %w", err)
+		return User{}, fmt.Errorf("find user by id: %w", err)
+	}
+	return u, nil
+}
+
+// CreateUser insere o usuário já com senha temporária e troca obrigatória. E-mail repetido
+// vem do banco como ErrEmailInUse, para o handler responder EMAIL_EM_USO.
+func (p *Postgres) CreateUser(ctx context.Context, u User, passwordHash string) error {
+	_, err := p.Pool.Exec(ctx, `
+		insert into app_user (id, email, password_hash, role, active, must_change_password)
+		values ($1, $2, $3, $4, true, $5)`,
+		u.ID, u.Email, passwordHash, u.Role, u.MustChangePassword)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "uniq_app_user_email" {
+		return ErrEmailInUse
+	}
+	if err != nil {
+		return fmt.Errorf("create user: %w", err)
+	}
+	return nil
+}
+
+// UpdatePassword grava o hash e a marca de troca obrigatória. A senha em claro nunca chega
+// a esta camada; `mustChange` é `true` no cadastro/reset e `false` depois da troca.
+func (p *Postgres) UpdatePassword(ctx context.Context, userID, passwordHash string, mustChangePassword bool) error {
+	tag, err := p.Pool.Exec(ctx, `
+		update app_user
+		set password_hash = $2, must_change_password = $3
+		where id = $1`,
+		userID, passwordHash, mustChangePassword)
+	if err != nil {
+		return fmt.Errorf("update password: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
