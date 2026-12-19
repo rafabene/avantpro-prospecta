@@ -1,0 +1,21 @@
+# Recarregamento da API em desenvolvimento, usado pelo alvo `dev`. A versão do air é
+# fixada no Makefile, como as outras ferramentas do repositório.
+root = "."
+tmp_dir = "tmp"
+
+[build]
+  cmd = "go build -o ./tmp/api ./cmd/api"
+  bin = "./tmp/api"
+  # Migração é embutida no binário: mudar .sql também exige reconstruir.
+  include_ext = ["go", "sql"]
+  exclude_dir = ["tmp", "bin", "internal/webui/dist", "internal/docs/swagger-ui"]
+  delay = 300
+  stop_on_error = true
+
+[log]
+  time = true
+
+[misc]
+  # Ctrl-C encerra o processo construído; sem isso o alvo de longa duração deixa filho
+  # órfão e a porta fica ocupada (padrão do Makefile, regra 11).
+  clean_on_exit = true

@@ -10,6 +10,7 @@ FRONT_EMBUTIDO := $(API_DIR)/internal/webui/dist
 # Versões fixas: gerador que muda sozinho quebra a CI sem commit.
 OAPI_CODEGEN := github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0
 OPENAPI_TS := openapi-typescript@7.13.0
+AIR := github.com/air-verse/air@v1.68.0
 
 .DEFAULT_GOAL := help
 
@@ -31,10 +32,10 @@ setup: ## Instala dependências, cria .env e instala os hooks
 	@echo "Pronto. Próximo passo: make db-up && make dev"
 
 .PHONY: dev
-dev: db-up ## Banco + API + front em modo dev (Vite com proxy)
+dev: db-up migrate-up ## Banco migrado + API (recarrega ao salvar) + front
 	@echo "API em http://localhost:8080 — front em http://localhost:5173 (Ctrl-C encerra os dois)"
 	@trap 'kill 0' INT TERM EXIT; \
-		( cd $(API_DIR) && go run ./cmd/api ) & \
+		( cd $(API_DIR) && go run $(AIR) ) & \
 		( cd $(WEB_DIR) && npm run dev ) & \
 		wait
 
@@ -122,8 +123,8 @@ start: ## Roda o binário de build
 	$(API_DIR)/bin/prospecta
 
 .PHONY: run
-run: ## Sobe só a API em modo dev
-	cd $(API_DIR) && go run ./cmd/api
+run: ## Sobe só a API, recarregando ao salvar (sem o front)
+	cd $(API_DIR) && go run $(AIR)
 
 .PHONY: web
 web: ## Sobe só o front em modo dev
