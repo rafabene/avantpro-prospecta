@@ -73,6 +73,7 @@ os requisitos da máquina; esta tabela explica **quando** usar cada alvo.
 | `test` | unitário de todos os apps; sem Docker, sem rede |
 | `test-api` / `test-web` | isolar a área, como na CI |
 | `test-integration` | testcontainers, requer Docker rodando |
+| `test-migracoes` | só o teste de migração, para isolar o check `migrations` quando ele falha |
 | `e2e` | Playwright com stack determinística (Docker): banco recriado, migrado, API e front |
 | `run` / `web` | só a API (com recarga) ou só o front, para depurar um lado |
 | `db-up` / `db-down` | Postgres local |
@@ -120,7 +121,7 @@ Duas consequências para quem mexe aqui:
 1. rode `make generate`;
 2. commite `apps/api/internal/api/oapi.gen.go` e `apps/web/src/api/schema.d.ts` junto.
 
-O job `contrato` da CI roda `make generate` e falha se o gerado divergir do contrato.
+O job `spec` da CI roda `make generate-check` e falha se o gerado divergir do contrato.
 Nunca edite o código gerado à mão.
 
 ## Configuração

@@ -26,7 +26,7 @@ func New(environment, level string) *slog.Logger {
 
 	var handler slog.Handler
 	if environment == "development" {
-		handler = tint.NewHandler(os.Stdout, &tint.Options{Level: n})
+		handler = tint.NewTextHandler(os.Stdout, &tint.Options{Level: n})
 	} else {
 		handler = slog.NewJSONHandler(os.Stdout, options)
 	}

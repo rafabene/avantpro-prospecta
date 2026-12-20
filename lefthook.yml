@@ -20,7 +20,7 @@ pre-commit:
         if command -v gitleaks >/dev/null 2>&1; then
           gitleaks protect --staged --redact
         else
-          echo "gitleaks ausente; pulando secret scan local (o job segredo da CI cobre)"
+          echo "gitleaks ausente; pulando secret scan local (o job secrets da CI cobre)"
         fi
 
 commit-msg:

@@ -1,0 +1,38 @@
+name: Build
+
+# A CI chama alvo do Makefile, nunca comando cru: o que roda aqui é o mesmo que roda na
+# máquina de quem desenvolve (standards/makefile.md do repo de arquitetura). Um workflow
+# por check, para a falha chegar nomeada e o ruleset apontar o contexto certo.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+          cache-dependency-path: apps/api/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      # O .env.example é o contrato de desenvolvimento: se ele não passa na validação, o
+      # clone novo quebra no primeiro `make dev`.
+      - name: .env.example é configuração válida
+        run: |
+          cp .env.example .env
+          make config-check
+      # O binário de produção carrega o front embutido (ADR-020): o build real é o que prova
+      # que o embed funciona, não o `go build` com o placeholder no lugar.
+      - run: make build
