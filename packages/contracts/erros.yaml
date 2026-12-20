@@ -1,0 +1,184 @@
+# Catálogo de erros — fonte da verdade dos `code` da API.
+#
+# A convenção (formato DOMINIO_MOTIVO, idioma do identificador, regra de rename) vive no
+# padrão `standards/catalogo-de-erros.md` do repositório de arquitetura. Aqui fica o
+# catálogo concreto, porque é contrato: o front faz `switch` no `code`, e `http` e `retry`
+# são decididos aqui, não no handler.
+#
+# Um `code` publicado não é renomeado — nasce outro, e o antigo fica como alias por um ciclo.
+# Código novo entra no mesmo PR que o cria, com teste do caminho que o produz.
+#
+# `dominio` agrupa para leitura; o que vale para máquina é `code`, `http` e `retry`.
+
+catalogo:
+  # ---- Acesso
+  - code: UNAUTHENTICATED
+    dominio: acesso
+    http: 401
+    retry: false
+    quando: sem sessão ou sessão expirada
+  - code: FORBIDDEN
+    dominio: acesso
+    http: 403
+    retry: false
+    quando: papel sem a ação
+  - code: TEMPORARY_PASSWORD_EXPIRED
+    dominio: acesso
+    http: 403
+    retry: false
+    quando: primeiro acesso vencido, senha temporária ainda em uso
+  - code: INVALID_CSRF
+    dominio: acesso
+    http: 403
+    retry: false
+    quando: token de formulário inválido
+  - code: INVALID_ORIGIN
+    dominio: acesso
+    http: 403
+    retry: false
+    quando: mutação vinda de origem fora da allowlist
+  - code: TOO_MANY_ATTEMPTS
+    dominio: acesso
+    http: 429
+    retry: true
+    retry_quando: após espera
+    quando: limite de login atingido
+  - code: EMAIL_EM_USO
+    dominio: acesso
+    http: 409
+    retry: false
+    quando: criar usuário com e-mail já cadastrado
+
+  # ---- Conversa e atendimento
+  - code: POSSE_DE_OUTRO
+    dominio: conversa
+    http: 409
+    retry: false
+    quando: outro atendente assumiu a conversa
+  - code: CONVERSA_ENCERRADA
+    dominio: conversa
+    http: 409
+    retry: false
+    quando: envio em conversa encerrada
+  - code: JANELA_FECHADA
+    dominio: conversa
+    http: 409
+    retry: false
+    quando: fora da janela de 24h — é preciso usar template
+  - code: TEMPLATE_NAO_APROVADO
+    dominio: conversa
+    http: 422
+    retry: false
+    quando: template sem aprovação do provedor
+  - code: OPT_OUT_ATIVO
+    dominio: conversa
+    http: 409
+    retry: false
+    quando: contato pediu para não receber
+  - code: CLIENTE_SEM_OPT_IN
+    dominio: conversa
+    http: 422
+    retry: false
+    quando: marketing sem evidência de consentimento
+
+  # ---- Agenda
+  - code: TURMA_SEM_VAGA
+    dominio: agenda
+    http: 409
+    retry: false
+    quando: capacidade esgotada
+  - code: ALUNO_JA_AGENDADO
+    dominio: agenda
+    http: 409
+    retry: false
+    quando: já existe agendamento ativo
+  - code: TRANSICAO_INVALIDA
+    dominio: agenda
+    http: 422
+    retry: false
+    quando: mudança de estado que a máquina não permite
+  - code: DATA_NO_PASSADO
+    dominio: agenda
+    http: 422
+    retry: false
+    quando: agendamento retroativo
+  - code: AVALIACAO_OBRIGATORIA
+    dominio: agenda
+    http: 422
+    retry: false
+    quando: faixa etária que exige avaliação de adaptação
+  - code: QUARTO_PLANO
+    dominio: agenda
+    http: 422
+    retry: false
+    quando: máximo de 3 planos, 1 destacado
+    regra: o teto é decisão de negócio, não do schema
+
+  # ---- Cadência
+  - code: IDEMPOTENCY_CONFLICT
+    dominio: cadencia
+    http: 409
+    retry: false
+    quando: mesma chave de idempotência com corpo diferente
+  - code: JOB_ALREADY_RUN
+    dominio: cadencia
+    http: 409
+    retry: false
+    quando: follow-up já enviado para esta janela
+  - code: TETO_DE_TEMPLATE
+    dominio: cadencia
+    http: 429
+    retry: true
+    retry_quando: próximo dia
+    quando: limite diário de template atingido
+
+  # ---- Integração
+  - code: CHANNEL_UNAVAILABLE
+    dominio: integracao
+    http: 503
+    retry: true
+    quando: número desconectado ou bloqueado
+  - code: PROVIDER_UNAVAILABLE
+    dominio: integracao
+    http: 503
+    retry: true
+    quando: timeout ou 5xx do provedor
+  - code: INVALID_SIGNATURE
+    dominio: integracao
+    http: 401
+    retry: false
+    quando: assinatura do webhook não confere
+  - code: MEDIA_UNREACHABLE
+    dominio: integracao
+    http: 422
+    retry: false
+    quando: download falhou ou o tipo não é permitido
+
+  # ---- Dados e validação
+  - code: VALIDATION_FAILED
+    dominio: dados
+    http: 400
+    retry: false
+    quando: JSON inválido ou tipo errado
+  - code: REQUIRED_FIELD
+    dominio: dados
+    http: 422
+    retry: false
+    quando: falta campo exigido pelo domínio
+  - code: NOT_FOUND
+    dominio: dados
+    http: 404
+    retry: false
+    quando: inexistente ou invisível ao papel
+  - code: VERSION_CONFLICT
+    dominio: dados
+    http: 409
+    retry: false
+    quando: registro mudou desde a leitura
+
+  # ---- Falha interna
+  - code: INTERNAL
+    dominio: interno
+    http: 500
+    retry: false
+    quando: bug do servidor; a resposta não carrega detalhe interno
