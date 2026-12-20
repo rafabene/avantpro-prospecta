@@ -48,6 +48,10 @@ const (
 	// Teto da espera entre tentativas.
 	esperaMaxima = 30 * time.Second
 
+	// Endereço do provedor: é dele, e por isso mora no adaptador — não é configuração do
+	// produto. `Config.BaseURL` existe para o teste apontar para um servidor falso.
+	baseURLPadrao = "https://pilotstatus.com.br"
+
 	// O provedor recusa envio sem `markRead` explícito quando o número marca como lido por
 	// padrão. Mandamos `false`: o atendente precisa ver a conversa como nova (ADR-017).
 	marcarComoLida = false
@@ -59,6 +63,7 @@ type Config struct {
 	BaseURL       string
 	Token         string
 	PhoneNumberID string
+	WebhookSecret string
 	Timeout       time.Duration
 	MediaMaxBytes int64
 	Tentativas    int
@@ -78,13 +83,16 @@ type Pilot struct {
 // melhor que descobrir no primeiro envio.
 func New(cfg Config) (*Pilot, error) {
 	if cfg.BaseURL == "" {
-		return nil, errors.New("pilot: endereço do provedor é obrigatório")
+		cfg.BaseURL = baseURLPadrao
 	}
 	if cfg.Token == "" {
 		return nil, errors.New("pilot: credencial do provedor é obrigatória")
 	}
 	if cfg.PhoneNumberID == "" {
 		return nil, errors.New("pilot: id do número no provedor é obrigatório")
+	}
+	if cfg.WebhookSecret == "" {
+		return nil, errors.New("pilot: segredo do webhook é obrigatório")
 	}
 	if cfg.Timeout <= 0 {
 		cfg.Timeout = 10 * time.Second

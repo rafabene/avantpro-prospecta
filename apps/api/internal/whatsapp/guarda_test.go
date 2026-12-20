@@ -16,7 +16,11 @@ import (
 func TestNenhumPacoteImportaOAdaptador(t *testing.T) {
 	raiz := raizDoModulo(t)
 
-	const porta = "internal/whatsapp"           // a porta e os adaptadores podem
+	// Quem pode conhecer o adaptador: a própria porta e os adaptadores, e a **raiz de
+	// composição** (`cmd/`), que é quem monta tudo a partir da configuração. Mais ninguém —
+	// é isso que faz trocar de canal não mexer em regra de negócio.
+	const porta = "internal/whatsapp/"
+	const composicao = "cmd/"
 	const adaptador = "internal/whatsapp/pilot" // o resto do sistema, não
 
 	var ofensas []string
@@ -40,7 +44,7 @@ func TestNenhumPacoteImportaOAdaptador(t *testing.T) {
 			return err
 		}
 		relativo = filepath.ToSlash(relativo)
-		if strings.HasPrefix(relativo, porta+"/") {
+		if strings.HasPrefix(relativo, porta) || strings.HasPrefix(relativo, composicao) {
 			return nil
 		}
 

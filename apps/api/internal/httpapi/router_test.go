@@ -22,7 +22,7 @@ func routerForTest(t *testing.T, log *slog.Logger, cfg *config.Config, v Banco) 
 	if cfg == nil {
 		cfg = &config.Config{CORSOrigin: "http://localhost:5173"}
 	}
-	return NewRouter(cfg, log, v)
+	return NewRouter(cfg, log, v, nil)
 }
 
 func doGet(h http.Handler, alvo string) *httptest.ResponseRecorder {

@@ -233,8 +233,10 @@ paths:
       summary: Evento recebido do provedor
       security: []
       description: >-
-        Responde 200 em menos de 5 s; processamento é assíncrono. Assinatura validada por
-        HMAC do corpo cru.
+        Assinatura validada por HMAC do corpo cru, comparada em tempo constante. A entrega é
+        processada na requisição: o 200 significa gravado, não prometido. O que é lento — a
+        reação, com bot, IA e envio — não acontece aqui. Evento que o produto não trata responde
+        200 com log; falha nossa responde 5xx, e o provedor repete.
       requestBody:
         required: true
         content:
@@ -244,8 +246,10 @@ paths:
               additionalProperties: true
       responses:
         "200":
-          description: Evento aceito ou ignorado
+          description: Evento aceito e processado, ou evento que o produto não trata
         "401":
+          $ref: "#/components/responses/Problem"
+        "413":
           $ref: "#/components/responses/Problem"
 components:
   securitySchemes:

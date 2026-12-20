@@ -25,6 +25,10 @@ const (
 	ActionForbiddenCSRF            = "forbidden_csrf"
 	ActionForbiddenOrigin          = "forbidden_origin"
 	ActionForbiddenPasswordPending = "forbidden_password_change_pending"
+	// A entrega do provedor com assinatura inválida é tentativa de entrar pela porta do canal:
+	// o padrão de integração manda auditar falha de assinatura de webhook. Sem ator — quem
+	// entrega não é usuário nosso — e o alvo é a origem da conexão.
+	ActionWebhookSignatureInvalid = "webhook_signature_invalid"
 )
 
 // AuditEvent é o que a auditoria guarda: ato, alvo e motivo (ADR-018, ADR-019). Não cabe

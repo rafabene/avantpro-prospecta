@@ -73,6 +73,7 @@ func novoPilot(t *testing.T, endereco string) *Pilot {
 		BaseURL:       endereco,
 		Token:         "ps_de_teste",
 		PhoneNumberID: "1099887766",
+		WebhookSecret: "segredo_de_teste",
 		MediaMaxBytes: 64,
 		Agora:         func() time.Time { return momentoFixo },
 		Dormir:        func(context.Context, time.Duration) error { return nil },
@@ -532,7 +533,6 @@ func TestNewRecusaConfigIncompleta(t *testing.T) {
 		nome string
 		cfg  Config
 	}{
-		{"sem endereço", Config{Token: "t", PhoneNumberID: "1"}},
 		{"sem credencial", Config{BaseURL: "https://exemplo.test", PhoneNumberID: "1"}},
 		{"sem número", Config{BaseURL: "https://exemplo.test", Token: "t"}},
 	}
