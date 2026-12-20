@@ -19,6 +19,9 @@ import (
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/store"
 )
 
+// maxEmailBytes é o teto prático de um endereço (RFC 5321).
+const maxEmailBytes = 254
+
 // sessionCookieName uses the __Host- prefix: Secure, Path=/ and no Domain, so a
 // subdomain cannot overwrite the session cookie.
 const sessionCookieName = "__Host-session"
@@ -164,19 +167,22 @@ func (a *authenticator) createSession(c echo.Context) error {
 	return c.NoContent(http.StatusCreated)
 }
 
-// falhaDeLogin conta a tentativa, alerta o admin ao cruzar o limite e audita. O e-mail vai
-// hasheado tanto no log quanto na auditoria: o padrão proíbe o endereço em claro, e a
-// auditoria não é exceção (ADR-019).
+// falhaDeLogin conta a tentativa, alerta o admin ao cruzar o limite e audita.
+//
+// O log guarda o **hash** do e-mail; a auditoria guarda o endereço **alegado**, em claro.
+// Não é incoerência: o log tem leitura ampla e 90 dias, a auditoria tem leitura restrita e
+// cinco anos, e ela registra o que foi *afirmado* — é o endereço que responde "que conta
+// está sendo sondada". O dado já vive em `app_user` pelo mesmo período.
 func (a *authenticator) falhaDeLogin(ctx context.Context, c echo.Context, email, ip string) {
 	total := a.throttle.RegisterFailure(email, ip)
 	if total == a.throttle.Policy().AccountThreshold {
 		a.logger.WarnContext(ctx, "conta bloqueada por tentativas de login",
 			"email_hash", auth.EmailHash(email), "ip", ip)
 	}
-	// Sem ator: quem falhou não chegou a ser ninguém. O alvo é o hash, nunca o endereço.
+	// Sem ator: quem falhou não chegou a ser ninguém.
 	a.auditar(ctx, c, store.AuditEvent{
 		Acao: store.ActionLoginFailed,
-		Alvo: auth.EmailHash(email),
+		Alvo: email,
 	})
 }
 
@@ -363,8 +369,10 @@ func sessionTokenFromCookie(c echo.Context) string {
 	return cookie.Value
 }
 
+// validEmail exige forma de e-mail e teto de tamanho. O teto importa mais que a forma: o
+// endereço alegado vai para a auditoria, então cliente anônimo não escreve textão na prova.
 func validEmail(value string) bool {
-	if value == "" || strings.ContainsAny(value, " \t\r\n") {
+	if value == "" || len(value) > maxEmailBytes || strings.ContainsAny(value, " \t\r\n") {
 		return false
 	}
 	addr, err := mail.ParseAddress(value)

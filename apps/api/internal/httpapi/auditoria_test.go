@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rafabene/avantpro-prospecta/apps/api/internal/auth"
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/store"
 )
 
@@ -183,7 +182,7 @@ func TestNegativaGravaAuditoria(t *testing.T) {
 	}
 }
 
-func TestFalhaDeLoginGravaAuditoriaSemPII(t *testing.T) {
+func TestFalhaDeLoginGravaOEmailAlegado(t *testing.T) {
 	bank := bankWithRole(t, "admin")
 	h := routerForTest(t, nil, sessionConfig(), bank)
 
@@ -200,18 +199,37 @@ func TestFalhaDeLoginGravaAuditoriaSemPII(t *testing.T) {
 	if evento.AtorID != "" {
 		t.Fatalf("quem falhou não chegou a ser ninguém: %+v", evento)
 	}
-	if evento.Alvo != auth.EmailHash("dona@escola.test") {
-		t.Fatalf("o alvo é o hash do e-mail: %q", evento.Alvo)
+	// A auditoria registra o endereço **alegado**, em claro: é ele que responde "que conta
+	// está sendo sondada". Quem guarda o hash é o log, que tem leitura ampla.
+	if evento.Alvo != "dona@escola.test" {
+		t.Fatalf("alvo deveria ser o endereço alegado, veio %q", evento.Alvo)
 	}
 }
 
-// TestAuditoriaNaoGuardaPII varre tudo o que foi gravado: nenhum campo pode carregar o
-// e-mail em claro, e nenhum evento pode sair sem ação.
-func TestAuditoriaNaoGuardaPII(t *testing.T) {
+func TestEmailAcimaDoTetoEhRecusado(t *testing.T) {
+	bank := bankWithRole(t, "admin")
+	h := routerForTest(t, nil, sessionConfig(), bank)
+
+	// Endereço alegado vai para a prova, então cliente anônimo não escreve textão nela.
+	longo := strings.Repeat("a", 250) + "@escola.test"
+	rec := sendRequest(h, http.MethodPost, "/api/v1/login", loginBody(t, longo, testPassword), nil)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("esperava 400, veio %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	bank.mu.Lock()
+	defer bank.mu.Unlock()
+	if len(bank.auditoria) != 0 {
+		t.Fatalf("endereço recusado não vira evento: %+v", bank.auditoria)
+	}
+}
+
+// TestAuditoriaNaoGuardaSegredoNemLixo varre tudo o que foi gravado: senha e token nunca
+// entram, e nenhum evento sai sem ação.
+func TestAuditoriaNaoGuardaSegredoNemLixo(t *testing.T) {
 	bank := bankWithRole(t, "atendente")
 	h := routerForTest(t, nil, sessionConfig(), bank)
 
-	// Gera uma negativa e uma falha de login; a negativa usa um corpo com e-mail.
 	login := loginAs(t, h, "dona@escola.test", testPassword)
 	login.semCSRF(h, http.MethodPost, "/api/v1/users", `{"email":"nova@escola.test","role":"admin"}`)
 	sendRequest(h, http.MethodPost, "/api/v1/login", loginBody(t, "dona@escola.test", "senha-errada-12345"), nil)
@@ -228,8 +246,8 @@ func TestAuditoriaNaoGuardaPII(t *testing.T) {
 		for campo, valor := range map[string]string{
 			"ator": evento.AtorID, "alvo": evento.Alvo, "motivo": evento.Motivo,
 		} {
-			if strings.Contains(valor, "@") || strings.Contains(valor, "escola.test") {
-				t.Fatalf("auditoria guardou e-mail em claro no %s: %q", campo, valor)
+			if strings.Contains(valor, "senha-") || strings.Contains(valor, login.csrf) || strings.Contains(valor, login.sessao.Value) {
+				t.Fatalf("auditoria guardou segredo no %s: %q", campo, valor)
 			}
 		}
 	}
