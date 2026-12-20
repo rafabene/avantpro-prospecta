@@ -14,6 +14,24 @@ import (
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/store"
 )
 
+// me devolve o dono da sessão. A tela precisa dele **antes** de escolher o que mostrar: com senha
+// temporária pendente o lugar é a troca, e descobrir isso pelo `403` das outras rotas seria
+// decidir a tela certa falhando uma requisição. Por isso a rota é liberada para a temporária.
+func (a *authenticator) me(c echo.Context) error {
+	usuario, err := a.users.UserByID(c.Request().Context(), atorDaSessao(c))
+	if err != nil {
+		// Sessão de usuário que não existe mais: desativar revoga as sessões, então isto é sessão
+		// órfã — e a resposta certa é voltar ao login, não `500`.
+		return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Sessão inválida", "")
+	}
+	return c.JSON(http.StatusOK, api.Me{
+		Id:                 uuid.MustParse(usuario.ID),
+		Email:              openapi_types.Email(usuario.Email),
+		Role:               api.MeRole(usuario.Role),
+		MustChangePassword: usuario.MustChangePassword,
+	})
+}
+
 // papeisValidos espelha o CHECK da tabela: papel é decisão de negócio (ADR-018), não
 // configuração.
 var papeisValidos = map[string]bool{"admin": true, "atendente": true, "professora": true}

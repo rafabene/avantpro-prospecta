@@ -116,6 +116,10 @@ func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authen
 			acesso: acessoAutenticado, liberaTemporaria: true, // logout: sair não é ação de negócio, então vale com senha temporária pendente
 		},
 		{
+			metodo: http.MethodGet, caminho: "/api/v1/users/me", handler: authn.me,
+			acesso: acessoAutenticado, liberaTemporaria: true, // a tela precisa saber que a senha e temporaria para mostrar a troca, em vez de descobrir pelo 403 das outras rotas
+		},
+		{
 			metodo: http.MethodPut, caminho: "/api/v1/users/me/password", handler: authn.changePassword,
 			acesso: acessoAutenticado, liberaTemporaria: true, // a troca de senha é o que a temporária exige, então vale com ela pendente
 		},

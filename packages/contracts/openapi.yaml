@@ -104,6 +104,22 @@ paths:
           description: Sessão encerrada
         "401":
           $ref: "#/components/responses/Problem"
+  /api/v1/users/me:
+    get:
+      operationId: getCurrentUser
+      summary: Quem está na sessão
+      description: >-
+        O dono da sessão: nome, papel e se a senha é temporária. É esta rota que diz à tela se
+        ela mostra a troca obrigatória — decidir pelo `403` das outras rotas seria descobrir a
+        tela certa falhando uma requisição. Permitida com senha temporária pendente.
+      responses:
+        "200":
+          description: Usuário da sessão
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "401":
+          $ref: "#/components/responses/Problem"
   /api/v1/users/me/password:
     put:
       operationId: changePassword
@@ -350,6 +366,14 @@ components:
       required: [temporary_password]
       properties:
         temporary_password: { type: string }
+    Me:
+      type: object
+      required: [id, email, role, must_change_password]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        role: { type: string, enum: [admin, atendente, professora] }
+        must_change_password: { type: boolean }
     ChangePasswordBody:
       type: object
       required: [current_password, password]
