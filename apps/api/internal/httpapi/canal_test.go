@@ -1,14 +1,17 @@
 package httpapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/rafabene/avantpro-prospecta/apps/api/internal/config"
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/store"
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/whatsapp"
 )
@@ -79,5 +82,33 @@ func TestCanalComFalhaDeLeitura(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), "recusada") {
 		t.Fatalf("resposta não pode vazar erro interno: %s", rec.Body.String())
+	}
+}
+
+// O aceite pede duas coisas: o evento auditado (a ingestão grava) **e** o log de aviso. A trilha
+// é de quem audita depois; o log é de quem está de plantão agora — e nenhum dos dois substitui o
+// outro.
+func TestAvisoDeContaViraLogDeAviso(t *testing.T) {
+	var registros bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&registros, &slog.HandlerOptions{Level: slog.LevelWarn}))
+
+	h := NewRouter(&config.Config{CORSOrigin: "http://localhost:5173"}, log, &fakeBanco{},
+		&Canal{
+			Recebedor: &recebedorFalso{evento: whatsapp.Evento{
+				AccountUpdates: []whatsapp.AccountUpdate{{
+					Event: "PARTNER_REMOVED", Reason: "PRIMARY_INACTIVITY", InitiatedBy: "SYSTEM",
+				}},
+			}},
+			Processador: &processadorFalso{},
+		})
+
+	entregar(h, `{}`, "assinatura")
+
+	saida := registros.String()
+	if !strings.Contains(saida, "level=WARN") {
+		t.Fatalf("aviso de operação é warn: %s", saida)
+	}
+	if !strings.Contains(saida, "PARTNER_REMOVED") || !strings.Contains(saida, "PRIMARY_INACTIVITY") {
+		t.Fatalf("o aviso de conta tem de aparecer no log: %s", saida)
 	}
 }
