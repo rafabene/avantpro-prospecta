@@ -41,6 +41,7 @@ type Users interface {
 	CreateUser(ctx context.Context, u store.User, passwordHash string, auditoria *store.AuditEvent) error
 	UpdatePassword(ctx context.Context, userID, passwordHash string, mustChangePassword bool, auditoria *store.AuditEvent) error
 	ChangePassword(ctx context.Context, userID, passwordHash string, mustChangePassword bool, auditoria *store.AuditEvent) error
+	UpdateLastLogin(ctx context.Context, userID string, quando time.Time) error
 }
 
 // Auditoria é o que a API grava para prova: ato, alvo e motivo, sem PII.
@@ -152,6 +153,14 @@ func (a *authenticator) createSession(c echo.Context) error {
 	a.throttle.Reset(email)
 	a.setSessionCookie(c, token)
 	a.setCSRFCookie(c, csrf)
+
+	// O acesso vira linha do tempo — a linha da sessão não serve, porque é apagada no
+	// logout. Falhar aqui não desfaz o login que já aconteceu.
+	a.auditar(ctx, c, store.AuditEvent{AtorID: usuario.ID, Acao: store.ActionLoginSucceeded})
+	if err := a.users.UpdateLastLogin(ctx, usuario.ID, time.Now()); err != nil {
+		a.logger.ErrorContext(ctx, "falha ao marcar o último login", "error", err)
+	}
+
 	return c.NoContent(http.StatusCreated)
 }
 

@@ -25,7 +25,8 @@ type fakeBanco struct {
 	updatedPasswordHash string
 	updatedMustChange   bool
 
-	auditoria []store.AuditEvent
+	auditoria   []store.AuditEvent
+	ultimoLogin time.Time
 
 	mu       sync.Mutex
 	sessions map[string]auth.Session
@@ -107,6 +108,19 @@ func (f *fakeBanco) UpdatePassword(_ context.Context, userID, passwordHash strin
 	f.updatedPasswordHash = passwordHash
 	f.updatedMustChange = mustChangePassword
 	return nil
+}
+
+func (f *fakeBanco) UpdateLastLogin(_ context.Context, userID string, quando time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ultimoLogin = quando
+	if f.user.ID == userID {
+		return nil
+	}
+	if _, ok := f.byID[userID]; ok {
+		return nil
+	}
+	return store.ErrNotFound
 }
 
 // ChangePassword imita o real: troca, derruba as sessões do usuário e registra, no mesmo

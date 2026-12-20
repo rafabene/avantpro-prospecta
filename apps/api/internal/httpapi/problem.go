@@ -19,9 +19,16 @@ type erroDeCampo struct {
 	Mensagem string
 }
 
+// codigoDaNegativa é onde `problem` deposita o código do 403, para a auditoria registrar a
+// causa sem reler um corpo já escrito.
+const codigoDaNegativa = "codigo-da-negativa"
+
 // problem responde RFC 9457. O `type` deriva do código estável, e `detail` nunca carrega
 // erro interno nem dado pessoal.
 func problem(c echo.Context, status int, code, title, detail string) error {
+	if status == http.StatusForbidden {
+		c.Set(codigoDaNegativa, code)
+	}
 	p := newProblem(c, status, code, title)
 	if detail != "" {
 		p.Detail = &detail

@@ -116,6 +116,48 @@ func TestTrocaNoPrimeiroAcessoGravaAcaoPropria(t *testing.T) {
 	}
 }
 
+func TestLoginBemSucedidoGravaAuditoriaEUltimoLogin(t *testing.T) {
+	bank := bankWithRole(t, "admin")
+	h := routerForTest(t, nil, sessionConfig(), bank)
+
+	loginAs(t, h, "dona@escola.test", testPassword)
+
+	evento, ok := eventoDe(bank, store.ActionLoginSucceeded)
+	if !ok {
+		t.Fatal("acesso precisa de linha do tempo: a linha da sessão morre no logout")
+	}
+	if evento.AtorID != bank.user.ID {
+		t.Fatalf("ator inesperado: %+v", evento)
+	}
+
+	bank.mu.Lock()
+	defer bank.mu.Unlock()
+	if bank.ultimoLogin.IsZero() {
+		t.Fatal("último login precisa ser marcado: a ADR-018 prevê esse dado")
+	}
+}
+
+// Um 403 só diz "proibido"; a prova precisa dizer se foi CSRF, papel, origem ou senha
+// temporária pendente.
+func TestNegativaDistingueACausa(t *testing.T) {
+	bank := bankWithRole(t, "admin")
+	h := routerForTest(t, nil, sessionConfig(), bank)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
+
+	rec := login.semCSRF(h, http.MethodPut, "/api/v1/users/me/password",
+		`{"current_password":"`+testPassword+`","password":"`+senhaNovaValida+`"}`)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("esperava 403, veio %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	if _, ok := eventoDe(bank, store.ActionForbiddenCSRF); !ok {
+		t.Fatal("a causa foi CSRF, e a auditoria precisa dizer isso")
+	}
+	if _, ok := eventoDe(bank, store.ActionForbidden); ok {
+		t.Fatal("negativa com causa conhecida não vira o genérico")
+	}
+}
+
 func TestNegativaGravaAuditoria(t *testing.T) {
 	bank := bankWithRole(t, "professora")
 	h := routerForTest(t, nil, sessionConfig(), bank)
@@ -135,6 +177,7 @@ func TestNegativaGravaAuditoria(t *testing.T) {
 	if evento.Alvo != "/api/v1/users" {
 		t.Fatalf("o alvo diz o que foi tentado: %+v", evento)
 	}
+	// Papel sem a ação é a negativa genérica: sem causa mais específica, é "proibido".
 	if evento.AtorID != bank.user.ID {
 		t.Fatalf("o ator deveria ser quem tentou: %+v", evento)
 	}

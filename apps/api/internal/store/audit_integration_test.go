@@ -258,3 +258,50 @@ func TestCadastroComAuditoriaGravaOsDois(t *testing.T) {
 		t.Fatalf("ator deveria ser o admin, veio %s", ator)
 	}
 }
+
+// O último login é dado do usuário, não da sessão: a linha da sessão morre no logout, e
+// "quando esta pessoa entrou pela última vez" precisa sobreviver a isso.
+func TestUltimoLoginEhGravado(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+
+	dsn := startPostgres(t)
+	if err := Aplicar(ctx, dsn, Migracoes(), "up"); err != nil {
+		t.Fatalf("apply migrations: %v", err)
+	}
+	db, err := Connect(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect pool: %v", err)
+	}
+	defer db.Close()
+
+	senha, _ := auth.NewTemporaryPassword()
+	hash, _ := auth.HashPassword(senha)
+	id, _ := uuid.NewV7()
+	if _, err := db.Pool.Exec(ctx, `
+		insert into app_user (id, email, password_hash, role, active)
+		values ($1, $2, $3, 'admin', true)`, id.String(), "dona@escola.test", hash); err != nil {
+		t.Fatalf("insert user: %v", err)
+	}
+
+	var antes *time.Time
+	if err := db.Pool.QueryRow(ctx, `select last_login_at from app_user where id = $1`, id.String()).Scan(&antes); err != nil {
+		t.Fatalf("ler antes: %v", err)
+	}
+	if antes != nil {
+		t.Fatalf("usuário novo não tem último login, veio %v", antes)
+	}
+
+	agora := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	if err := db.UpdateLastLogin(ctx, id.String(), agora); err != nil {
+		t.Fatalf("marcar último login: %v", err)
+	}
+
+	var depois time.Time
+	if err := db.Pool.QueryRow(ctx, `select last_login_at from app_user where id = $1`, id.String()).Scan(&depois); err != nil {
+		t.Fatalf("ler depois: %v", err)
+	}
+	if !depois.UTC().Equal(agora) {
+		t.Fatalf("último login deveria ser %v, veio %v", agora, depois.UTC())
+	}
+}

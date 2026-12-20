@@ -17,8 +17,14 @@ const (
 	// foi substituída — o controle que a ADR-018 exige e que, sem registro, ninguém prova.
 	ActionPasswordChanged            = "password_changed"
 	ActionFirstAccessPasswordChanged = "first_access_password_changed"
+	ActionLoginSucceeded             = "login_succeeded"
 	ActionLoginFailed                = "login_failed"
-	ActionForbidden                  = "forbidden"
+	// A negativa é uma família: o mesmo 403 tem causas diferentes, e a auditoria precisa
+	// distinguir "papel sem a ação" de "CSRF inválido" — o código da resposta diz qual.
+	ActionForbidden                = "forbidden"
+	ActionForbiddenCSRF            = "forbidden_csrf"
+	ActionForbiddenOrigin          = "forbidden_origin"
+	ActionForbiddenPasswordPending = "forbidden_password_change_pending"
 )
 
 // AuditEvent é o que a auditoria guarda: ato, alvo e motivo (ADR-018, ADR-019). Não cabe

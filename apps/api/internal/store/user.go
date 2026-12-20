@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -55,6 +56,19 @@ func (p *Postgres) UserByID(ctx context.Context, id string) (User, error) {
 		return User{}, fmt.Errorf("find user by id: %w", err)
 	}
 	return u, nil
+}
+
+// UpdateLastLogin marca o acesso. Fica fora da transação da sessão de propósito: o login já
+// aconteceu, e falhar aqui não pode desfazer uma sessão válida.
+func (p *Postgres) UpdateLastLogin(ctx context.Context, userID string, quando time.Time) error {
+	tag, err := p.Pool.Exec(ctx, `update app_user set last_login_at = $2 where id = $1`, userID, quando)
+	if err != nil {
+		return fmt.Errorf("update last login: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // ChangePassword troca a senha, revoga **todas** as sessões do usuário e registra a

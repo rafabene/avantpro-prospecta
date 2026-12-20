@@ -92,15 +92,29 @@ func (a *authenticator) middlewares(r rota) []echo.MiddlewareFunc {
 	return cadeia
 }
 
+// acaoDaNegativa traduz o código da resposta na ação da auditoria. Um `403` só diz
+// "proibido": a prova precisa dizer se foi papel, CSRF, origem ou senha temporária pendente.
+var acaoDaNegativa = map[string]string{
+	"INVALID_CSRF":               store.ActionForbiddenCSRF,
+	"INVALID_ORIGIN":             store.ActionForbiddenOrigin,
+	"TEMPORARY_PASSWORD_EXPIRED": store.ActionForbiddenPasswordPending,
+}
+
 // auditarNegativa grava o 403 depois do handler, com o ator da sessão quando houver. Alvo
 // é o caminho pedido: diz o que foi tentado, sem PII.
 func (a *authenticator) auditarNegativa(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		err := next(c)
 		if c.Response().Status == http.StatusForbidden {
+			acao := store.ActionForbidden
+			if codigo, ok := c.Get(codigoDaNegativa).(string); ok {
+				if especifica, existe := acaoDaNegativa[codigo]; existe {
+					acao = especifica
+				}
+			}
 			a.auditar(c.Request().Context(), c, store.AuditEvent{
 				AtorID: atorDaSessao(c),
-				Acao:   store.ActionForbidden,
+				Acao:   acao,
 				Alvo:   c.Request().URL.Path,
 			})
 		}

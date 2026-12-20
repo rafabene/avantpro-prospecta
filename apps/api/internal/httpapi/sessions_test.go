@@ -293,6 +293,7 @@ func TestExpiredIdleSessionReturns401AndIsNotRenewed(t *testing.T) {
 	clock := func() time.Time { return now }
 	authn := &authenticator{
 		users:    bank,
+		audit:    bank,
 		sessions: auth.NewSessionService(bank, 30*time.Minute, 168*time.Hour, clock),
 		throttle: auth.NewLoginThrottle(auth.DefaultLoginPolicy(), clock),
 		duration: 168 * time.Hour,
