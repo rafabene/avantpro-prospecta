@@ -119,14 +119,27 @@ func TestInterpretarEnvelope(t *testing.T) {
 		},
 		{
 			// A armadilha: a chave do eco não é estável. Aqui ele vem em `message_echoes`.
-			arquivo:   "eco_message_echoes.json",
-			queroErro: whatsapp.ErrEventoDesconhecido,
+			arquivo: "eco_message_echoes.json",
+			conferir: func(t *testing.T, evento whatsapp.Evento) {
+				conferirUmEco(t, evento, "+5511999999999", "Oi, Ana! Sexta temos vaga.")
+			},
 		},
 		{
 			// E aqui o **mesmo** eco vem em `messages`. Ler `messages` sem olhar o `to` faria o
 			// contato aparecer dizendo o que nós dissemos.
-			arquivo:   "eco_em_messages.json",
-			queroErro: whatsapp.ErrEventoDesconhecido,
+			arquivo: "eco_em_messages.json",
+			conferir: func(t *testing.T, evento whatsapp.Evento) {
+				conferirUmEco(t, evento, "+5511999999999", "Oi, Ana! Sexta temos vaga.")
+			},
+		},
+		{
+			// E o campo do eco tem nome **próprio** na assinatura do webhook (`smb_message_echoes`,
+			// runbook A3): aqui ele não vem dentro de `messages`. No campo do eco tudo é eco — a
+			// entrega de verdade, com número conectado (#50), confirma qual dos dois o provedor usa.
+			arquivo: "eco_no_campo_smb_message_echoes.json",
+			conferir: func(t *testing.T, evento whatsapp.Evento) {
+				conferirUmEco(t, evento, "+5511999999999", "Oi, Ana! Sexta temos vaga.")
+			},
 		},
 		{
 			// Entrega agrupada: um campo que não tratamos não pode derrubar o que veio de útil.
@@ -276,6 +289,50 @@ func conferirUmaMensagem(t *testing.T, evento whatsapp.Evento, tipo string) {
 	}
 	if evento.Mensagens[0].Tipo != tipo {
 		t.Fatalf("tipo: %q", evento.Mensagens[0].Tipo)
+	}
+}
+
+// conferirUmEco cobra o que o eco tem de ser: **uma** saída, com o contato do outro lado pelo
+// `to` — e nenhuma mensagem de entrada. Um eco lido como entrada faz o contato aparecer dizendo o
+// que nós dissemos.
+func conferirUmEco(t *testing.T, evento whatsapp.Evento, telefone, texto string) {
+	t.Helper()
+	if len(evento.Mensagens) != 0 {
+		t.Fatalf("eco não é mensagem do contato: %+v", evento.Mensagens)
+	}
+	if len(evento.Ecos) != 1 {
+		t.Fatalf("esperava um eco, veio %d: %+v", len(evento.Ecos), evento.Ecos)
+	}
+	eco := evento.Ecos[0]
+	if eco.Para.Telefone != telefone {
+		t.Fatalf("para quem: %+v", eco.Para)
+	}
+	if eco.Texto != texto {
+		t.Fatalf("texto: %q", eco.Texto)
+	}
+}
+
+// O identificador do envelope é telefone ou BSUID, e os dois chegam sem aviso: só dígitos é
+// número (ADR-002); o BSUID é o que a Meta manda quando esconde o número — e ele **não** pode
+// virar um telefone com `+` na frente.
+func TestIdentidadeDoIdentificador(t *testing.T) {
+	casos := []struct {
+		nome  string
+		veio  string
+		quero whatsapp.Contato
+	}{
+		{"telefone com ddi", "5511999999999", whatsapp.Contato{Telefone: "+5511999999999"}},
+		{"telefone que já veio com o +", "+5511999999999", whatsapp.Contato{Telefone: "+5511999999999"}},
+		{"BSUID durável", "BR.13491208655302741918", whatsapp.Contato{BSUID: "BR.13491208655302741918"}},
+		{"BSUID no formato @lid", "123456789012345@lid", whatsapp.Contato{BSUID: "123456789012345@lid"}},
+		{"vazio", "", whatsapp.Contato{}},
+	}
+	for _, caso := range casos {
+		t.Run(caso.nome, func(t *testing.T) {
+			if veio := identidade(caso.veio); veio != caso.quero {
+				t.Fatalf("identidade(%q): veio %+v, esperava %+v", caso.veio, veio, caso.quero)
+			}
+		})
 	}
 }
 

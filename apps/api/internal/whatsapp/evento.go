@@ -14,14 +14,19 @@ type Evento struct {
 	Chave      string
 	RecebidoEm time.Time
 	Mensagens  []MensagemRecebida
-	Statuses   []StatusDeEnvio
+	// Ecos são as mensagens que saíram do número pelo app e voltaram pelo webhook: na
+	// coexistência, é o atendente respondendo no celular (ADR-016).
+	Ecos     []Eco
+	Statuses []StatusDeEnvio
 }
 
 // Vazio diz se a entrega não trouxe nada que o produto trate.
-func (e Evento) Vazio() bool { return len(e.Mensagens) == 0 && len(e.Statuses) == 0 }
+func (e Evento) Vazio() bool {
+	return len(e.Mensagens) == 0 && len(e.Ecos) == 0 && len(e.Statuses) == 0
+}
 
-// De quem veio a mensagem.
-type De struct {
+// Contato é quem está do outro lado da conversa: de quem a mensagem veio, ou para quem ela foi.
+type Contato struct {
 	// Telefone em E.164 **com** o `+`. Vazio quando o WhatsApp esconde o número e o provedor
 	// ainda não o conhece — aí o que identifica é o BSUID (ADR-002).
 	Telefone string
@@ -34,7 +39,7 @@ type De struct {
 type MensagemRecebida struct {
 	// ID é o `wamid` da Meta: a chave natural da dedupe da ingestão.
 	ID         string
-	De         De
+	De         Contato
 	RecebidaEm time.Time
 	// Tipo é o tipo que o provedor mandou (`text`, `image`, `interactive`, …). Fica aqui mesmo
 	// quando não modelamos o conteúdo: mensagem que não sabemos ler continua sendo mensagem, e
@@ -45,6 +50,31 @@ type MensagemRecebida struct {
 	Midia   *MidiaRecebida
 	Escolha *Escolha
 
+	// Responde é o `wamid` da mensagem que esta responde, quando ela cita uma.
+	Responde string
+}
+
+// Origem de uma mensagem que saiu do nosso lado. A distinção é de negócio, e não de direção: o
+// eco do **app** é gente respondendo, e põe a conversa sob posse humana (ADR-005); o que sai pela
+// nossa **API** é a nossa própria voz, e não muda dono.
+const (
+	OrigemApp = "app"
+	OrigemAPI = "api"
+)
+
+// Eco é uma mensagem que saiu do número e voltou pelo webhook: na coexistência, o que o
+// atendente respondeu no WhatsApp Business app (`smb_message_echoes`, ADR-016). Entra na thread
+// como saída **humana** — e nunca como mensagem do contato, senão o contato apareceria dizendo o
+// que nós dissemos.
+type Eco struct {
+	// ID é o `wamid` da mensagem que saiu: a chave da dedupe, como na recebida.
+	ID   string
+	Para Contato
+	// EnviadaEm é o relógio de quem enviou, e não o da entrega.
+	EnviadaEm time.Time
+	Tipo      string
+	Texto     string
+	Midia     *MidiaRecebida
 	// Responde é o `wamid` da mensagem que esta responde, quando ela cita uma.
 	Responde string
 }
