@@ -1,0 +1,222 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/rafabene/avantpro-prospecta/apps/api/internal/whatsapp"
+)
+
+// IngerirEvento grava o que chegou do canal: contato, conversa e mensagem, mais os status de
+// entrega.
+//
+// A idempotência vem dos próprios dados, e não de uma tabela de controle: o `unique` do `wamid`
+// impede a entrega repetida de virar segunda mensagem, e o status só caminha para frente. A
+// entrega do provedor é "ao menos uma vez" — repetir é o esperado, não a exceção.
+//
+// Tudo numa transação: mensagem sem contato, ou conversa sem mensagem, seriam efeito pela
+// metade.
+func (p *Postgres) IngerirEvento(ctx context.Context, evento whatsapp.Evento) error {
+	if evento.Vazio() {
+		return nil
+	}
+
+	tx, err := p.Pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	for _, mensagem := range evento.Mensagens {
+		if err := ingerirMensagem(ctx, tx, mensagem, evento.RecebidoEm); err != nil {
+			return err
+		}
+	}
+	for _, status := range evento.Statuses {
+		if err := atualizarStatus(ctx, tx, status); err != nil {
+			return err
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	return nil
+}
+
+func ingerirMensagem(ctx context.Context, tx pgx.Tx, mensagem whatsapp.MensagemRecebida, recebidoEm time.Time) error {
+	contatoID, err := upsertContato(ctx, tx, mensagem.De)
+	if err != nil {
+		return err
+	}
+	conversaID, err := conversaAberta(ctx, tx, contatoID)
+	if err != nil {
+		return err
+	}
+
+	ocorrida := mensagem.RecebidaEm
+	if ocorrida.IsZero() {
+		ocorrida = recebidoEm
+	}
+
+	id, err := uuid.NewV7()
+	if err != nil {
+		return fmt.Errorf("gerar id da mensagem: %w", err)
+	}
+
+	var midiaID, midiaTipo, midiaNome, midiaLegenda, midiaSha string
+	if mensagem.Midia != nil {
+		midiaID = mensagem.Midia.ID
+		midiaTipo = string(mensagem.Midia.Tipo)
+		midiaNome = mensagem.Midia.Nome
+		midiaLegenda = mensagem.Midia.Legenda
+		midiaSha = mensagem.Midia.Sha256
+	}
+	var escolhaID string
+	if mensagem.Escolha != nil {
+		escolhaID = mensagem.Escolha.ID
+	}
+
+	comando, err := tx.Exec(ctx, `
+		insert into mensagem (id, conversa_id, wamid, direcao, tipo, corpo, escolha_id,
+		                      responde_wamid, midia_id, midia_tipo, midia_nome, midia_legenda,
+		                      midia_sha256, ocorrida_em)
+		values ($1, $2, $3, 'entrada', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+		on conflict (wamid) do nothing`,
+		id, conversaID, mensagem.ID, mensagem.Tipo, corpoDaMensagem(mensagem), nulo(escolhaID),
+		nulo(mensagem.Responde), nulo(midiaID), nulo(midiaTipo), nulo(midiaNome), nulo(midiaLegenda),
+		nulo(midiaSha), ocorrida)
+	if err != nil {
+		return fmt.Errorf("gravar mensagem: %w", err)
+	}
+	if comando.RowsAffected() == 0 {
+		// Entrega repetida: a mensagem já está gravada, com o mesmo `wamid`. Não é erro, e não
+		// há o que logar — o estado do banco já conta a história.
+		return nil
+	}
+
+	// A conversa guarda quando recebeu a última mensagem, e isso responde "a janela de 24h está
+	// aberta?" quando o provedor não responde (ADR-017, regra 5). `greatest` para a entrega
+	// atrasada não fazer o relógio andar para trás.
+	_, err = tx.Exec(ctx, `
+		update conversa
+		set ultima_mensagem_recebida_em = greatest(coalesce(ultima_mensagem_recebida_em, $2), $2),
+		    updated_at = now()
+		where id = $1`, conversaID, ocorrida)
+	if err != nil {
+		return fmt.Errorf("atualizar a conversa: %w", err)
+	}
+	return nil
+}
+
+// upsertContato acha ou cria o contato pela identidade da ADR-002: telefone em E.164 quando
+// conhecido, BSUID quando o WhatsApp esconde o número. `on conflict do nothing` porque são dois
+// índices únicos, e o conflito pode ser em qualquer um dos dois.
+func upsertContato(ctx context.Context, tx pgx.Tx, de whatsapp.De) (string, error) {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return "", fmt.Errorf("gerar id do contato: %w", err)
+	}
+
+	var contatoID string
+	err = tx.QueryRow(ctx, `
+		insert into contato (id, telefone, bsuid, nome)
+		values ($1, $2, $3, $4)
+		on conflict do nothing
+		returning id`, id, nulo(de.Telefone), nulo(de.BSUID), de.Nome).Scan(&contatoID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Já existe. Quando o telefone e o BSUID apontam para linhas diferentes, o contato é o do
+		// telefone: troca de número cria histórico dividido, e a ADR-002 assume essa dívida em vez
+		// de tentar adivinhar a fusão aqui.
+		err = tx.QueryRow(ctx, `
+			select id from contato
+			where ($1::text is not null and telefone = $1)
+			   or ($2::text is not null and bsuid = $2)
+			order by (telefone = $1) desc nulls last
+			limit 1`, nulo(de.Telefone), nulo(de.BSUID)).Scan(&contatoID)
+	}
+	if err != nil {
+		return "", fmt.Errorf("gravar contato: %w", err)
+	}
+
+	// Nome só entra quando vem: entrega sem perfil não apaga o nome que já conhecemos.
+	if de.Nome != "" {
+		if _, err := tx.Exec(ctx, `update contato set nome = $2, updated_at = now() where id = $1`, contatoID, de.Nome); err != nil {
+			return "", fmt.Errorf("atualizar contato: %w", err)
+		}
+	}
+	return contatoID, nil
+}
+
+// conversaAberta devolve a conversa em andamento do contato, abrindo uma quando não houver.
+// O índice parcial garante que só existe uma aberta, e `on conflict` com a mesma condição
+// resolve a corrida sem exceção.
+func conversaAberta(ctx context.Context, tx pgx.Tx, contatoID string) (string, error) {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return "", fmt.Errorf("gerar id da conversa: %w", err)
+	}
+
+	var conversaID string
+	err = tx.QueryRow(ctx, `
+		insert into conversa (id, contato_id)
+		values ($1, $2)
+		on conflict (contato_id) where estado <> 'encerrada' do nothing
+		returning id`, id, contatoID).Scan(&conversaID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = tx.QueryRow(ctx, `
+			select id from conversa where contato_id = $1 and estado <> 'encerrada' limit 1`,
+			contatoID).Scan(&conversaID)
+	}
+	if err != nil {
+		return "", fmt.Errorf("abrir conversa: %w", err)
+	}
+	return conversaID, nil
+}
+
+// atualizarStatus move o estado de entrega de uma mensagem nossa — só para frente. A entrega
+// chega fora de ordem, e "lido" depois de "entregue" não pode voltar para "enviado".
+//
+// `failed` é aceito antes de `delivered`, porque depois disso a mensagem chegou; zero linhas
+// afetadas significa mensagem que não é nossa, ou estado que não caminha.
+func atualizarStatus(ctx context.Context, tx pgx.Tx, status whatsapp.StatusDeEnvio) error {
+	_, err := tx.Exec(ctx, `
+		update mensagem
+		set status = $2
+		where wamid = $1
+		  and (
+		    status is null
+		    or (status in ('sent', 'delivered') and $2 = 'read')
+		    or (status = 'sent' and $2 in ('delivered', 'failed'))
+		  )`, status.ID, status.Status)
+	if err != nil {
+		return fmt.Errorf("atualizar status: %w", err)
+	}
+	return nil
+}
+
+// corpoDaMensagem é o que a pessoa "disse": o texto, ou o rótulo do botão que ela tocou. O `id`
+// da escolha fica na coluna dele, porque é a chave de negócio, e o rótulo é o que se lê.
+func corpoDaMensagem(mensagem whatsapp.MensagemRecebida) string {
+	if mensagem.Texto != "" {
+		return mensagem.Texto
+	}
+	if mensagem.Escolha != nil {
+		return mensagem.Escolha.Rotulo
+	}
+	return ""
+}
+
+// nulo devolve NULL para vazio: nos índices únicos do contato, `”` colidiria com o próximo
+// contato sem telefone.
+func nulo(valor string) any {
+	if valor == "" {
+		return nil
+	}
+	return valor
+}

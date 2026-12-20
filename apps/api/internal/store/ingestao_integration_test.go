@@ -1,0 +1,298 @@
+//go:build integration
+
+package store
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/rafabene/avantpro-prospecta/apps/api/internal/whatsapp"
+)
+
+var instanteDoTeste = time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+
+// O store recebe o evento **já interpretado**: quem conhece o envelope do provedor é o
+// adaptador, e a fronteira é a porta (ADR-017). Por isso o teste monta o evento à mão em vez de
+// ler uma fixture de payload — e não é só estilo: a guarda de import recusa até o `_test.go`
+// que importar o adaptador, e é bom que recuse.
+func eventoDeTexto(wamid, telefone, texto string) whatsapp.Evento {
+	return whatsapp.Evento{
+		RecebidoEm: instanteDoTeste,
+		Mensagens: []whatsapp.MensagemRecebida{{
+			ID:         wamid,
+			De:         whatsapp.De{Telefone: telefone, Nome: "Ana"},
+			RecebidaEm: instanteDoTeste,
+			Tipo:       "text",
+			Texto:      texto,
+		}},
+	}
+}
+
+func bancoMigrado(t *testing.T) (*Postgres, context.Context) {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	t.Cleanup(cancel)
+
+	dsn := startPostgres(t)
+	if err := Aplicar(ctx, dsn, Migracoes(), "up"); err != nil {
+		t.Fatalf("aplicar migrações: %v", err)
+	}
+	db, err := Connect(ctx, dsn)
+	if err != nil {
+		t.Fatalf("conectar: %v", err)
+	}
+	t.Cleanup(db.Close)
+	return db, ctx
+}
+
+func contar(t *testing.T, ctx context.Context, db *Postgres, tabela string) int {
+	t.Helper()
+	var total int
+	if err := db.Pool.QueryRow(ctx, "select count(*) from "+tabela).Scan(&total); err != nil {
+		t.Fatalf("contar %s: %v", tabela, err)
+	}
+	return total
+}
+
+func TestIngestaoGravaContatoConversaEMensagem(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+
+	if err := db.IngerirEvento(ctx, eventoDeTexto("wamid.1", "+5511999999999", "Boa tarde!")); err != nil {
+		t.Fatalf("ingerir: %v", err)
+	}
+
+	for tabela, quero := range map[string]int{"contato": 1, "conversa": 1, "mensagem": 1} {
+		if veio := contar(t, ctx, db, tabela); veio != quero {
+			t.Fatalf("%s: esperava %d, veio %d", tabela, quero, veio)
+		}
+	}
+
+	var corpo, direcao, tipo, telefone string
+	if err := db.Pool.QueryRow(ctx, `
+		select m.corpo, m.direcao, m.tipo, c.telefone
+		from mensagem m join conversa v on v.id = m.conversa_id join contato c on c.id = v.contato_id
+		where m.wamid = 'wamid.1'`).Scan(&corpo, &direcao, &tipo, &telefone); err != nil {
+		t.Fatalf("ler a mensagem: %v", err)
+	}
+	if corpo != "Boa tarde!" || direcao != "entrada" || tipo != "text" {
+		t.Fatalf("mensagem: %q / %q / %q", corpo, direcao, tipo)
+	}
+	if telefone != "+5511999999999" {
+		t.Fatalf("telefone tem de ficar em E.164: %q", telefone)
+	}
+
+	// A conversa guarda o instante da última mensagem recebida: é o que responde a janela de 24h
+	// quando o provedor não responde (ADR-017, regra 5).
+	var ultima *time.Time
+	if err := db.Pool.QueryRow(ctx, `select ultima_mensagem_recebida_em from conversa`).Scan(&ultima); err != nil {
+		t.Fatalf("ler a conversa: %v", err)
+	}
+	if ultima == nil || !ultima.UTC().Equal(instanteDoTeste) {
+		t.Fatalf("última mensagem recebida: %v", ultima)
+	}
+}
+
+// O critério da issue: a entrega é "ao menos uma vez", e repetir não pode virar segunda
+// mensagem. Três entregas do mesmo evento, uma mensagem.
+func TestEntregaRepetidaNaoCriaSegundaMensagem(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+	evento := eventoDeTexto("wamid.repetida", "+5511999999999", "oi")
+
+	for entrega := 1; entrega <= 3; entrega++ {
+		if err := db.IngerirEvento(ctx, evento); err != nil {
+			t.Fatalf("entrega %d: %v", entrega, err)
+		}
+	}
+
+	for tabela, quero := range map[string]int{"contato": 1, "conversa": 1, "mensagem": 1} {
+		if veio := contar(t, ctx, db, tabela); veio != quero {
+			t.Fatalf("%s: três entregas do mesmo evento não podem criar %d", tabela, veio)
+		}
+	}
+
+	// E a última mensagem recebida não anda para trás numa entrega atrasada.
+	atrasada := eventoDeTexto("wamid.antiga", "+5511999999999", "antes")
+	atrasada.Mensagens[0].RecebidaEm = instanteDoTeste.Add(-2 * time.Hour)
+	if err := db.IngerirEvento(ctx, atrasada); err != nil {
+		t.Fatalf("entrega atrasada: %v", err)
+	}
+	var ultima *time.Time
+	if err := db.Pool.QueryRow(ctx, `select ultima_mensagem_recebida_em from conversa`).Scan(&ultima); err != nil {
+		t.Fatalf("ler a conversa: %v", err)
+	}
+	if ultima == nil || !ultima.UTC().Equal(instanteDoTeste) {
+		t.Fatalf("entrega atrasada não pode recuar o relógio da conversa: %v", ultima)
+	}
+}
+
+func TestContatoSemTelefoneEntraPeloBSUID(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+
+	comBSUID := func(wamid, bsuid string) whatsapp.Evento {
+		return whatsapp.Evento{
+			RecebidoEm: instanteDoTeste,
+			Mensagens: []whatsapp.MensagemRecebida{{
+				ID: wamid, De: whatsapp.De{BSUID: bsuid}, RecebidaEm: instanteDoTeste,
+				Tipo: "text", Texto: "oi",
+			}},
+		}
+	}
+
+	if err := db.IngerirEvento(ctx, comBSUID("wamid.b1", "BR.134912086")); err != nil {
+		t.Fatalf("ingerir: %v", err)
+	}
+	// Um segundo contato sem telefone não pode colidir com o primeiro: é o NULL no índice único
+	// (e não a string vazia) que garante isso.
+	if err := db.IngerirEvento(ctx, comBSUID("wamid.b2", "BR.999999999")); err != nil {
+		t.Fatalf("segundo contato sem telefone: %v", err)
+	}
+
+	if veio := contar(t, ctx, db, "contato"); veio != 2 {
+		t.Fatalf("esperava dois contatos, veio %d", veio)
+	}
+	var bsuid string
+	var telefone *string
+	if err := db.Pool.QueryRow(ctx, `select bsuid, telefone from contato order by bsuid limit 1`).Scan(&bsuid, &telefone); err != nil {
+		t.Fatalf("ler o contato: %v", err)
+	}
+	if bsuid != "BR.134912086" || telefone != nil {
+		t.Fatalf("contato por BSUID: %q / %v", bsuid, telefone)
+	}
+}
+
+// Pessoa que troca de número vira contato novo: a ADR-002 assume o histórico dividido como
+// dívida, em vez de a ingestão tentar adivinhar a fusão.
+func TestTelefoneNovoNaoFundeContato(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+
+	if err := db.IngerirEvento(ctx, eventoDeTexto("wamid.n1", "+5511999999999", "oi")); err != nil {
+		t.Fatalf("primeiro: %v", err)
+	}
+	if err := db.IngerirEvento(ctx, eventoDeTexto("wamid.n2", "+5511988888888", "oi de novo")); err != nil {
+		t.Fatalf("segundo: %v", err)
+	}
+
+	if veio := contar(t, ctx, db, "contato"); veio != 2 {
+		t.Fatalf("número novo é contato novo: veio %d contato(s)", veio)
+	}
+}
+
+// Conversa encerrada é histórico: a próxima mensagem abre outra, e o índice parcial garante que
+// só existe uma aberta por contato.
+func TestConversaEncerradaAbreOutra(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+
+	if err := db.IngerirEvento(ctx, eventoDeTexto("wamid.c1", "+5511999999999", "primeira")); err != nil {
+		t.Fatalf("primeira: %v", err)
+	}
+	if _, err := db.Pool.Exec(ctx, `update conversa set estado = 'encerrada' where estado <> 'encerrada'`); err != nil {
+		t.Fatalf("encerrar: %v", err)
+	}
+	if err := db.IngerirEvento(ctx, eventoDeTexto("wamid.c2", "+5511999999999", "de novo")); err != nil {
+		t.Fatalf("segunda: %v", err)
+	}
+
+	if veio := contar(t, ctx, db, "conversa"); veio != 2 {
+		t.Fatalf("esperava duas conversas, veio %d", veio)
+	}
+	if veio := contar(t, ctx, db, "contato"); veio != 1 {
+		t.Fatalf("o contato é o mesmo: veio %d", veio)
+	}
+}
+
+// O status de entrega chega fora de ordem: ele só caminha para frente.
+func TestStatusCaminhaSoParaFrente(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+
+	if err := db.IngerirEvento(ctx, eventoDeTexto("wamid.entrada", "+5511999999999", "oi")); err != nil {
+		t.Fatalf("ingerir: %v", err)
+	}
+	// Uma mensagem nossa, que o fluxo de envio vai gravar quando existir — aqui ela entra direto,
+	// porque o que este teste olha é o caminho do status.
+	nossa, _ := uuid.NewV7()
+	if _, err := db.Pool.Exec(ctx, `
+		insert into mensagem (id, conversa_id, wamid, direcao, tipo, ocorrida_em)
+		select $1, id, 'wamid.nossa', 'saida', 'text', $2 from conversa limit 1`,
+		nossa.String(), instanteDoTeste); err != nil {
+		t.Fatalf("gravar a mensagem nossa: %v", err)
+	}
+
+	status := func(estado string) whatsapp.Evento {
+		return whatsapp.Evento{
+			RecebidoEm: instanteDoTeste,
+			Statuses:   []whatsapp.StatusDeEnvio{{ID: "wamid.nossa", Status: estado, Quando: instanteDoTeste}},
+		}
+	}
+	lerStatus := func() string {
+		t.Helper()
+		var atual *string
+		if err := db.Pool.QueryRow(ctx, `select status from mensagem where wamid = 'wamid.nossa'`).Scan(&atual); err != nil {
+			t.Fatalf("ler o status: %v", err)
+		}
+		if atual == nil {
+			return ""
+		}
+		return *atual
+	}
+
+	for _, caso := range []struct {
+		estado string
+		quero  string
+	}{
+		{"sent", "sent"},
+		{"delivered", "delivered"},
+		{"sent", "delivered"}, // fora de ordem: não volta
+		{"read", "read"},
+		{"delivered", "read"}, // fora de ordem: não volta
+	} {
+		if err := db.IngerirEvento(ctx, status(caso.estado)); err != nil {
+			t.Fatalf("status %q: %v", caso.estado, err)
+		}
+		if veio := lerStatus(); veio != caso.quero {
+			t.Fatalf("status %q deveria deixar %q, deixou %q", caso.estado, caso.quero, veio)
+		}
+	}
+}
+
+// A migração do canal aplica, reverte e reaplica — o `down` não pode deixar tabela pela metade
+// nem derrubar o que veio antes.
+func TestMigracaoDoCanalAplicaReverteEReaplica(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+
+	dsn := startPostgres(t)
+	base := Migracoes()
+
+	if err := Aplicar(ctx, dsn, base, "up"); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	for _, tabela := range []string{"contato", "conversa", "mensagem"} {
+		if !existsTable(t, ctx, dsn, tabela) {
+			t.Fatalf("o `up` deveria criar %s", tabela)
+		}
+	}
+
+	if err := Aplicar(ctx, dsn, base, "down"); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	for _, tabela := range []string{"contato", "conversa", "mensagem"} {
+		if existsTable(t, ctx, dsn, tabela) {
+			t.Fatalf("o `down` deveria derrubar %s", tabela)
+		}
+	}
+	// O que veio antes continua de pé: reverter a última migração não mexe no resto.
+	if !existsTable(t, ctx, dsn, "app_user") {
+		t.Fatal("o `down` do canal não pode derrubar app_user")
+	}
+
+	if err := Aplicar(ctx, dsn, base, "up"); err != nil {
+		t.Fatalf("reaplicar: %v", err)
+	}
+	if !existsTable(t, ctx, dsn, "mensagem") {
+		t.Fatal("reaplicar deveria recriar mensagem")
+	}
+}
