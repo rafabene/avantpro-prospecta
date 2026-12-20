@@ -23,15 +23,20 @@ const (
 // Não há janela de tempo a conferir: a assinatura cobre só o corpo, e o provedor não manda
 // cabeçalho de tempo — a defesa contra repetição é a dedupe pela chave da entrega, e o atraso
 // possível é o do retry dele (8 tentativas em cerca de 67 minutos).
-func (p *Pilot) Receber(ctx context.Context, cabecalho http.Header, corpo []byte) (whatsapp.Entrega, error) {
+func (p *Pilot) Receber(ctx context.Context, cabecalho http.Header, corpo []byte) (whatsapp.Evento, error) {
+	// Assinatura primeiro: entrega que não é do provedor não merece nem o relógio.
 	if !p.assinaturaConfere(cabecalho.Get(cabecalhoAssinatura), corpo) {
-		return whatsapp.Entrega{}, whatsapp.ErrAssinaturaInvalida
+		return whatsapp.Evento{}, whatsapp.ErrAssinaturaInvalida
 	}
-	return whatsapp.Entrega{
-		Chave:      cabecalho.Get(cabecalhoEntrega),
-		Corpo:      corpo,
-		RecebidoEm: p.cfg.Agora(),
-	}, nil
+
+	evento, err := p.interpretar(corpo, p.cfg.Agora())
+	if err != nil {
+		return whatsapp.Evento{}, err
+	}
+	// A chave da entrega é o que a ingestão usa para deduplicar: o provedor manda no cabeçalho, e
+	// não no envelope (ADR-017, regra 1).
+	evento.Chave = cabecalho.Get(cabecalhoEntrega)
+	return evento, nil
 }
 
 // assinaturaConfere compara, em tempo constante, o HMAC-SHA256 do corpo **como ele chegou**.

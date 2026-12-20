@@ -42,8 +42,9 @@ func (a *authenticator) receberWebhook(canal *Canal) echo.HandlerFunc {
 			return problem(c, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Entrega acima do limite", "")
 		}
 
-		entrega, err := canal.Recebedor.Receber(ctx, c.Request().Header, corpo)
-		if errors.Is(err, whatsapp.ErrAssinaturaInvalida) {
+		evento, err := canal.Recebedor.Receber(ctx, c.Request().Header, corpo)
+		switch {
+		case errors.Is(err, whatsapp.ErrAssinaturaInvalida):
 			// Falha de assinatura é evento auditado (padrão de integração): é alguém tentando
 			// entrar pela porta do canal. Sem ator — quem entrega não é usuário nosso.
 			a.auditar(ctx, c, store.AuditEvent{
@@ -51,25 +52,22 @@ func (a *authenticator) receberWebhook(canal *Canal) echo.HandlerFunc {
 				Alvo: c.RealIP(),
 			})
 			return problem(c, http.StatusUnauthorized, "INVALID_SIGNATURE", "Assinatura inválida", "")
-		}
-		if err != nil {
+		case errors.Is(err, whatsapp.ErrEventoDesconhecido):
+			// Evento que o produto ainda não trata responde `200` com log, como manda o
+			// contrato: recusar evento novo faria o provedor repetir oito vezes o que não muda.
+			a.logger.InfoContext(ctx, "entrega de evento não tratado", "origem", c.RealIP())
+			return c.NoContent(http.StatusOK)
+		case errors.Is(err, whatsapp.ErrPayloadInvalido):
+			// Payload malformado é recusa definitiva: `200` com `warn`, porque repetir não
+			// conserta e as tentativas do provedor são para o que pode mudar.
+			a.logger.WarnContext(ctx, "entrega com payload inválido", "origem", c.RealIP())
+			return c.NoContent(http.StatusOK)
+		case err != nil:
 			a.logger.ErrorContext(ctx, "falha ao validar a entrega do canal", "error", err)
 			return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível validar a entrega", "")
 		}
 
-		if err := canal.Processador.Processar(ctx, entrega); err != nil {
-			// Evento que o produto ainda não trata responde `200` com log, como manda o
-			// contrato: recusar evento novo faria o provedor repetir oito vezes o que não muda.
-			if errors.Is(err, whatsapp.ErrEventoDesconhecido) {
-				a.logger.InfoContext(ctx, "entrega de evento não tratado", "chave", entrega.Chave)
-				return c.NoContent(http.StatusOK)
-			}
-			// Payload malformado é recusa definitiva: `200` com `warn`, porque repetir não
-			// conserta e as tentativas do provedor são para o que pode mudar.
-			if errors.Is(err, whatsapp.ErrPayloadInvalido) {
-				a.logger.WarnContext(ctx, "entrega com payload inválido", "chave", entrega.Chave)
-				return c.NoContent(http.StatusOK)
-			}
+		if err := canal.Processador.Processar(ctx, evento); err != nil {
 			a.logger.ErrorContext(ctx, "falha ao processar a entrega do canal", "error", err)
 			// `5xx` de propósito: o provedor repete (8 tentativas em cerca de 67 minutos), e é
 			// isso que impede perder evento. O que já foi gravado é deduplicado pela chave da
