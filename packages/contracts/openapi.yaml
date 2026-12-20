@@ -140,11 +140,6 @@ paths:
           in: path
           required: true
           schema: { type: string, format: uuid }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/PasswordResetBody" }
       responses:
         "200":
           description: Senha temporária gerada
@@ -300,20 +295,10 @@ components:
       enum: [admin, atendente, professora]
     CreateUserBody:
       type: object
-      required: [email, role, reason]
+      required: [email, role]
       properties:
         email: { type: string, description: "validado pelo servidor com VALIDATION_FAILED" }
         role: { $ref: "#/components/schemas/Role" }
-        reason:
-          type: string
-          description: >-
-            Motivo, para a auditoria. Ação privilegiada grava motivo (ADR-018); sem ele o
-            campo vira ruído e a prova perde valor.
-    PasswordResetBody:
-      type: object
-      required: [reason]
-      properties:
-        reason: { type: string, description: "Motivo, para a auditoria" }
     CreatedUser:
       type: object
       required: [id, email, role, temporary_password]

@@ -21,13 +21,15 @@ func eventoDe(bank *fakeBanco, acao string) (store.AuditEvent, bool) {
 	return store.AuditEvent{}, false
 }
 
-func TestCadastroDeUsuarioGravaAuditoriaComMotivo(t *testing.T) {
+func TestCadastroDeUsuarioGravaAuditoria(t *testing.T) {
 	bank := bankWithRole(t, "admin")
 	h := routerForTest(t, nil, sessionConfig(), bank)
 	login := loginAs(t, h, "dona@escola.test", testPassword)
 
+	// O motivo é dado da operação, não anotação de quem chama: o servidor registra o ato,
+	// e texto livre do cliente não entra em registro probatório.
 	rec := login.enviar(h, http.MethodPost, "/api/v1/users",
-		`{"email":"nova@escola.test","role":"atendente","reason":"professora nova"}`)
+		`{"email":"nova@escola.test","role":"atendente","reason":"texto que o cliente mandou"}`)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("esperava 201, veio %d (%s)", rec.Code, rec.Body.String())
 	}
@@ -36,8 +38,8 @@ func TestCadastroDeUsuarioGravaAuditoriaComMotivo(t *testing.T) {
 	if !ok {
 		t.Fatal("cadastro é ação privilegiada: precisa gravar auditoria")
 	}
-	if evento.Motivo != "professora nova" {
-		t.Fatalf("o motivo vai para a auditoria: %+v", evento)
+	if evento.Motivo != "" {
+		t.Fatalf("motivo do cliente não pode virar prova: %+v", evento)
 	}
 	if evento.AtorID != bank.user.ID {
 		t.Fatalf("o ator vem da sessão, não do corpo: %+v", evento)
@@ -58,7 +60,7 @@ func TestResetDeSenhaGravaAuditoria(t *testing.T) {
 	h := routerForTest(t, nil, sessionConfig(), bank)
 	login := loginAs(t, h, "dona@escola.test", testPassword)
 
-	rec := login.enviar(h, http.MethodPost, "/api/v1/users/alvo-1/password", `{"reason":"esqueceu a senha"}`)
+	rec := login.enviar(h, http.MethodPost, "/api/v1/users/alvo-1/password", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("esperava 200, veio %d (%s)", rec.Code, rec.Body.String())
 	}
@@ -67,7 +69,7 @@ func TestResetDeSenhaGravaAuditoria(t *testing.T) {
 	if !ok {
 		t.Fatal("reset de senha é ação privilegiada: precisa gravar auditoria")
 	}
-	if evento.Alvo != "alvo-1" || evento.Motivo != "esqueceu a senha" {
+	if evento.Alvo != "alvo-1" || evento.AtorID != bank.user.ID {
 		t.Fatalf("evento inesperado: %+v", evento)
 	}
 }
@@ -126,7 +128,7 @@ func TestAuditoriaNaoGuardaPII(t *testing.T) {
 
 	// Gera uma negativa e uma falha de login; a negativa usa um corpo com e-mail.
 	login := loginAs(t, h, "dona@escola.test", testPassword)
-	login.semCSRF(h, http.MethodPost, "/api/v1/users", `{"email":"nova@escola.test","role":"admin","reason":"x"}`)
+	login.semCSRF(h, http.MethodPost, "/api/v1/users", `{"email":"nova@escola.test","role":"admin"}`)
 	sendRequest(h, http.MethodPost, "/api/v1/login", loginBody(t, "dona@escola.test", "senha-errada-12345"), nil)
 
 	bank.mu.Lock()

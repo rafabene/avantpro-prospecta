@@ -236,12 +236,6 @@ export interface components {
             /** @description validado pelo servidor com VALIDATION_FAILED */
             email: string;
             role: components["schemas"]["Role"];
-            /** @description Motivo, para a auditoria. Ação privilegiada grava motivo (ADR-018); sem ele o campo vira ruído e a prova perde valor. */
-            reason: string;
-        };
-        PasswordResetBody: {
-            /** @description Motivo, para a auditoria */
-            reason: string;
         };
         CreatedUser: {
             /** Format: uuid */
@@ -453,11 +447,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PasswordResetBody"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Senha temporária gerada */
             200: {

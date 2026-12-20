@@ -28,7 +28,6 @@ func (a *authenticator) createUser(c echo.Context) error {
 
 	email := strings.TrimSpace(body.Email)
 	role := strings.TrimSpace(string(body.Role))
-	motivo := strings.TrimSpace(body.Reason)
 
 	// Coleta todos os erros antes de responder: um de cada vez obriga o admin a reenviar
 	// só para descobrir o próximo. Os sub-códigos saem do vocabulário do padrão de erros.
@@ -44,9 +43,6 @@ func (a *authenticator) createUser(c echo.Context) error {
 		campos = append(campos, erroDeCampo{Campo: "role", Codigo: "REQUIRED", Mensagem: "Informe o papel"})
 	case !papeisValidos[role]:
 		campos = append(campos, erroDeCampo{Campo: "role", Codigo: "INVALID_VALUE", Mensagem: "Papel inválido: use admin, atendente ou professora"})
-	}
-	if motivo == "" {
-		campos = append(campos, erroDeCampo{Campo: "reason", Codigo: "REQUIRED", Mensagem: "Informe o motivo: ele vai para a auditoria"})
 	}
 	if len(campos) > 0 {
 		return problemFields(c, "VALIDATION_FAILED", "Dados inválidos", campos)
@@ -72,11 +68,12 @@ func (a *authenticator) createUser(c echo.Context) error {
 
 	// A auditoria vai na mesma transação do cadastro: sem prova, não há ato.
 	novo := store.User{ID: id.String(), Email: email, Role: role, MustChangePassword: true}
+	// O evento registra o ato, não uma anotação: ator e alvo vêm da sessão e do cadastro.
+	// Motivo é dado da operação, e esta não tem um.
 	evento := eventoComContexto(c, store.AuditEvent{
 		AtorID: atorDaSessao(c),
 		Acao:   store.ActionUserCreated,
 		Alvo:   id.String(),
-		Motivo: motivo,
 	})
 	if err := a.users.CreateUser(ctx, novo, hash, &evento); err != nil {
 		if errors.Is(err, store.ErrEmailInUse) {
@@ -97,18 +94,6 @@ func (a *authenticator) createUser(c echo.Context) error {
 // resetUserPassword atende POST /api/v1/users/{id}/password. Marca troca obrigatória
 // e derruba as sessões do usuário; sem e-mail transacional, a senha volta para o admin.
 func (a *authenticator) resetUserPassword(c echo.Context) error {
-	var body api.PasswordResetBody
-	if err := c.Bind(&body); err != nil {
-		return problem(c, http.StatusBadRequest, "VALIDATION_FAILED", "Corpo inválido", "")
-	}
-
-	motivo := strings.TrimSpace(body.Reason)
-	if motivo == "" {
-		return problemFields(c, "VALIDATION_FAILED", "Dados inválidos", []erroDeCampo{
-			{Campo: "reason", Codigo: "REQUIRED", Mensagem: "Informe o motivo: ele vai para a auditoria"},
-		})
-	}
-
 	ctx := c.Request().Context()
 
 	usuario, err := a.users.UserByID(ctx, c.Param("id"))
@@ -135,7 +120,6 @@ func (a *authenticator) resetUserPassword(c echo.Context) error {
 		AtorID: atorDaSessao(c),
 		Acao:   store.ActionUserPasswordReset,
 		Alvo:   usuario.ID,
-		Motivo: motivo,
 	})
 	if err := a.users.UpdatePassword(ctx, usuario.ID, hash, true, &evento); err != nil {
 		a.logger.ErrorContext(ctx, "falha ao gravar senha temporária", "error", err)
