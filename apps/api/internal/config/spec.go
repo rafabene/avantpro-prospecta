@@ -126,9 +126,9 @@ var Spec = []Variable{
 		Set: stringVar(func(cfg *Config, v string) { cfg.ChannelToken = v }),
 	},
 	{
-		Name: "WA_HMAC_SECRET", Group: "Canal", When: "com canal ligado", Required: comCanal,
-		Accepts: "segredo de assinatura do webhook", Secret: true,
-		Set: stringVar(func(cfg *Config, v string) { cfg.WebhookSecret = v }),
+		Name: "WA_HMAC_SECRETS", Group: "Canal", When: "com canal ligado", Required: comCanal,
+		Accepts: "segredos de assinatura dos webhooks, um por webhook, separados por virgula", Secret: true,
+		Set: listaVar(func(cfg *Config, v []string) { cfg.WebhookSecrets = v }),
 	},
 	{
 		Name: "FOLLOWUP_WORKER_ENABLED", Group: "Worker", When: "sempre", Required: sempre,
@@ -207,6 +207,22 @@ func comIA(cfg *Config) bool { return cfg.LLMAPIKey != "" || cfg.LLMModel != "" 
 func stringVar(destino func(*Config, string)) func(*Config, string) error {
 	return func(cfg *Config, raw string) error {
 		destino(cfg, raw)
+		return nil
+	}
+}
+
+// listaVar lê uma lista separada por virgula. O provedor emite **um segredo por webhook**, e o
+// produto cria mais de um (conversas e monitoramento): a lista é o que a configuração precisa
+// representar — um valor por nome inventado seria adivinhar quais webhooks existirão.
+func listaVar(destino func(*Config, []string)) func(*Config, string) error {
+	return func(cfg *Config, raw string) error {
+		var valores []string
+		for _, parte := range strings.Split(raw, ",") {
+			if limpo := strings.TrimSpace(parte); limpo != "" {
+				valores = append(valores, limpo)
+			}
+		}
+		destino(cfg, valores)
 		return nil
 	}
 }
