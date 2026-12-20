@@ -57,10 +57,18 @@ func (p *Postgres) UserByID(ctx context.Context, id string) (User, error) {
 	return u, nil
 }
 
-// CreateUser insere o usuário já com senha temporária e troca obrigatória. E-mail repetido
-// vem do banco como ErrEmailInUse, para o handler responder EMAIL_EM_USO.
-func (p *Postgres) CreateUser(ctx context.Context, u User, passwordHash string) error {
-	_, err := p.Pool.Exec(ctx, `
+// CreateUser insere o usuário já com senha temporária e troca obrigatória, e grava a
+// auditoria **na mesma transação**: ato sem prova não existe, então auditoria que falha
+// desfaz o cadastro. E-mail repetido vem do banco como ErrEmailInUse, para o handler
+// responder EMAIL_EM_USO.
+func (p *Postgres) CreateUser(ctx context.Context, u User, passwordHash string, auditoria *AuditEvent) error {
+	tx, err := p.Pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	_, err = tx.Exec(ctx, `
 		insert into app_user (id, email, password_hash, role, active, must_change_password)
 		values ($1, $2, $3, $4, true, $5)`,
 		u.ID, u.Email, passwordHash, u.Role, u.MustChangePassword)
@@ -71,13 +79,26 @@ func (p *Postgres) CreateUser(ctx context.Context, u User, passwordHash string) 
 	if err != nil {
 		return fmt.Errorf("create user: %w", err)
 	}
-	return nil
+
+	if auditoria != nil {
+		if err := registrarAuditoria(ctx, tx, *auditoria); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
 }
 
 // UpdatePassword grava o hash e a marca de troca obrigatória. A senha em claro nunca chega
 // a esta camada; `mustChange` é `true` no cadastro/reset e `false` depois da troca.
-func (p *Postgres) UpdatePassword(ctx context.Context, userID, passwordHash string, mustChangePassword bool) error {
-	tag, err := p.Pool.Exec(ctx, `
+// `auditoria` nula é troca sem registro: rehash no login e troca da própria senha.
+func (p *Postgres) UpdatePassword(ctx context.Context, userID, passwordHash string, mustChangePassword bool, auditoria *AuditEvent) error {
+	tx, err := p.Pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	tag, err := tx.Exec(ctx, `
 		update app_user
 		set password_hash = $2, must_change_password = $3
 		where id = $1`,
@@ -88,5 +109,11 @@ func (p *Postgres) UpdatePassword(ctx context.Context, userID, passwordHash stri
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return nil
+
+	if auditoria != nil {
+		if err := registrarAuditoria(ctx, tx, *auditoria); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
 }

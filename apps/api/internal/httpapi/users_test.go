@@ -96,7 +96,7 @@ func TestCreateUserComoAdminDevolveSenhaTemporaria(t *testing.T) {
 	login := loginAs(t, h, "dona@escola.test", testPassword)
 
 	rec := login.enviar(h, http.MethodPost, "/api/v1/users",
-		`{"email":"nova@escola.test","role":"atendente"}`)
+		`{"email":"nova@escola.test","role":"atendente","reason":"nova professora"}`)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("esperava 201, veio %d (%s)", rec.Code, rec.Body.String())
 	}
@@ -125,7 +125,7 @@ func TestCreateUserSemPapelAdminResponde403(t *testing.T) {
 	login := loginAs(t, h, "dona@escola.test", testPassword)
 
 	rec := login.enviar(h, http.MethodPost, "/api/v1/users",
-		`{"email":"nova@escola.test","role":"atendente"}`)
+		`{"email":"nova@escola.test","role":"atendente","reason":"nova professora"}`)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("esperava 403, veio %d (%s)", rec.Code, rec.Body.String())
 	}
@@ -139,7 +139,7 @@ func TestCreateUserSemSessaoResponde401(t *testing.T) {
 	h := routerForTest(t, nil, sessionConfig(), bankWithRole(t, "admin"))
 
 	rec := sendRequest(h, http.MethodPost, "/api/v1/users",
-		`{"email":"nova@escola.test","role":"atendente"}`, nil)
+		`{"email":"nova@escola.test","role":"atendente","reason":"nova professora"}`, nil)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("esperava 401, veio %d", rec.Code)
 	}
@@ -153,7 +153,7 @@ func TestCreateUserComEmailEmUsoResponde409(t *testing.T) {
 	login := loginAs(t, h, "dona@escola.test", testPassword)
 
 	rec := login.enviar(h, http.MethodPost, "/api/v1/users",
-		`{"email":"dona@escola.test","role":"admin"}`)
+		`{"email":"dona@escola.test","role":"admin","reason":"segundo admin"}`)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("esperava 409, veio %d (%s)", rec.Code, rec.Body.String())
 	}
@@ -193,12 +193,16 @@ func TestCreateUserDevolveTodosOsErrosDeUmaVez(t *testing.T) {
 		espera map[string]string
 	}{
 		"formato e valor": {
-			`{"email":"nao-e-email","role":"diretor"}`,
+			`{"email":"nao-e-email","role":"diretor","reason":"teste"}`,
 			map[string]string{"email": "INVALID_FORMAT", "role": "INVALID_VALUE"},
 		},
 		"campos ausentes": {
 			`{}`,
-			map[string]string{"email": "REQUIRED", "role": "REQUIRED"},
+			map[string]string{"email": "REQUIRED", "role": "REQUIRED", "reason": "REQUIRED"},
+		},
+		"sem motivo": {
+			`{"email":"nova@escola.test","role":"atendente"}`,
+			map[string]string{"reason": "REQUIRED"},
 		},
 	}
 
@@ -253,7 +257,7 @@ func TestResetUserPasswordRevogaSessoesEMarcaTroca(t *testing.T) {
 		t.Fatalf("preparar sessão do alvo: %v", err)
 	}
 
-	rec := login.enviar(h, http.MethodPost, "/api/v1/users/alvo-1/password", "")
+	rec := login.enviar(h, http.MethodPost, "/api/v1/users/alvo-1/password", `{"reason":"esqueceu a senha"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("esperava 200, veio %d (%s)", rec.Code, rec.Body.String())
 	}
@@ -284,7 +288,7 @@ func TestResetUserPasswordDeUsuarioDesconhecidoResponde404(t *testing.T) {
 	h := routerForTest(t, nil, sessionConfig(), bank)
 	login := loginAs(t, h, "dona@escola.test", testPassword)
 
-	rec := login.enviar(h, http.MethodPost, "/api/v1/users/00000000-0000-4000-8000-000000000000/password", "")
+	rec := login.enviar(h, http.MethodPost, "/api/v1/users/00000000-0000-4000-8000-000000000000/password", `{"reason":"esqueceu a senha"}`)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("esperava 404, veio %d (%s)", rec.Code, rec.Body.String())
 	}

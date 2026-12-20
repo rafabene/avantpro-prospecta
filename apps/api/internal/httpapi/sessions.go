@@ -33,22 +33,54 @@ const (
 	csrfCookieName = "__Host-csrf"
 )
 
-// Users é o que a API precisa do banco para login, senha e cadastro.
+// Users é o que a API precisa do banco para login, senha e cadastro. A auditoria entra na
+// mesma chamada de quem muda estado privilegiado: assim não existe ato sem prova.
 type Users interface {
 	UserByEmail(ctx context.Context, email string) (store.User, error)
 	UserByID(ctx context.Context, id string) (store.User, error)
-	CreateUser(ctx context.Context, u store.User, passwordHash string) error
-	UpdatePassword(ctx context.Context, userID, passwordHash string, mustChangePassword bool) error
+	CreateUser(ctx context.Context, u store.User, passwordHash string, auditoria *store.AuditEvent) error
+	UpdatePassword(ctx context.Context, userID, passwordHash string, mustChangePassword bool, auditoria *store.AuditEvent) error
+}
+
+// Auditoria é o que a API grava para prova: ato, alvo e motivo, sem PII.
+type Auditoria interface {
+	RecordAudit(ctx context.Context, e store.AuditEvent) error
 }
 
 type authenticator struct {
 	users    Users
 	sessions *auth.SessionService
+	audit    Auditoria
 	throttle *auth.LoginThrottle
 	duration time.Duration
 	logger   *slog.Logger
 	// origemPermitida é a allowlist de um valor só: a origem do front (ADR-018).
 	origemPermitida string
+}
+
+// auditar grava e, falhando, grita no log. Para negativa e falha de login o ato já foi
+// recusado: derrubar a resposta não desfaz nada e esconde a causa real. Para ação
+// privilegiada a gravação vai na transação do ato, e não por aqui.
+func (a *authenticator) auditar(ctx context.Context, c echo.Context, e store.AuditEvent) {
+	e = eventoComContexto(c, e)
+	if err := a.audit.RecordAudit(ctx, e); err != nil {
+		a.logger.ErrorContext(ctx, "falha ao registrar auditoria", "error", err, "action", e.Acao)
+	}
+}
+
+// eventoComContexto completa o evento com o request_id: é ele que cruza a auditoria com o
+// log da requisição.
+func eventoComContexto(c echo.Context, e store.AuditEvent) store.AuditEvent {
+	e.RequestID = c.Response().Header().Get(echo.HeaderXRequestID)
+	return e
+}
+
+// atorDaSessao devolve o id de quem pediu, para a auditoria não depender do corpo.
+func atorDaSessao(c echo.Context) string {
+	if sessao, ok := sessaoDoContexto(c); ok {
+		return sessao.UserID
+	}
+	return ""
 }
 
 // createSession atende POST /api/v1/login.
@@ -76,7 +108,7 @@ func (a *authenticator) createSession(c echo.Context) error {
 	if errors.Is(err, store.ErrNotFound) {
 		// Hash de um valor falso para e-mail inexistente custar o mesmo que senha errada.
 		auth.VerifyPassword(body.Password, auth.DummyPasswordHash())
-		a.falhaDeLogin(ctx, email, ip)
+		a.falhaDeLogin(ctx, c, email, ip)
 		return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Credenciais inválidas", "")
 	}
 	if err != nil {
@@ -85,14 +117,15 @@ func (a *authenticator) createSession(c echo.Context) error {
 	}
 
 	if !auth.VerifyPassword(body.Password, usuario.PasswordHash) || !usuario.Active {
-		a.falhaDeLogin(ctx, email, ip)
+		a.falhaDeLogin(ctx, c, email, ip)
 		return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Credenciais inválidas", "")
 	}
 
 	if auth.PasswordHashNeedsRehash(usuario.PasswordHash) {
 		novoHash, err := auth.HashPassword(body.Password)
 		if err == nil {
-			err = a.users.UpdatePassword(ctx, usuario.ID, novoHash, usuario.MustChangePassword)
+			// Rehash não é ação privilegiada: não entra auditoria.
+			err = a.users.UpdatePassword(ctx, usuario.ID, novoHash, usuario.MustChangePassword, nil)
 		}
 		if err != nil {
 			a.logger.ErrorContext(ctx, "falha ao rehash da senha no login", "error", err)
@@ -121,14 +154,20 @@ func (a *authenticator) createSession(c echo.Context) error {
 	return c.NoContent(http.StatusCreated)
 }
 
-// falhaDeLogin conta a tentativa e alerta o admin ao cruzar o limite. O e-mail vai
-// hasheado: o padrão de segurança proíbe logar o endereço completo.
-func (a *authenticator) falhaDeLogin(ctx context.Context, email, ip string) {
+// falhaDeLogin conta a tentativa, alerta o admin ao cruzar o limite e audita. O e-mail vai
+// hasheado tanto no log quanto na auditoria: o padrão proíbe o endereço em claro, e a
+// auditoria não é exceção (ADR-019).
+func (a *authenticator) falhaDeLogin(ctx context.Context, c echo.Context, email, ip string) {
 	total := a.throttle.RegisterFailure(email, ip)
 	if total == a.throttle.Policy().AccountThreshold {
 		a.logger.WarnContext(ctx, "conta bloqueada por tentativas de login",
 			"email_hash", auth.EmailHash(email), "ip", ip)
 	}
+	// Sem ator: quem falhou não chegou a ser ninguém. O alvo é o hash, nunca o endereço.
+	a.auditar(ctx, c, store.AuditEvent{
+		Acao: store.ActionLoginFailed,
+		Alvo: auth.EmailHash(email),
+	})
 }
 
 // endSession atende DELETE /api/v1/logout.
@@ -202,7 +241,8 @@ func (a *authenticator) changePassword(c echo.Context) error {
 		a.logger.ErrorContext(ctx, "falha ao gerar hash da nova senha", "error", err)
 		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível trocar a senha", "")
 	}
-	if err := a.users.UpdatePassword(ctx, usuario.ID, novoHash, false); err != nil {
+	// Troca da própria senha não está na lista auditada da ADR-018.
+	if err := a.users.UpdatePassword(ctx, usuario.ID, novoHash, false, nil); err != nil {
 		a.logger.ErrorContext(ctx, "falha ao gravar a nova senha", "error", err)
 		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível trocar a senha", "")
 	}

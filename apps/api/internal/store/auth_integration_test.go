@@ -140,7 +140,7 @@ func TestAuthRepositoryAgainstPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatalf("hash new password: %v", err)
 	}
-	if err := db.UpdatePassword(ctx, userID, newHash, false); err != nil {
+	if err := db.UpdatePassword(ctx, userID, newHash, false, nil); err != nil {
 		t.Fatalf("update password hash: %v", err)
 	}
 	updated, err := db.UserByEmail(ctx, "dona@escola.test")
@@ -180,13 +180,13 @@ func TestUserPasswordFlowAgainstPostgres(t *testing.T) {
 		t.Fatalf("new id: %v", err)
 	}
 	novo := User{ID: id.String(), Email: "nova@escola.test", Role: "atendente", MustChangePassword: true}
-	if err := db.CreateUser(ctx, novo, hash); err != nil {
+	if err := db.CreateUser(ctx, novo, hash, nil); err != nil {
 		t.Fatalf("create user: %v", err)
 	}
 
 	// E-mail repetido é unicidade do banco, não checagem de código.
 	repetido, _ := uuid.NewV7()
-	if err := db.CreateUser(ctx, User{ID: repetido.String(), Email: "nova@escola.test", Role: "admin", MustChangePassword: true}, hash); !errors.Is(err, ErrEmailInUse) {
+	if err := db.CreateUser(ctx, User{ID: repetido.String(), Email: "nova@escola.test", Role: "admin", MustChangePassword: true}, hash, nil); !errors.Is(err, ErrEmailInUse) {
 		t.Fatalf("email repetido deveria ser ErrEmailInUse, veio %v", err)
 	}
 
@@ -221,7 +221,7 @@ func TestUserPasswordFlowAgainstPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatalf("hash new password: %v", err)
 	}
-	if err := db.UpdatePassword(ctx, id.String(), novoHash, false); err != nil {
+	if err := db.UpdatePassword(ctx, id.String(), novoHash, false, nil); err != nil {
 		t.Fatalf("update password: %v", err)
 	}
 	apos, err := db.UserByID(ctx, id.String())

@@ -1,0 +1,149 @@
+package httpapi
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/rafabene/avantpro-prospecta/apps/api/internal/auth"
+	"github.com/rafabene/avantpro-prospecta/apps/api/internal/store"
+)
+
+// eventoDe acha o evento de uma ação no fake, do mais recente para o mais antigo.
+func eventoDe(bank *fakeBanco, acao string) (store.AuditEvent, bool) {
+	bank.mu.Lock()
+	defer bank.mu.Unlock()
+	for i := len(bank.auditoria) - 1; i >= 0; i-- {
+		if bank.auditoria[i].Acao == acao {
+			return bank.auditoria[i], true
+		}
+	}
+	return store.AuditEvent{}, false
+}
+
+func TestCadastroDeUsuarioGravaAuditoriaComMotivo(t *testing.T) {
+	bank := bankWithRole(t, "admin")
+	h := routerForTest(t, nil, sessionConfig(), bank)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
+
+	rec := login.enviar(h, http.MethodPost, "/api/v1/users",
+		`{"email":"nova@escola.test","role":"atendente","reason":"professora nova"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("esperava 201, veio %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	evento, ok := eventoDe(bank, store.ActionUserCreated)
+	if !ok {
+		t.Fatal("cadastro é ação privilegiada: precisa gravar auditoria")
+	}
+	if evento.Motivo != "professora nova" {
+		t.Fatalf("o motivo vai para a auditoria: %+v", evento)
+	}
+	if evento.AtorID != bank.user.ID {
+		t.Fatalf("o ator vem da sessão, não do corpo: %+v", evento)
+	}
+	if evento.Alvo == "" {
+		t.Fatal("auditoria sem alvo não diz sobre quem o ato foi")
+	}
+	if evento.RequestID == "" {
+		t.Fatal("auditoria precisa do request_id para cruzar com o log")
+	}
+}
+
+func TestResetDeSenhaGravaAuditoria(t *testing.T) {
+	bank := bankWithRole(t, "admin")
+	bank.byID = map[string]store.User{
+		"alvo-1": {ID: "alvo-1", Email: "alvo@escola.test", Role: "atendente", Active: true},
+	}
+	h := routerForTest(t, nil, sessionConfig(), bank)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
+
+	rec := login.enviar(h, http.MethodPost, "/api/v1/users/alvo-1/password", `{"reason":"esqueceu a senha"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("esperava 200, veio %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	evento, ok := eventoDe(bank, store.ActionUserPasswordReset)
+	if !ok {
+		t.Fatal("reset de senha é ação privilegiada: precisa gravar auditoria")
+	}
+	if evento.Alvo != "alvo-1" || evento.Motivo != "esqueceu a senha" {
+		t.Fatalf("evento inesperado: %+v", evento)
+	}
+}
+
+func TestNegativaGravaAuditoria(t *testing.T) {
+	bank := bankWithRole(t, "professora")
+	h := routerForTest(t, nil, sessionConfig(), bank)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
+
+	// Professora não gerencia usuário.
+	rec := login.enviar(h, http.MethodPost, "/api/v1/users",
+		`{"email":"nova@escola.test","role":"atendente","reason":"tentativa"}`)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("esperava 403, veio %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	evento, ok := eventoDe(bank, store.ActionForbidden)
+	if !ok {
+		t.Fatal("403 é evento auditado, não só log (padrão de segurança)")
+	}
+	if evento.Alvo != "/api/v1/users" {
+		t.Fatalf("o alvo diz o que foi tentado: %+v", evento)
+	}
+	if evento.AtorID != bank.user.ID {
+		t.Fatalf("o ator deveria ser quem tentou: %+v", evento)
+	}
+}
+
+func TestFalhaDeLoginGravaAuditoriaSemPII(t *testing.T) {
+	bank := bankWithRole(t, "admin")
+	h := routerForTest(t, nil, sessionConfig(), bank)
+
+	rec := sendRequest(h, http.MethodPost, "/api/v1/login",
+		loginBody(t, "dona@escola.test", "senha-errada-12345"), nil)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("esperava 401, veio %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	evento, ok := eventoDe(bank, store.ActionLoginFailed)
+	if !ok {
+		t.Fatal("falha de login é evento auditado")
+	}
+	if evento.AtorID != "" {
+		t.Fatalf("quem falhou não chegou a ser ninguém: %+v", evento)
+	}
+	if evento.Alvo != auth.EmailHash("dona@escola.test") {
+		t.Fatalf("o alvo é o hash do e-mail: %q", evento.Alvo)
+	}
+}
+
+// TestAuditoriaNaoGuardaPII varre tudo o que foi gravado: nenhum campo pode carregar o
+// e-mail em claro, e nenhum evento pode sair sem ação.
+func TestAuditoriaNaoGuardaPII(t *testing.T) {
+	bank := bankWithRole(t, "atendente")
+	h := routerForTest(t, nil, sessionConfig(), bank)
+
+	// Gera uma negativa e uma falha de login; a negativa usa um corpo com e-mail.
+	login := loginAs(t, h, "dona@escola.test", testPassword)
+	login.semCSRF(h, http.MethodPost, "/api/v1/users", `{"email":"nova@escola.test","role":"admin","reason":"x"}`)
+	sendRequest(h, http.MethodPost, "/api/v1/login", loginBody(t, "dona@escola.test", "senha-errada-12345"), nil)
+
+	bank.mu.Lock()
+	defer bank.mu.Unlock()
+	if len(bank.auditoria) == 0 {
+		t.Fatal("nada foi auditado: o teste passaria sem verificar nada")
+	}
+	for _, evento := range bank.auditoria {
+		if evento.Acao == "" {
+			t.Fatalf("evento sem ação: %+v", evento)
+		}
+		for campo, valor := range map[string]string{
+			"ator": evento.AtorID, "alvo": evento.Alvo, "motivo": evento.Motivo,
+		} {
+			if strings.Contains(valor, "@") || strings.Contains(valor, "escola.test") {
+				t.Fatalf("auditoria guardou e-mail em claro no %s: %q", campo, valor)
+			}
+		}
+	}
+}
