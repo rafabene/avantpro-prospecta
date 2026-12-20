@@ -115,7 +115,7 @@ func checkCredential(cfg *config.Config) error {
 	if cfg.ChannelProvider == "" {
 		return nil
 	}
-	if cfg.ChannelToken == "" || cfg.WebhookSecret == "" {
+	if cfg.ChannelToken == "" || len(cfg.WebhookSecrets) == 0 {
 		return errors.New("credencial do canal ausente")
 	}
 	return nil

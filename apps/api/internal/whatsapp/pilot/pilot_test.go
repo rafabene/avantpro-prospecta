@@ -67,16 +67,22 @@ func novoProvedorFalso(t *testing.T, respostas ...resposta) (*provedorFalso, str
 var momentoFixo = time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
 
 func novoPilot(t *testing.T, endereco string) *Pilot {
+	return novoPilotComSegredos(t, endereco, []string{segredoDoTeste})
+}
+
+// novoPilotComSegredos existe para o caso dos dois webhooks: o provedor emite um segredo por
+// webhook, e os dois entregam na mesma rota.
+func novoPilotComSegredos(t *testing.T, endereco string, segredos []string) *Pilot {
 	t.Helper()
 
 	adaptador, err := New(Config{
-		BaseURL:       endereco,
-		Token:         "ps_de_teste",
-		PhoneNumberID: "1099887766",
-		WebhookSecret: "segredo_de_teste",
-		MediaMaxBytes: 64,
-		Agora:         func() time.Time { return momentoFixo },
-		Dormir:        func(context.Context, time.Duration) error { return nil },
+		BaseURL:        endereco,
+		Token:          "ps_de_teste",
+		PhoneNumberID:  "1099887766",
+		WebhookSecrets: segredos,
+		MediaMaxBytes:  64,
+		Agora:          func() time.Time { return momentoFixo },
+		Dormir:         func(context.Context, time.Duration) error { return nil },
 	})
 	if err != nil {
 		t.Fatalf("montar o adaptador: %v", err)

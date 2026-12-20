@@ -48,7 +48,7 @@ func TestCanalExigeCredenciaisQuandoLigado(t *testing.T) {
 	if err == nil {
 		t.Fatal("canal ligado sem token deveria falhar")
 	}
-	for _, esperado := range []string{"WA_TOKEN", "WA_HMAC_SECRET", "WA_PHONE_NUMBER_ID", "WA_WABA_ID"} {
+	for _, esperado := range []string{"WA_TOKEN", "WA_HMAC_SECRETS", "WA_PHONE_NUMBER_ID", "WA_WABA_ID"} {
 		if !strings.Contains(err.Error(), esperado) {
 			t.Errorf("erro deveria citar %s: %v", esperado, err)
 		}

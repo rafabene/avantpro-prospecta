@@ -142,3 +142,25 @@ func TestNewExigeSegredoDoWebhook(t *testing.T) {
 		t.Fatal("sem segredo do webhook a montagem deveria falhar")
 	}
 }
+
+// O provedor emite **um segredo por webhook** (conversas e monitoramento), e os dois entregam na
+// mesma rota: a entrega assinada com qualquer um deles tem de passar — e uma de fora, não.
+func TestReceberAceitaQualquerSegredoDaLista(t *testing.T) {
+	adaptador := novoPilotComSegredos(t, "https://exemplo.test",
+		[]string{"segredo_de_conversas", "segredo_de_monitoramento"})
+	corpo := envelopeDeTeste("Boa tarde!")
+
+	for _, segredo := range []string{"segredo_de_conversas", "segredo_de_monitoramento"} {
+		cabecalho := http.Header{}
+		cabecalho.Set(cabecalhoAssinatura, assinar(corpo, segredo))
+		if _, err := adaptador.Receber(context.Background(), cabecalho, []byte(corpo)); err != nil {
+			t.Fatalf("o segredo %q deveria passar: %v", segredo, err)
+		}
+	}
+
+	cabecalho := http.Header{}
+	cabecalho.Set(cabecalhoAssinatura, assinar(corpo, "segredo_de_fora"))
+	if _, err := adaptador.Receber(context.Background(), cabecalho, []byte(corpo)); !errors.Is(err, whatsapp.ErrAssinaturaInvalida) {
+		t.Fatalf("assinatura de fora deveria ser recusada, veio %v", err)
+	}
+}

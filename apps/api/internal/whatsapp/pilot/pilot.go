@@ -63,14 +63,15 @@ type Config struct {
 	BaseURL       string
 	Token         string
 	PhoneNumberID string
-	WebhookSecret string
-	Timeout       time.Duration
-	MediaMaxBytes int64
-	Tentativas    int
-	Espera        time.Duration
-	Logger        *slog.Logger
-	Agora         func() time.Time
-	Dormir        func(ctx context.Context, d time.Duration) error
+	// WebhookSecrets são os segredos dos webhooks que entregam na nossa rota — um por webhook.
+	WebhookSecrets []string
+	Timeout        time.Duration
+	MediaMaxBytes  int64
+	Tentativas     int
+	Espera         time.Duration
+	Logger         *slog.Logger
+	Agora          func() time.Time
+	Dormir         func(ctx context.Context, d time.Duration) error
 }
 
 // Pilot fala com o provedor.
@@ -91,7 +92,7 @@ func New(cfg Config) (*Pilot, error) {
 	if cfg.PhoneNumberID == "" {
 		return nil, errors.New("pilot: id do número no provedor é obrigatório")
 	}
-	if cfg.WebhookSecret == "" {
+	if len(cfg.WebhookSecrets) == 0 {
 		return nil, errors.New("pilot: segredo do webhook é obrigatório")
 	}
 	if cfg.Timeout <= 0 {
