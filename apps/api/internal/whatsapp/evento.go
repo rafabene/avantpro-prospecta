@@ -16,13 +16,17 @@ type Evento struct {
 	Mensagens  []MensagemRecebida
 	// Ecos são as mensagens que saíram do número pelo app e voltaram pelo webhook: na
 	// coexistência, é o atendente respondendo no celular (ADR-016).
-	Ecos     []Eco
-	Statuses []StatusDeEnvio
+	Ecos []Eco
+	// AccountUpdates são os avisos de ciclo de vida da conta do número (`account_update`): o
+	// canal caiu, ou voltou.
+	AccountUpdates []AccountUpdate
+	Statuses       []StatusDeEnvio
 }
 
 // Vazio diz se a entrega não trouxe nada que o produto trate.
 func (e Evento) Vazio() bool {
-	return len(e.Mensagens) == 0 && len(e.Ecos) == 0 && len(e.Statuses) == 0
+	return len(e.Mensagens) == 0 && len(e.Ecos) == 0 && len(e.AccountUpdates) == 0 &&
+		len(e.Statuses) == 0
 }
 
 // Contato é quem está do outro lado da conversa: de quem a mensagem veio, ou para quem ela foi.
@@ -77,6 +81,28 @@ type Eco struct {
 	Midia     *MidiaRecebida
 	// Responde é o `wamid` da mensagem que esta responde, quando ela cita uma.
 	Responde string
+}
+
+// Estados da conexão do canal. "Canal" e "conexão" não estão no vocabulário do negócio, então o
+// identificador é de mecanismo — em inglês (ADR-021, `standards/glossario.md`).
+const (
+	ChannelConnected    = "connected"
+	ChannelDisconnected = "disconnected"
+)
+
+// AccountUpdate é o que o `account_update` da Meta conta: a conta do número mudou de estado. O
+// `Event` diz o que aconteceu (`PARTNER_REMOVED`, `PARTNER_ADDED`, `ACCOUNT_RECONNECTED`, …) e o
+// `Reason` diz **por quê** — e só vem na desconexão, no `disconnection_info`: sem ele,
+// `PRIMARY_INACTIVITY` (volta quando abrirem o app) e `ACCOUNT_DISCONNECTED` (acabou) ficam
+// iguais, que é o erro que o runbook manda evitar.
+type AccountUpdate struct {
+	Event       string
+	Reason      string
+	InitiatedBy string
+	// WABA é o `waba_info.waba_id`: é o alvo do registro, e **não** o telefone — a auditoria
+	// não guarda telefone (ADR-019).
+	WABA string
+	When time.Time
 }
 
 // MidiaRecebida é o anexo que chegou. Os bytes não vêm no evento: quem baixa é `BaixarMidia`,

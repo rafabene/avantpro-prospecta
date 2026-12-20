@@ -74,6 +74,14 @@ func (a *authenticator) receberWebhook(canal *Canal) echo.HandlerFunc {
 			// entrega, então repetir não duplica efeito.
 			return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível processar a entrega", "")
 		}
+
+		// O aviso de conta é operação, e não bastam a trilha e o relatório: ele aparece no log com
+		// nível de quem precisa olhar. Sem conteúdo de conversa — evento e motivo são fatos do
+		// canal, e o telefone não entra (ADR-019).
+		for _, aviso := range evento.AccountUpdates {
+			a.logger.WarnContext(ctx, "aviso de conta do canal",
+				"event", aviso.Event, "reason", aviso.Reason, "initiated_by", aviso.InitiatedBy)
+		}
 		return c.NoContent(http.StatusOK)
 	}
 }

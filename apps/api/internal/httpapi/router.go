@@ -28,6 +28,7 @@ type Banco interface {
 	HealthChecker
 	Users
 	Auditoria
+	CanalEstado
 	auth.SessionRepository
 }
 
@@ -84,6 +85,10 @@ func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authen
 		{
 			metodo: http.MethodGet, caminho: "/health/ready", handler: readyHandler(cfg, log, db),
 			acesso: acessoPublico, // sonda de prontidão do orquestrador: responde sem sessão e com o banco fora
+		},
+		{
+			metodo: http.MethodGet, caminho: "/health/channel", handler: canalHandler(log, db),
+			acesso: acessoPublico, // relatorio do canal: quem olha e a operacao, sem sessao, e nao ha dado de pessoa na resposta
 		},
 		{
 			metodo: http.MethodGet, caminho: "/api/openapi.json", handler: specHandler,

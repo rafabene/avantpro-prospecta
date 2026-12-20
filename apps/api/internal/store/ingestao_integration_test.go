@@ -420,7 +420,7 @@ func TestMigracaoDoCanalAplicaReverteEReaplica(t *testing.T) {
 	if err := Aplicar(ctx, dsn, base, "up"); err != nil {
 		t.Fatalf("up: %v", err)
 	}
-	for _, tabela := range []string{"contato", "conversa", "mensagem"} {
+	for _, tabela := range []string{"contato", "conversa", "mensagem", "channel"} {
 		if !existsTable(t, ctx, dsn, tabela) {
 			t.Fatalf("o `up` deveria criar %s", tabela)
 		}
@@ -429,35 +429,128 @@ func TestMigracaoDoCanalAplicaReverteEReaplica(t *testing.T) {
 		t.Fatal("o `up` deveria criar a coluna mensagem.origem")
 	}
 
-	// `down` reverte **uma** migração: a última é a da origem, e as tabelas do canal ficam de pé.
+	// `down` reverte **uma** migração: a última é a do estado do canal, e o que ela alterou
+	// (nada) e o que veio antes (as tabelas do canal) ficam de pé.
 	if err := Aplicar(ctx, dsn, base, "down"); err != nil {
-		t.Fatalf("down da origem: %v", err)
+		t.Fatalf("down do estado do canal: %v", err)
 	}
-	if existsColumn(t, ctx, dsn, "mensagem", "origem") {
-		t.Fatal("o `down` deveria derrubar mensagem.origem")
+	if existsTable(t, ctx, dsn, "channel") {
+		t.Fatal("o `down` deveria derrubar channel")
 	}
-	if !existsTable(t, ctx, dsn, "mensagem") {
-		t.Fatal("reverter a última migração não pode derrubar a tabela que ela alterou")
+	if !existsTable(t, ctx, dsn, "mensagem") || !existsColumn(t, ctx, dsn, "mensagem", "origem") {
+		t.Fatal("reverter a última migração não pode derrubar o que veio antes")
 	}
 
-	// A segunda reverte a criação das tabelas do canal.
-	if err := Aplicar(ctx, dsn, base, "down"); err != nil {
-		t.Fatalf("down do canal: %v", err)
-	}
-	for _, tabela := range []string{"contato", "conversa", "mensagem"} {
-		if existsTable(t, ctx, dsn, tabela) {
-			t.Fatalf("o `down` deveria derrubar %s", tabela)
+	// Segue revertendo uma a uma até as tabelas do canal sumirem — sem contar quantas são, que é
+	// o que faz este teste sobreviver à próxima migração. A cada passo, o que veio **antes** do
+	// canal tem de continuar de pé.
+	for passo := 0; existsTable(t, ctx, dsn, "mensagem"); passo++ {
+		if passo > 10 {
+			t.Fatal("o `down` não chegou às tabelas do canal")
+		}
+		if err := Aplicar(ctx, dsn, base, "down"); err != nil {
+			t.Fatalf("down %d: %v", passo+1, err)
+		}
+		if !existsTable(t, ctx, dsn, "app_user") {
+			t.Fatal("reverter as migrações do canal não pode derrubar app_user")
 		}
 	}
-	// O que veio antes continua de pé.
-	if !existsTable(t, ctx, dsn, "app_user") {
-		t.Fatal("o `down` do canal não pode derrubar app_user")
+	if existsColumn(t, ctx, dsn, "mensagem", "origem") {
+		t.Fatal("o `down` deveria levar a coluna junto com a tabela")
 	}
 
 	if err := Aplicar(ctx, dsn, base, "up"); err != nil {
 		t.Fatalf("reaplicar: %v", err)
 	}
-	if !existsTable(t, ctx, dsn, "mensagem") || !existsColumn(t, ctx, dsn, "mensagem", "origem") {
+	if !existsTable(t, ctx, dsn, "channel") || !existsColumn(t, ctx, dsn, "mensagem", "origem") {
 		t.Fatal("reaplicar deveria recriar o canal inteiro")
+	}
+}
+
+// O `account_update` move o estado do canal e vira registro na trilha — os dois na mesma
+// transação, porque estado sem a prova dele seria um "desconectado" que ninguém audita.
+func TestAccountUpdateMoveOEstadoDoCanal(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+
+	aviso := func(evento, motivo, iniciado string) whatsapp.Evento {
+		return whatsapp.Evento{
+			RecebidoEm: instanteDoTeste,
+			AccountUpdates: []whatsapp.AccountUpdate{{
+				Event: evento, Reason: motivo, InitiatedBy: iniciado,
+				WABA: "980198427658004", When: instanteDoTeste,
+			}},
+		}
+	}
+
+	// O silêncio não é "conectado".
+	if _, conhecido, err := db.EstadoDoCanal(ctx); err != nil || conhecido {
+		t.Fatalf("sem aviso nenhum: conhecido=%v err=%v", conhecido, err)
+	}
+
+	if err := db.IngerirEvento(ctx, aviso("PARTNER_REMOVED", "PRIMARY_INACTIVITY", "SYSTEM")); err != nil {
+		t.Fatalf("desconexão: %v", err)
+	}
+	estado, conhecido, err := db.EstadoDoCanal(ctx)
+	if err != nil || !conhecido {
+		t.Fatalf("ler o estado: conhecido=%v err=%v", conhecido, err)
+	}
+	// O motivo é o que separa o que volta do que acabou: sem ele, PRIMARY_INACTIVITY e
+	// ACCOUNT_DISCONNECTED ficariam iguais.
+	if estado.State != whatsapp.ChannelDisconnected || estado.Reason != "PRIMARY_INACTIVITY" ||
+		estado.InitiatedBy != "SYSTEM" || estado.Event != "PARTNER_REMOVED" {
+		t.Fatalf("estado do canal: %+v", estado)
+	}
+
+	// Evento que a doc não define como conexão **não** move o estado — mas fica registrado.
+	if err := db.IngerirEvento(ctx, aviso("ACCOUNT_RESTRICTION", "", "")); err != nil {
+		t.Fatalf("restrição: %v", err)
+	}
+	if estado, _, _ := db.EstadoDoCanal(ctx); estado.State != whatsapp.ChannelDisconnected {
+		t.Fatalf("evento que não é de conexão moveu o estado: %+v", estado)
+	}
+
+	// E a volta.
+	if err := db.IngerirEvento(ctx, aviso("ACCOUNT_RECONNECTED", "", "")); err != nil {
+		t.Fatalf("reconexão: %v", err)
+	}
+	if estado, _, _ := db.EstadoDoCanal(ctx); estado.State != whatsapp.ChannelConnected {
+		t.Fatalf("o canal voltou: %+v", estado)
+	}
+
+	// A trilha: um registro por aviso, com o evento no motivo e o **waba** como alvo — a
+	// auditoria não guarda telefone (ADR-019).
+	linhas, err := db.Pool.Query(ctx, `
+		select action, target, reason from audit_log
+		where action in ('channel_disconnected', 'channel_connected', 'channel_account_update')
+		order by id`)
+	if err != nil {
+		t.Fatalf("ler a trilha: %v", err)
+	}
+	defer linhas.Close()
+
+	quero := []struct{ acao, motivo string }{
+		{"channel_disconnected", "PARTNER_REMOVED PRIMARY_INACTIVITY, iniciado por SYSTEM"},
+		{"channel_account_update", "ACCOUNT_RESTRICTION"},
+		{"channel_connected", "ACCOUNT_RECONNECTED"},
+	}
+	vistos := 0
+	for linhas.Next() {
+		var acao, alvo, motivo string
+		if err := linhas.Scan(&acao, &alvo, &motivo); err != nil {
+			t.Fatalf("ler a linha: %v", err)
+		}
+		if vistos >= len(quero) {
+			t.Fatalf("registro a mais na trilha: %q", acao)
+		}
+		if acao != quero[vistos].acao || motivo != quero[vistos].motivo {
+			t.Fatalf("registro %d: veio %q / %q", vistos, acao, motivo)
+		}
+		if alvo != "980198427658004" {
+			t.Fatalf("o alvo é o waba, e não o telefone: %q", alvo)
+		}
+		vistos++
+	}
+	if vistos != len(quero) {
+		t.Fatalf("esperava %d registros, veio %d", len(quero), vistos)
 	}
 }

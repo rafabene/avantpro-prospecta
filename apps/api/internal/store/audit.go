@@ -29,6 +29,12 @@ const (
 	// o padrão de integração manda auditar falha de assinatura de webhook. Sem ator — quem
 	// entrega não é usuário nosso — e o alvo é a origem da conexão.
 	ActionWebhookSignatureInvalid = "webhook_signature_invalid"
+	// O ciclo de vida da conta do número: a conexão caiu, voltou, ou mudou por um evento que não
+	// é de conexão (restrição, verificação). Três ações porque são três leituras diferentes na
+	// trilha — e a que não move o estado também interessa a quem opera.
+	ActionChannelDisconnected  = "channel_disconnected"
+	ActionChannelConnected     = "channel_connected"
+	ActionChannelAccountUpdate = "channel_account_update"
 )
 
 // AuditEvent é o que a auditoria guarda: ato, alvo e motivo (ADR-018, ADR-019). Não cabe
