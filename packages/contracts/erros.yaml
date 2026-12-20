@@ -176,6 +176,13 @@ catalogo:
     retry: false
     quando: registro mudou desde a leitura
 
+  # ---- Entrega do canal
+  - code: PAYLOAD_TOO_LARGE
+    dominio: dados
+    http: 413
+    retry: false
+    quando: corpo acima do limite que a rota aceita
+
   # ---- Falha interna
   - code: INTERNAL
     dominio: interno

@@ -15,6 +15,10 @@ import (
 
 // tabelaDeTeste monta a tabela como o NewRouter monta: o teste precisa olhar a declaração,
 // não a rota registrada.
+//
+// A tabela vem com canal e processador para que a rota do webhook **entre** nela: a declaração
+// dela também precisa ser conferida contra o contrato, e rota que o teste não vê é rota que
+// ninguém confere.
 func tabelaDeTeste(t *testing.T) []rota {
 	t.Helper()
 	bank := bankWithUser(t)
@@ -27,7 +31,8 @@ func tabelaDeTeste(t *testing.T) []rota {
 		duration: 168 * time.Hour,
 		logger:   log,
 	}
-	return tabelaDeRotas(sessionConfig(), log, bank, authn)
+	canal := &Canal{Recebedor: &recebedorFalso{}, Processador: &processadorFalso{}}
+	return tabelaDeRotas(sessionConfig(), log, bank, authn, canal)
 }
 
 func TestTodaRotaDeclaraAcesso(t *testing.T) {

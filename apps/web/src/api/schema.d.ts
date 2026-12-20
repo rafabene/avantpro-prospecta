@@ -184,7 +184,7 @@ export interface paths {
         put?: never;
         /**
          * Evento recebido do provedor
-         * @description Responde 200 em menos de 5 s; processamento é assíncrono. Assinatura validada por HMAC do corpo cru.
+         * @description Assinatura validada por HMAC do corpo cru, comparada em tempo constante. A entrega é processada na requisição: o 200 significa gravado, não prometido. O que é lento — a reação, com bot, IA e envio — não acontece aqui. Evento que o produto não trata responde 200 com log; falha nossa responde 5xx, e o provedor repete.
          */
         post: operations["receiveWebhookEvent"];
         delete?: never;
@@ -561,7 +561,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Evento aceito ou ignorado */
+            /** @description Evento aceito e processado, ou evento que o produto não trata */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -569,6 +569,7 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
         };
     };
 }

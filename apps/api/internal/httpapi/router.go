@@ -32,7 +32,7 @@ type Banco interface {
 }
 
 // NewRouter devolve o Echo configurado.
-func NewRouter(cfg *config.Config, log *slog.Logger, db Banco) *echo.Echo {
+func NewRouter(cfg *config.Config, log *slog.Logger, db Banco, canal *Canal) *echo.Echo {
 	e := echo.New()
 	e.HideBanner = true
 	e.HidePort = true
@@ -62,7 +62,7 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db Banco) *echo.Echo {
 		origemPermitida: cfg.CORSOrigin,
 	}
 
-	registrarRotas(e, authn, cfg, tabelaDeRotas(cfg, log, db, authn))
+	registrarRotas(e, authn, cfg, tabelaDeRotas(cfg, log, db, authn, canal))
 
 	return e
 }
@@ -70,7 +70,7 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db Banco) *echo.Echo {
 // tabelaDeRotas é a superfície da API em dados: método, caminho, handler e quem alcança.
 // Quem não está aqui não responde — por isso rota nova que esqueça a declaração não vira
 // porta aberta, e o teste da tabela acusa antes do merge.
-func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authenticator) []rota {
+func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authenticator, canal *Canal) []rota {
 	front := webui.NewHandler()
 
 	// Cada linha declara o próprio acesso, e o porquê vai **na linha** — quem lê uma só não
@@ -123,6 +123,18 @@ func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authen
 			metodo: http.MethodPost, caminho: "/api/v1/users/:id/password", handler: authn.resetUserPassword,
 			acesso: acessoPorPapel, papeis: []role{roleAdmin}, // resetar a senha de outra pessoa é gerenciar usuário: só admin (ADR-018)
 		},
+	}
+
+	// A entrega do provedor entra só quando houver quem a processe: aceitar entrega que
+	// ninguém processa seria `200` mentiroso, e o provedor não repete o que ele acha aceito.
+	// Quem liga esta rota é a ingestão (#40).
+	if canal != nil && canal.Processador != nil {
+		rotas = append(rotas, rota{
+			metodo: http.MethodPost, caminho: "/webhooks/whatsapp", handler: authn.receberWebhook(canal),
+			// entrega do provedor: não há sessão a exigir aqui, e a porta é a assinatura HMAC do
+			// corpo cru — não o CSRF, que é de navegador, nem `Origin`, que ele não manda
+			acesso: acessoPublico,
+		})
 	}
 
 	// Rota de API inexistente responde 404 no formato de erro **sem** passar pelo front: o

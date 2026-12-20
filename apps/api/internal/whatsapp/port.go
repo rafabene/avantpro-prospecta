@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"time"
 )
 
@@ -168,4 +169,45 @@ type ProviderError struct {
 
 func (e *ProviderError) Error() string {
 	return fmt.Sprintf("canal recusou %d %s: %s", e.Status, e.Codigo, e.Mensagem)
+}
+
+// Erros do lado de entrada.
+var (
+	ErrAssinaturaInvalida = errors.New("assinatura da entrega não confere")
+	ErrEventoDesconhecido = errors.New("evento não tratado")
+	// Payload malformado é recusa definitiva: repetir não conserta. A rota responde `200` com
+	// `warn`, e não `5xx`, para não gastar as tentativas do provedor com o que não vai mudar.
+	ErrPayloadInvalido = errors.New("payload da entrega inválido")
+)
+
+// Entrega é uma entrega do provedor **já validada**: o corpo cru, como foi assinado, e a chave
+// que diz qual entrega é. Não há interpretação aqui — quem conhece os eventos é o domínio.
+//
+// Processar na requisição, e não depois, é deliberado: guardar o corpo cru para processar mais
+// tarde seria guardar conteúdo de mensagem em repouso, que é dado pessoal sem base para isso
+// (ADR-019). O que sai da requisição é a **reação** — bot, IA e envio —, porque ela amarra o
+// aceite a terceiros.
+type Entrega struct {
+	// Chave identifica a entrega, para a dedupe do "ao menos uma vez". Vem do
+	// `Idempotency-Key` da entrega quando o provedor manda; vazia quando não manda, e aí quem
+	// deduplica é a ingestão, pelos ids que o evento nomeia.
+	Chave      string
+	Corpo      []byte
+	RecebidoEm time.Time
+}
+
+// Recebedor é o lado de entrada do canal: valida a entrega e devolve o corpo cru.
+// A assinatura — algoritmo, cabeçalho e segredo — é do adaptador, não de quem serve a rota.
+type Recebedor interface {
+	Receber(ctx context.Context, cabecalho http.Header, corpo []byte) (Entrega, error)
+}
+
+// Processador consome a entrega validada. É o domínio: normaliza o envelope, grava o efeito e
+// devolve ErrEventoDesconhecido quando o evento não é tratado — que a rota traduz em `200` com
+// log, como manda o contrato do webhook.
+//
+// Duas entregas da mesma Chave podem chegar (a entrega é "ao menos uma vez"): quem deduplica é
+// ele, na mesma transação em que grava o efeito.
+type Processador interface {
+	Processar(ctx context.Context, entrega Entrega) error
 }

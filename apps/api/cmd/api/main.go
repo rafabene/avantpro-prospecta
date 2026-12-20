@@ -18,6 +18,7 @@ import (
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/httpapi"
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/logging"
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/store"
+	"github.com/rafabene/avantpro-prospecta/apps/api/internal/whatsapp/pilot"
 )
 
 func main() {
@@ -85,7 +86,26 @@ func run() error {
 	}
 	cancelPing()
 
-	router := httpapi.NewRouter(cfg, log, db)
+	// Canal ligado: o adaptador é montado da configuração validada, e é **aqui**, na raiz de
+	// composição, que o provedor é conhecido — nenhum pacote de negócio importa o adaptador.
+	// A rota do webhook entra quando houver quem processe a entrega: sem `Processador`, aceitar
+	// entrega seria `200` mentiroso, então ela fica desligada até a ingestão (#40) existir.
+	var canal *httpapi.Canal
+	if cfg.ChannelProvider != "" {
+		adaptador, err := pilot.New(pilot.Config{
+			Token:         cfg.ChannelToken,
+			PhoneNumberID: cfg.PhoneNumberID,
+			WebhookSecret: cfg.WebhookSecret,
+			MediaMaxBytes: cfg.MediaMaxBytes,
+			Logger:        log,
+		})
+		if err != nil {
+			return fmt.Errorf("montar o adaptador do canal: %w", err)
+		}
+		canal = &httpapi.Canal{Recebedor: adaptador}
+	}
+
+	router := httpapi.NewRouter(cfg, log, db, canal)
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
