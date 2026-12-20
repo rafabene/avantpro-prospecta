@@ -17,7 +17,10 @@ import Entrada from "./telas/Entrada";
 function Guarda() {
   const sessao = useSessao();
 
-  if (sessao.isPending) {
+  // Enquanto a resposta **não é fresca**, não se decide: decidir com o valor antigo foi o que
+  // devolveu ao login logo depois de entrar. `isPending` cobre a primeira pergunta; `isFetching`,
+  // a repetição.
+  if (sessao.isPending || sessao.isFetching) {
     return <TelaDeEspera />;
   }
   if (sessao.isError) {

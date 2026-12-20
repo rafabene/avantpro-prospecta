@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { trocarSenha } from "../api/client";
+import { quemSouEu, trocarSenha } from "../api/client";
 
 /**
  * A troca obrigatória do primeiro acesso. A guarda de rota não deixa **nada** mais aparecer
@@ -30,7 +30,7 @@ export default function TrocaDeSenha() {
       setErro(textoDoErro(resultado.codigo));
       return;
     }
-    await cache.invalidateQueries({ queryKey: ["sessao"] });
+    await cache.fetchQuery({ queryKey: ["sessao"], queryFn: quemSouEu });
     navegar("/login", { replace: true });
   }
 

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { entrar } from "../api/client";
+import { entrar, quemSouEu } from "../api/client";
 
 /**
  * A tela de entrada. O texto do erro é **um só** para e-mail inexistente e senha errada — a API
@@ -28,9 +28,10 @@ export default function Login() {
       setErro(textoDoErro(resultado.codigo));
       return;
     }
-    // A sessão mudou: a guarda de rota decide o destino a partir do `/me`, e não da resposta do
-    // login (que não tem corpo). Invalidar aqui é o que faz a guarda perguntar de novo.
-    await cache.invalidateQueries({ queryKey: ["sessao"] });
+    // A sessão mudou, e quem diz para onde ir é o `/me` — o login não tem corpo. Ele é buscado
+    // **aqui**, antes de navegar: invalidar e sair navegando faz a guarda decidir com o valor
+    // antigo do cache (que era "sem sessão") e devolver ao login antes de a resposta chegar.
+    await cache.fetchQuery({ queryKey: ["sessao"], queryFn: quemSouEu });
     navegar("/", { replace: true });
   }
 

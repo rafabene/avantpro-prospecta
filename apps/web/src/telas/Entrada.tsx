@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { sair } from "../api/client";
+import { quemSouEu, sair } from "../api/client";
 import { useSessao } from "../sessao";
 
 /**
@@ -14,8 +14,9 @@ export default function Entrada() {
 
   async function encerrar() {
     await sair();
-    // Sair encerra a sessão na hora; a guarda de rota só sabe disso se a pergunta for refeita.
-    await cache.invalidateQueries({ queryKey: ["sessao"] });
+    // Sair encerra a sessão na hora. A pergunta é refeita **antes** de navegar, pelo mesmo motivo
+    // do login: a guarda não pode decidir com o valor antigo.
+    await cache.fetchQuery({ queryKey: ["sessao"], queryFn: quemSouEu });
     navegar("/login", { replace: true });
   }
 

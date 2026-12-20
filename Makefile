@@ -162,6 +162,13 @@ db-down: ## Derruba o Postgres local
 migrate-up: ## Aplica as migrações embutidas
 	cd $(API_DIR) && go run ./cmd/migrate up
 
+# O bootstrap não é rota: criar o primeiro usuário é ato deliberado de operação (ADR-018), e
+# este alvo é o caminho. A senha temporária aparece uma vez, e a troca é obrigatória no acesso.
+.PHONY: user-create
+user-create: ## Cria o primeiro usuário (EMAIL=... [ROLE=admin]) e imprime a senha temporária
+	@if [ -z "$(EMAIL)" ]; then echo "informe o e-mail: make user-create EMAIL=ana@escola.test"; exit 1; fi
+	cd $(API_DIR) && go run ./cmd/useradd -email "$(EMAIL)" -role "$(or $(ROLE),admin)"
+
 .PHONY: migrate-down
 migrate-down: ## Reverte a última migração
 	cd $(API_DIR) && go run ./cmd/migrate down
