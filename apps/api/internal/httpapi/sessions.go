@@ -40,6 +40,7 @@ type Users interface {
 	UserByID(ctx context.Context, id string) (store.User, error)
 	CreateUser(ctx context.Context, u store.User, passwordHash string, auditoria *store.AuditEvent) error
 	UpdatePassword(ctx context.Context, userID, passwordHash string, mustChangePassword bool, auditoria *store.AuditEvent) error
+	ChangePassword(ctx context.Context, userID, passwordHash string, mustChangePassword bool, auditoria *store.AuditEvent) error
 }
 
 // Auditoria é o que a API grava para prova: ato, alvo e motivo, sem PII.
@@ -241,15 +242,22 @@ func (a *authenticator) changePassword(c echo.Context) error {
 		a.logger.ErrorContext(ctx, "falha ao gerar hash da nova senha", "error", err)
 		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível trocar a senha", "")
 	}
-	// Troca da própria senha não está na lista auditada da ADR-018.
-	if err := a.users.UpdatePassword(ctx, usuario.ID, novoHash, false, nil); err != nil {
-		a.logger.ErrorContext(ctx, "falha ao gravar a nova senha", "error", err)
-		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível trocar a senha", "")
+	// Troca forçada e troca comum são ações distintas: só a primeira prova que a senha
+	// temporária foi substituída — o controle que a ADR-018 exige.
+	acao := store.ActionPasswordChanged
+	if sessao.MustChangePassword {
+		acao = store.ActionFirstAccessPasswordChanged
 	}
+	evento := eventoComContexto(c, store.AuditEvent{
+		AtorID: usuario.ID,
+		Acao:   acao,
+		Alvo:   usuario.ID,
+	})
 
-	// Troca de senha revoga todas as sessões, inclusive esta: o cliente volta ao login.
-	if err := a.sessions.RevokeAllForUser(ctx, usuario.ID); err != nil {
-		a.logger.ErrorContext(ctx, "falha ao revogar sessões após troca de senha", "error", err)
+	// Gravar a senha, revogar todas as sessões (inclusive esta) e registrar a prova são uma
+	// transação: senha trocada com sessão viva é a troca que não aconteceu.
+	if err := a.users.ChangePassword(ctx, usuario.ID, novoHash, false, &evento); err != nil {
+		a.logger.ErrorContext(ctx, "falha ao trocar a senha", "error", err)
 		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível trocar a senha", "")
 	}
 

@@ -57,6 +57,40 @@ func (p *Postgres) UserByID(ctx context.Context, id string) (User, error) {
 	return u, nil
 }
 
+// ChangePassword troca a senha, revoga **todas** as sessões do usuário e registra a
+// auditoria numa transação só. Senha trocada com sessão viva é a troca que não aconteceu, e
+// ato sem prova não existe: falha em qualquer passo desfaz os outros.
+func (p *Postgres) ChangePassword(ctx context.Context, userID, passwordHash string, mustChangePassword bool, auditoria *AuditEvent) error {
+	tx, err := p.Pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	tag, err := tx.Exec(ctx, `
+		update app_user
+		set password_hash = $2, must_change_password = $3
+		where id = $1`,
+		userID, passwordHash, mustChangePassword)
+	if err != nil {
+		return fmt.Errorf("change password: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+
+	if _, err := tx.Exec(ctx, `delete from session where user_id = $1`, userID); err != nil {
+		return fmt.Errorf("revoke sessions: %w", err)
+	}
+
+	if auditoria != nil {
+		if err := registrarAuditoria(ctx, tx, *auditoria); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
 // CreateUser insere o usuário já com senha temporária e troca obrigatória, e grava a
 // auditoria **na mesma transação**: ato sem prova não existe, então auditoria que falha
 // desfaz o cadastro. E-mail repetido vem do banco como ErrEmailInUse, para o handler
@@ -88,9 +122,8 @@ func (p *Postgres) CreateUser(ctx context.Context, u User, passwordHash string, 
 	return tx.Commit(ctx)
 }
 
-// UpdatePassword grava o hash e a marca de troca obrigatória. A senha em claro nunca chega
-// a esta camada; `mustChange` é `true` no cadastro/reset e `false` depois da troca.
-// `auditoria` nula é troca sem registro: rehash no login e troca da própria senha.
+// UpdatePassword grava só o hash e a marca de troca obrigatória — é o rehash no login, que
+// não muda a senha e por isso não revoga sessão nenhuma.
 func (p *Postgres) UpdatePassword(ctx context.Context, userID, passwordHash string, mustChangePassword bool, auditoria *AuditEvent) error {
 	tx, err := p.Pool.Begin(ctx)
 	if err != nil {

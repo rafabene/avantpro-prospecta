@@ -74,6 +74,48 @@ func TestResetDeSenhaGravaAuditoria(t *testing.T) {
 	}
 }
 
+func TestTrocaDeSenhaGravaAuditoria(t *testing.T) {
+	bank := bankWithRole(t, "admin")
+	h := routerForTest(t, nil, sessionConfig(), bank)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
+
+	rec := login.enviar(h, http.MethodPut, "/api/v1/users/me/password",
+		`{"current_password":"`+testPassword+`","password":"`+senhaNovaValida+`"}`)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("esperava 204, veio %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	evento, ok := eventoDe(bank, store.ActionPasswordChanged)
+	if !ok {
+		t.Fatal("troca de senha precisa de linha do tempo")
+	}
+	if evento.AtorID != bank.user.ID || evento.Alvo != bank.user.ID {
+		t.Fatalf("quem troca é o ator e o alvo: %+v", evento)
+	}
+}
+
+// A troca do primeiro acesso é ação própria: é ela que prova que a senha temporária foi
+// substituída — o controle que a ADR-018 exige.
+func TestTrocaNoPrimeiroAcessoGravaAcaoPropria(t *testing.T) {
+	bank := bankWithRole(t, "admin")
+	bank.user.MustChangePassword = true
+	h := routerForTest(t, nil, sessionConfig(), bank)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
+
+	rec := login.enviar(h, http.MethodPut, "/api/v1/users/me/password",
+		`{"current_password":"`+testPassword+`","password":"`+senhaNovaValida+`"}`)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("esperava 204, veio %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	if _, ok := eventoDe(bank, store.ActionFirstAccessPasswordChanged); !ok {
+		t.Fatal("troca forçada precisa de ação própria: é a prova do controle")
+	}
+	if _, ok := eventoDe(bank, store.ActionPasswordChanged); ok {
+		t.Fatal("troca forçada não é troca comum")
+	}
+}
+
 func TestNegativaGravaAuditoria(t *testing.T) {
 	bank := bankWithRole(t, "professora")
 	h := routerForTest(t, nil, sessionConfig(), bank)

@@ -145,6 +145,70 @@ func TestAcaoPrivilegiadaEAuditoriaSaoAtomicas(t *testing.T) {
 	}
 }
 
+// A troca de senha é uma unidade: senha, revogação das sessões e prova. Provando isso com
+// auditoria inválida, nenhuma das três pode ter acontecido.
+func TestTrocaDeSenhaEAuditoriaSaoAtomicas(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+
+	dsn := startPostgres(t)
+	if err := Aplicar(ctx, dsn, Migracoes(), "up"); err != nil {
+		t.Fatalf("apply migrations: %v", err)
+	}
+	db, err := Connect(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect pool: %v", err)
+	}
+	defer db.Close()
+
+	antiga := "senha-antiga-123456"
+	hashAntigo, err := auth.HashPassword(antiga)
+	if err != nil {
+		t.Fatalf("hash: %v", err)
+	}
+	id, _ := uuid.NewV7()
+	if _, err := db.Pool.Exec(ctx, `
+		insert into app_user (id, email, password_hash, role, active)
+		values ($1, $2, $3, 'admin', true)`, id.String(), "dona@escola.test", hashAntigo); err != nil {
+		t.Fatalf("insert user: %v", err)
+	}
+
+	// Uma sessão viva: ela é o que a troca precisa derrubar.
+	if err := db.CreateSession(ctx, auth.Session{
+		ID: uuid.Must(uuid.NewV7()).String(), UserID: id.String(),
+		Role: "admin", TokenHash: "hash-de-teste", CSRFHash: "csrf-de-teste",
+		CreatedAt: time.Now(), LastSeenAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour),
+	}); err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+
+	hashNovo, _ := auth.HashPassword("senha-nova-123456")
+	atorInexistente, _ := uuid.NewV7()
+	evento := AuditEvent{
+		AtorID: atorInexistente.String(), Acao: ActionPasswordChanged, Alvo: id.String(),
+	}
+	if err := db.ChangePassword(ctx, id.String(), hashNovo, false, &evento); err == nil {
+		t.Fatal("auditoria inválida deveria falhar")
+	}
+
+	// A senha não mudou...
+	depois, err := db.UserByID(ctx, id.String())
+	if err != nil {
+		t.Fatalf("reload user: %v", err)
+	}
+	if !auth.VerifyPassword(antiga, depois.PasswordHash) {
+		t.Fatal("a senha não deveria ter mudado")
+	}
+	// ...e a sessão continua viva: era exatamente o defeito de a revogação ficar fora.
+	var sessoes int
+	if err := db.Pool.QueryRow(ctx, `select count(*) from session where user_id = $1`, id.String()).Scan(&sessoes); err != nil {
+		t.Fatalf("contar sessões: %v", err)
+	}
+	if sessoes != 1 {
+		t.Fatalf("a sessão deveria continuar, restam %d", sessoes)
+	}
+}
+
 // Caminho feliz: com ator válido, ato e prova entram juntos.
 func TestCadastroComAuditoriaGravaOsDois(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)

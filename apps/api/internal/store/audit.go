@@ -13,8 +13,12 @@ import (
 const (
 	ActionUserCreated       = "user_created"
 	ActionUserPasswordReset = "user_password_reset"
-	ActionLoginFailed       = "login_failed"
-	ActionForbidden         = "forbidden"
+	// Duas ações, não uma: a troca do primeiro acesso é a prova de que a senha temporária
+	// foi substituída — o controle que a ADR-018 exige e que, sem registro, ninguém prova.
+	ActionPasswordChanged            = "password_changed"
+	ActionFirstAccessPasswordChanged = "first_access_password_changed"
+	ActionLoginFailed                = "login_failed"
+	ActionForbidden                  = "forbidden"
 )
 
 // AuditEvent é o que a auditoria guarda: ato, alvo e motivo (ADR-018, ADR-019). Não cabe

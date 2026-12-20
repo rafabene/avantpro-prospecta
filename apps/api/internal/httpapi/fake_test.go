@@ -109,6 +109,15 @@ func (f *fakeBanco) UpdatePassword(_ context.Context, userID, passwordHash strin
 	return nil
 }
 
+// ChangePassword imita o real: troca, derruba as sessões do usuário e registra, no mesmo
+// passo.
+func (f *fakeBanco) ChangePassword(ctx context.Context, userID, passwordHash string, mustChangePassword bool, auditoria *store.AuditEvent) error {
+	if err := f.UpdatePassword(ctx, userID, passwordHash, mustChangePassword, auditoria); err != nil {
+		return err
+	}
+	return f.DeleteUserSessions(ctx, userID)
+}
+
 func (f *fakeBanco) CreateSession(_ context.Context, s auth.Session) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
