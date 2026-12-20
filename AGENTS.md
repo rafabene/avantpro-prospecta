@@ -32,7 +32,7 @@ O que os hooks fazem:
 | --- | --- |
 | `pre-commit` | `gofmt`, `go vet`, `eslint --fix` no que está staged e secret scan |
 | `commit-msg` | bloqueia mensagem fora do Conventional Commits |
-| `pre-push` | testes unitários da API |
+| `pre-push` | testes unitários da API e recusa de push com commit sem assinatura |
 
 O secret scan usa `gitleaks protect --staged`. Sem `gitleaks` instalado ele **pula** com
 aviso — instale a ferramenta, porque a alternativa é depender só da CI.

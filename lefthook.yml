@@ -31,5 +31,40 @@ commit-msg:
 
 pre-push:
   commands:
+    # A main exige `required_signatures`: rebase num ambiente sem a chave nao assina nada,
+    # os commits ficam sem assinatura e o merge e bloqueado. Barrar aqui custa um segundo.
+    #
+    # As duas linhas abaixo nao sao decoracao. O lefthook pula comando de pre-push quando o
+    # push nao muda arquivo — rebase que reassina, push de tag — e a lista dele vem do push.
+    # O `files` da uma linha a essa lista, e a mencao a `{files}` tira o comando do primeiro
+    # filtro. Sem as duas ele fica VERDE sem nunca rodar, que e o defeito que ele pega.
+    assinatura:
+      files: echo lefthook.yml
+      use_stdin: true
+      run: |
+        # A lista existe para o lefthook nao pular o comando: {files}. O guard olha o stdin.
+        status=0
+        while read -r _local_ref local_sha _remote_ref remote_sha; do
+          case "$local_sha" in
+            0000000000000000000000000000000000000000) continue ;;
+          esac
+          if [ "$remote_sha" = "0000000000000000000000000000000000000000" ]; then
+            alcance="$local_sha --not --remotes"
+          else
+            alcance="$remote_sha..$local_sha"
+          fi
+          sem_assinatura=$(git log --format='%h %G?' $alcance | awk '$2 == "N" || $2 == "B" {print}')
+          if [ -n "$sem_assinatura" ]; then
+            printf '\n%s\n' "commit sem assinatura valida:" >&2
+            printf '%s\n' "$sem_assinatura" >&2
+            status=1
+          fi
+        done
+        if [ "$status" -ne 0 ]; then
+          printf '\n%s\n' \
+            "A main exige required_signatures: com estes commits o merge fica bloqueado." \
+            "Reassine o que ja existe:  git rebase --exec 'git commit --amend --no-edit -S' <base>" >&2
+        fi
+        exit $status
     unit:
       run: cd apps/api && go test ./...
