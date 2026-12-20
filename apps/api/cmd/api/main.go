@@ -18,6 +18,7 @@ import (
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/httpapi"
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/logging"
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/store"
+	"github.com/rafabene/avantpro-prospecta/apps/api/internal/whatsapp"
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/whatsapp/pilot"
 )
 
@@ -88,8 +89,8 @@ func run() error {
 
 	// Canal ligado: o adaptador é montado da configuração validada, e é **aqui**, na raiz de
 	// composição, que o provedor é conhecido — nenhum pacote de negócio importa o adaptador.
-	// A rota do webhook entra quando houver quem processe a entrega: sem `Processador`, aceitar
-	// entrega seria `200` mentiroso, então ela fica desligada até a ingestão (#40) existir.
+	// O processador é o banco: a ingestão grava contato, conversa e mensagem na mesma transação,
+	// e é o `unique` do `wamid` que faz a entrega repetida não virar segunda mensagem.
 	var canal *httpapi.Canal
 	if cfg.ChannelProvider != "" {
 		adaptador, err := pilot.New(pilot.Config{
@@ -102,7 +103,7 @@ func run() error {
 		if err != nil {
 			return fmt.Errorf("montar o adaptador do canal: %w", err)
 		}
-		canal = &httpapi.Canal{Recebedor: adaptador}
+		canal = &httpapi.Canal{Recebedor: adaptador, Processador: ingeridor{banco: db}}
 	}
 
 	router := httpapi.NewRouter(cfg, log, db, canal)
@@ -131,4 +132,13 @@ func run() error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
+}
+
+// ingeridor liga a ingestão do banco ao contrato que a rota do webhook espera. A raiz de
+// composição é o lugar dessa costura: nem o store precisa se chamar como o contrato, nem o
+// contrato precisa do vocabulário do store.
+type ingeridor struct{ banco *store.Postgres }
+
+func (i ingeridor) Processar(ctx context.Context, evento whatsapp.Evento) error {
+	return i.banco.IngerirEvento(ctx, evento)
 }
