@@ -11,6 +11,9 @@ FRONT_EMBUTIDO := $(API_DIR)/internal/webui/dist
 OAPI_CODEGEN := github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0
 OPENAPI_TS := openapi-typescript@7.13.0
 AIR := github.com/air-verse/air@v1.68.0
+# O `air` põe o binário que constrói num grupo de processo próprio, então `kill 0` sozinho
+# não o alcança: o órfão segura a porta. A limpeza derruba o grupo e o binário.
+LIMPA_API := kill 0 2>/dev/null || true; pkill -f "$(API_DIR)/tmp/api" 2>/dev/null || true
 
 .DEFAULT_GOAL := help
 
@@ -34,7 +37,7 @@ setup: ## Instala dependências, cria .env e instala os hooks
 .PHONY: dev
 dev: db-up migrate-up ## Banco migrado + API (recarrega ao salvar) + front
 	@echo "API em http://localhost:8080 — front em http://localhost:5173 (Ctrl-C encerra os dois)"
-	@trap 'kill 0' INT TERM EXIT; \
+	@trap '$(LIMPA_API)' INT TERM HUP EXIT; \
 		( cd $(API_DIR) && go run $(AIR) ) & \
 		( cd $(WEB_DIR) && npm run dev ) & \
 		wait
@@ -124,7 +127,7 @@ start: ## Roda o binário de build
 
 .PHONY: run
 run: ## Sobe só a API, recarregando ao salvar (sem o front)
-	cd $(API_DIR) && go run $(AIR)
+	@trap '$(LIMPA_API)' INT TERM HUP EXIT; cd $(API_DIR) && go run $(AIR)
 
 .PHONY: web
 web: ## Sobe só o front em modo dev
