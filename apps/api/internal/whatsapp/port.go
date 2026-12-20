@@ -175,6 +175,9 @@ func (e *ProviderError) Error() string {
 var (
 	ErrAssinaturaInvalida = errors.New("assinatura da entrega não confere")
 	ErrEventoDesconhecido = errors.New("evento não tratado")
+	// Payload malformado é recusa definitiva: repetir não conserta. A rota responde `200` com
+	// `warn`, e não `5xx`, para não gastar as tentativas do provedor com o que não vai mudar.
+	ErrPayloadInvalido = errors.New("payload da entrega inválido")
 )
 
 // Entrega é uma entrega do provedor **já validada**: o corpo cru, como foi assinado, e a chave

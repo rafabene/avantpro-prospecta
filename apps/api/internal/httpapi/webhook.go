@@ -64,6 +64,12 @@ func (a *authenticator) receberWebhook(canal *Canal) echo.HandlerFunc {
 				a.logger.InfoContext(ctx, "entrega de evento não tratado", "chave", entrega.Chave)
 				return c.NoContent(http.StatusOK)
 			}
+			// Payload malformado é recusa definitiva: `200` com `warn`, porque repetir não
+			// conserta e as tentativas do provedor são para o que pode mudar.
+			if errors.Is(err, whatsapp.ErrPayloadInvalido) {
+				a.logger.WarnContext(ctx, "entrega com payload inválido", "chave", entrega.Chave)
+				return c.NoContent(http.StatusOK)
+			}
 			a.logger.ErrorContext(ctx, "falha ao processar a entrega do canal", "error", err)
 			// `5xx` de propósito: o provedor repete (8 tentativas em cerca de 67 minutos), e é
 			// isso que impede perder evento. O que já foi gravado é deduplicado pela chave da

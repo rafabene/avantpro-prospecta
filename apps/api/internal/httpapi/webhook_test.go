@@ -135,6 +135,19 @@ func TestEventoDesconhecidoResponde200(t *testing.T) {
 	}
 }
 
+// Payload malformado é recusa definitiva: 200 com warn, porque repetir não conserta.
+func TestPayloadInvalidoResponde200ComWarn(t *testing.T) {
+	bank := bankWithRole(t, "admin")
+	processador := &processadorFalso{err: whatsapp.ErrPayloadInvalido}
+	h := routerDoWebhook(t, bank, &Canal{Recebedor: &recebedorFalso{}, Processador: processador})
+
+	rec := entregar(h, `{"object":}`, "ok")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("payload inválido responde 200: veio %d (%s)", rec.Code, rec.Body.String())
+	}
+}
+
 func TestFalhaAoProcessarResponde5xxParaOProvedorRepetir(t *testing.T) {
 	bank := bankWithRole(t, "admin")
 	processador := &processadorFalso{err: context.DeadlineExceeded}
