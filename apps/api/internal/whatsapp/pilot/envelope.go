@@ -22,6 +22,11 @@ import (
 //     campos diferentes. Ler só o primeiro item de cada lista perde o resto.
 const campoMensagens = "messages"
 
+// O eco da coexistência tem campo **próprio** na assinatura do webhook (runbook, A3), e a amostra
+// da doc do provedor o mostra dentro de `messages`. Os dois nomes valem — e no campo do eco
+// **tudo** é eco, mesmo sem o `to`, que é a única pista no outro caso.
+const campoEcos = "smb_message_echoes"
+
 type envelope struct {
 	Object string        `json:"object"`
 	Entry  []entradaMeta `json:"entry"`
@@ -131,13 +136,13 @@ func (p *Pilot) interpretar(corpo []byte, recebidoEm time.Time) (whatsapp.Evento
 	evento := whatsapp.Evento{RecebidoEm: recebidoEm}
 	for _, entrada := range env.Entry {
 		for _, mudanca := range entrada.Changes {
-			if mudanca.Field != campoMensagens {
-				// Campo que não tratamos (status de template, conta, eco de coexistência): o que
-				// interessa é o que **esta** entrega trouxe de útil, e o resto fica registrado.
+			if mudanca.Field != campoMensagens && mudanca.Field != campoEcos {
+				// Campo que não tratamos (status de template, conta): o que interessa é o que
+				// **esta** entrega trouxe de útil, e o resto fica registrado.
 				p.cfg.Logger.Info("entrega do canal com campo não tratado", "field", mudanca.Field)
 				continue
 			}
-			p.interpretarMensagens(mudanca.Value, recebidoEm, &evento)
+			p.interpretarMensagens(mudanca.Value, recebidoEm, mudanca.Field == campoEcos, &evento)
 		}
 	}
 	if evento.Vazio() {
@@ -146,15 +151,16 @@ func (p *Pilot) interpretar(corpo []byte, recebidoEm time.Time) (whatsapp.Evento
 	return evento, nil
 }
 
-func (p *Pilot) interpretarMensagens(valor valorDaMeta, recebidoEm time.Time, evento *whatsapp.Evento) {
-	// Eco é mensagem que **nós** enviamos: nunca pode virar mensagem de entrada, ou o contato
-	// aparece dizendo o que nós dissemos. A chave não é estável, então olhamos as duas.
+func (p *Pilot) interpretarMensagens(valor valorDaMeta, recebidoEm time.Time, campoDoEco bool, evento *whatsapp.Evento) {
+	// O eco é mensagem que **saiu** do número, então ele tem destino (`to`) — a de entrada não
+	// tem. A chave não é estável, e por isso olhamos as duas listas: um eco lido como entrada faz
+	// o contato aparecer dizendo o que nós dissemos. Do outro lado é o atendente, no app.
 	for _, eco := range valor.MessageEchoes {
-		p.cfg.Logger.Info("eco do nosso próprio envio: a coexistência ainda não é tratada", "id", eco.ID)
+		evento.Ecos = append(evento.Ecos, ecoDoNumero(eco, valor.Contacts, recebidoEm))
 	}
 	for _, bruta := range valor.Messages {
-		if ehEco(bruta, valor.Metadata.DisplayPhoneNumber) {
-			p.cfg.Logger.Info("eco do nosso próprio envio: a coexistência ainda não é tratada", "id", bruta.ID)
+		if campoDoEco || ehEco(bruta, valor.Metadata.DisplayPhoneNumber) {
+			evento.Ecos = append(evento.Ecos, ecoDoNumero(bruta, valor.Contacts, recebidoEm))
 			continue
 		}
 		evento.Mensagens = append(evento.Mensagens, mensagemRecebida(bruta, valor.Contacts, recebidoEm))
@@ -173,10 +179,27 @@ func ehEco(mensagem mensagemDaMeta, nossoNumero string) bool {
 	return nossoNumero != "" && mensagem.From == nossoNumero
 }
 
+// ecoDoNumero monta o eco: quem enviou fomos nós, e o contato do outro lado é o `to`. O miolo é
+// o mesmo da mensagem recebida, porque o envelope é o mesmo.
+func ecoDoNumero(bruta mensagemDaMeta, contatos []contatoDaMeta, recebidoEm time.Time) whatsapp.Eco {
+	eco := whatsapp.Eco{
+		ID:        bruta.ID,
+		Para:      contatoDe(bruta.To, contatos),
+		EnviadaEm: instanteDaMeta(bruta.Timestamp, recebidoEm),
+		Tipo:      bruta.Type,
+		Texto:     bruta.Text.Body,
+		Responde:  bruta.Context.ID,
+	}
+	if midia := midiaRecebida(bruta); midia != nil {
+		eco.Midia = midia
+	}
+	return eco
+}
+
 func mensagemRecebida(bruta mensagemDaMeta, contatos []contatoDaMeta, recebidoEm time.Time) whatsapp.MensagemRecebida {
 	mensagem := whatsapp.MensagemRecebida{
 		ID:         bruta.ID,
-		De:         deQuem(bruta.From, contatos),
+		De:         contatoDe(bruta.From, contatos),
 		RecebidaEm: instanteDaMeta(bruta.Timestamp, recebidoEm),
 		Tipo:       bruta.Type,
 		Texto:      bruta.Text.Body,
@@ -192,23 +215,47 @@ func mensagemRecebida(bruta mensagemDaMeta, contatos []contatoDaMeta, recebidoEm
 	return mensagem
 }
 
-// deQuem monta a identidade do contato: telefone em E.164 **com o `+`** (a Meta manda só os
-// dígitos), o BSUID quando vem, e o nome do perfil.
-func deQuem(telefone string, contatos []contatoDaMeta) whatsapp.De {
-	quem := whatsapp.De{Telefone: e164(telefone)}
+// contatoDe monta a identidade do contato a partir do identificador do envelope:
+// telefone ou BSUID, mais o nome e o BSUID da lista de contatos, quando ela vem.
+func contatoDe(identificador string, contatos []contatoDaMeta) whatsapp.Contato {
+	quem := identidade(identificador)
 	for _, contato := range contatos {
-		if contato.WaID != telefone && contato.WaID != "" {
+		if contato.WaID != identificador && contato.WaID != "" {
 			continue
 		}
 		quem.Nome = contato.Profile.Name
 		if contato.BSUID != "" {
 			quem.BSUID = contato.BSUID
-		} else {
+		} else if contato.UserID != "" {
 			quem.BSUID = contato.UserID
 		}
 		break
 	}
 	return quem
+}
+
+// identidade reconhece o que veio no lugar do telefone: só dígitos é número — a Meta manda sem o
+// `+`, e o identificador do projeto é E.164 (ADR-002); o resto é BSUID, que é como a Meta
+// identifica quem esconde o número (o `userId` durável, ou o `<id>@lid` da doc do provedor).
+func identidade(valor string) whatsapp.Contato {
+	semMais := strings.TrimPrefix(valor, "+")
+	switch {
+	case valor == "":
+		return whatsapp.Contato{}
+	case soDigitos(semMais):
+		return whatsapp.Contato{Telefone: "+" + semMais}
+	default:
+		return whatsapp.Contato{BSUID: valor}
+	}
+}
+
+func soDigitos(valor string) bool {
+	for _, digito := range valor {
+		if digito < '0' || digito > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // midiaRecebida devolve o anexo da mensagem, seja qual for o tipo. O tipo vem do `type` da

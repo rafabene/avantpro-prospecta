@@ -23,7 +23,7 @@ func eventoDeTexto(wamid, telefone, texto string) whatsapp.Evento {
 		RecebidoEm: instanteDoTeste,
 		Mensagens: []whatsapp.MensagemRecebida{{
 			ID:         wamid,
-			De:         whatsapp.De{Telefone: telefone, Nome: "Ana"},
+			De:         whatsapp.Contato{Telefone: telefone, Nome: "Ana"},
 			RecebidaEm: instanteDoTeste,
 			Tipo:       "text",
 			Texto:      texto,
@@ -136,7 +136,7 @@ func TestContatoSemTelefoneEntraPeloBSUID(t *testing.T) {
 		return whatsapp.Evento{
 			RecebidoEm: instanteDoTeste,
 			Mensagens: []whatsapp.MensagemRecebida{{
-				ID: wamid, De: whatsapp.De{BSUID: bsuid}, RecebidaEm: instanteDoTeste,
+				ID: wamid, De: whatsapp.Contato{BSUID: bsuid}, RecebidaEm: instanteDoTeste,
 				Tipo: "text", Texto: "oi",
 			}},
 		}
@@ -181,6 +181,156 @@ func TestTelefoneNovoNaoFundeContato(t *testing.T) {
 	}
 }
 
+// ecoDeTexto é a mensagem que o atendente mandou pelo WhatsApp Business app e voltou pelo
+// webhook: saída, e não mensagem do contato.
+func ecoDeTexto(wamid, telefone, texto string) whatsapp.Evento {
+	return whatsapp.Evento{
+		RecebidoEm: instanteDoTeste,
+		Ecos: []whatsapp.Eco{{
+			ID:        wamid,
+			Para:      whatsapp.Contato{Telefone: telefone, Nome: "Ana"},
+			EnviadaEm: instanteDoTeste,
+			Tipo:      "text",
+			Texto:     texto,
+		}},
+	}
+}
+
+// O atendente respondeu no celular: a mensagem entra na thread como saída, e a conversa passa a
+// posse humana (ADR-005) — o estado que o bot e a cadência vão consultar para se calar.
+func TestEcoDoAppEntraComoSaidaHumana(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+
+	if err := db.IngerirEvento(ctx, ecoDeTexto("wamid.eco1", "+5511999999999", "Oi, Ana! Sexta temos vaga.")); err != nil {
+		t.Fatalf("ingerir o eco: %v", err)
+	}
+
+	var direcao, origem, corpo string
+	if err := db.Pool.QueryRow(ctx, `
+		select direcao, origem, corpo from mensagem where wamid = 'wamid.eco1'`).Scan(&direcao, &origem, &corpo); err != nil {
+		t.Fatalf("ler a mensagem: %v", err)
+	}
+	if direcao != "saida" || origem != "app" {
+		t.Fatalf("o eco é saída humana: %q / %q", direcao, origem)
+	}
+	if corpo != "Oi, Ana! Sexta temos vaga." {
+		t.Fatalf("corpo: %q", corpo)
+	}
+
+	var estado string
+	var ultima *time.Time
+	if err := db.Pool.QueryRow(ctx, `select estado, ultima_mensagem_recebida_em from conversa`).Scan(&estado, &ultima); err != nil {
+		t.Fatalf("ler a conversa: %v", err)
+	}
+	if estado != "humano" {
+		t.Fatalf("o eco põe a conversa sob posse humana: %q", estado)
+	}
+	// Resposta pelo app **não** abre nem estende a janela de 24h (ADR-016): quem respondeu fomos
+	// nós, e o relógio da janela é a mensagem que chegou do contato.
+	if ultima != nil {
+		t.Fatalf("o eco não pode mexer na janela: %v", ultima)
+	}
+
+	// E a posse não se perde porque o contato voltou a falar.
+	if err := db.IngerirEvento(ctx, eventoDeTexto("wamid.depois", "+5511999999999", "combinado")); err != nil {
+		t.Fatalf("ingerir a entrada: %v", err)
+	}
+	if err := db.Pool.QueryRow(ctx, `select estado, ultima_mensagem_recebida_em from conversa`).Scan(&estado, &ultima); err != nil {
+		t.Fatalf("ler a conversa: %v", err)
+	}
+	if estado != "humano" {
+		t.Fatalf("a conversa continua humana: %q", estado)
+	}
+	if ultima == nil || !ultima.UTC().Equal(instanteDoTeste) {
+		t.Fatalf("a entrada move a janela: %v", ultima)
+	}
+}
+
+// A entrega é "ao menos uma vez": o eco repetido não vira segunda mensagem.
+func TestEcoRepetidoNaoDuplica(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+	eco := ecoDeTexto("wamid.eco.repetido", "+5511999999999", "oi")
+
+	for entrega := 1; entrega <= 3; entrega++ {
+		if err := db.IngerirEvento(ctx, eco); err != nil {
+			t.Fatalf("entrega %d: %v", entrega, err)
+		}
+	}
+
+	if veio := contar(t, ctx, db, "mensagem"); veio != 1 {
+		t.Fatalf("três entregas do mesmo eco não podem criar %d mensagem(ns)", veio)
+	}
+}
+
+// O eco do **nosso** próprio envio chega pelo mesmo caminho, mas já está gravado com
+// `origem = api`. É a origem que separa "o atendente respondeu" de "nós respondemos": este não
+// pode marcar posse humana.
+func TestEcoDoNossoEnvioNaoMudaDono(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+
+	if err := db.IngerirEvento(ctx, eventoDeTexto("wamid.entrada", "+5511999999999", "oi")); err != nil {
+		t.Fatalf("ingerir a entrada: %v", err)
+	}
+	// A mensagem que a nossa porta de envio vai gravar (F0.4): aqui ela entra direto.
+	nossa, _ := uuid.NewV7()
+	if _, err := db.Pool.Exec(ctx, `
+		insert into mensagem (id, conversa_id, wamid, direcao, origem, tipo, ocorrida_em)
+		select $1, id, 'wamid.nossa', 'saida', 'api', 'text', $2 from conversa limit 1`,
+		nossa.String(), instanteDoTeste); err != nil {
+		t.Fatalf("gravar a mensagem nossa: %v", err)
+	}
+
+	if err := db.IngerirEvento(ctx, ecoDeTexto("wamid.nossa", "+5511999999999", "texto do nosso envio")); err != nil {
+		t.Fatalf("ingerir o eco: %v", err)
+	}
+
+	var estado string
+	if err := db.Pool.QueryRow(ctx, `select estado from conversa`).Scan(&estado); err != nil {
+		t.Fatalf("ler a conversa: %v", err)
+	}
+	if estado != "bot" {
+		t.Fatalf("eco do nosso envio não muda dono: %q", estado)
+	}
+	if veio := contar(t, ctx, db, "mensagem"); veio != 2 {
+		t.Fatalf("o eco não pode criar linha nova: %d mensagem(ns)", veio)
+	}
+}
+
+// Contato que esconde o número entra pelo BSUID também na saída do app (ADR-002), como na
+// entrada — e dois contatos sem telefone não podem colidir.
+func TestEcoSemTelefoneEntraPeloBSUID(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+
+	comBSUID := func(wamid, bsuid string) whatsapp.Evento {
+		return whatsapp.Evento{
+			RecebidoEm: instanteDoTeste,
+			Ecos: []whatsapp.Eco{{
+				ID: wamid, Para: whatsapp.Contato{BSUID: bsuid},
+				EnviadaEm: instanteDoTeste, Tipo: "text", Texto: "oi",
+			}},
+		}
+	}
+
+	if err := db.IngerirEvento(ctx, comBSUID("wamid.ecob1", "BR.13491208655302741918")); err != nil {
+		t.Fatalf("primeiro eco: %v", err)
+	}
+	if err := db.IngerirEvento(ctx, comBSUID("wamid.ecob2", "BR.99999999999999999999")); err != nil {
+		t.Fatalf("segundo eco: %v", err)
+	}
+
+	if veio := contar(t, ctx, db, "contato"); veio != 2 {
+		t.Fatalf("esperava dois contatos, veio %d", veio)
+	}
+	var bsuid string
+	var telefone *string
+	if err := db.Pool.QueryRow(ctx, `select bsuid, telefone from contato order by bsuid limit 1`).Scan(&bsuid, &telefone); err != nil {
+		t.Fatalf("ler o contato: %v", err)
+	}
+	if bsuid != "BR.13491208655302741918" || telefone != nil {
+		t.Fatalf("contato por BSUID: %q / %v", bsuid, telefone)
+	}
+}
+
 // Conversa encerrada é histórico: a próxima mensagem abre outra, e o índice parcial garante que
 // só existe uma aberta por contato.
 func TestConversaEncerradaAbreOutra(t *testing.T) {
@@ -211,12 +361,12 @@ func TestStatusCaminhaSoParaFrente(t *testing.T) {
 	if err := db.IngerirEvento(ctx, eventoDeTexto("wamid.entrada", "+5511999999999", "oi")); err != nil {
 		t.Fatalf("ingerir: %v", err)
 	}
-	// Uma mensagem nossa, que o fluxo de envio vai gravar quando existir — aqui ela entra direto,
-	// porque o que este teste olha é o caminho do status.
+	// Uma mensagem nossa, que a porta de envio vai gravar quando existir (F0.4) — aqui ela entra
+	// direto, com `origem = api`, porque o que este teste olha é o caminho do status.
 	nossa, _ := uuid.NewV7()
 	if _, err := db.Pool.Exec(ctx, `
-		insert into mensagem (id, conversa_id, wamid, direcao, tipo, ocorrida_em)
-		select $1, id, 'wamid.nossa', 'saida', 'text', $2 from conversa limit 1`,
+		insert into mensagem (id, conversa_id, wamid, direcao, origem, tipo, ocorrida_em)
+		select $1, id, 'wamid.nossa', 'saida', 'api', 'text', $2 from conversa limit 1`,
 		nossa.String(), instanteDoTeste); err != nil {
 		t.Fatalf("gravar a mensagem nossa: %v", err)
 	}
@@ -258,8 +408,8 @@ func TestStatusCaminhaSoParaFrente(t *testing.T) {
 	}
 }
 
-// A migração do canal aplica, reverte e reaplica — o `down` não pode deixar tabela pela metade
-// nem derrubar o que veio antes.
+// As migrações do canal aplicam, revertem **uma a uma** e reaplicam: o `down` não pode deixar o
+// schema pela metade nem derrubar o que veio antes.
 func TestMigracaoDoCanalAplicaReverteEReaplica(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
@@ -275,16 +425,31 @@ func TestMigracaoDoCanalAplicaReverteEReaplica(t *testing.T) {
 			t.Fatalf("o `up` deveria criar %s", tabela)
 		}
 	}
+	if !existsColumn(t, ctx, dsn, "mensagem", "origem") {
+		t.Fatal("o `up` deveria criar a coluna mensagem.origem")
+	}
 
+	// `down` reverte **uma** migração: a última é a da origem, e as tabelas do canal ficam de pé.
 	if err := Aplicar(ctx, dsn, base, "down"); err != nil {
-		t.Fatalf("down: %v", err)
+		t.Fatalf("down da origem: %v", err)
+	}
+	if existsColumn(t, ctx, dsn, "mensagem", "origem") {
+		t.Fatal("o `down` deveria derrubar mensagem.origem")
+	}
+	if !existsTable(t, ctx, dsn, "mensagem") {
+		t.Fatal("reverter a última migração não pode derrubar a tabela que ela alterou")
+	}
+
+	// A segunda reverte a criação das tabelas do canal.
+	if err := Aplicar(ctx, dsn, base, "down"); err != nil {
+		t.Fatalf("down do canal: %v", err)
 	}
 	for _, tabela := range []string{"contato", "conversa", "mensagem"} {
 		if existsTable(t, ctx, dsn, tabela) {
 			t.Fatalf("o `down` deveria derrubar %s", tabela)
 		}
 	}
-	// O que veio antes continua de pé: reverter a última migração não mexe no resto.
+	// O que veio antes continua de pé.
 	if !existsTable(t, ctx, dsn, "app_user") {
 		t.Fatal("o `down` do canal não pode derrubar app_user")
 	}
@@ -292,7 +457,7 @@ func TestMigracaoDoCanalAplicaReverteEReaplica(t *testing.T) {
 	if err := Aplicar(ctx, dsn, base, "up"); err != nil {
 		t.Fatalf("reaplicar: %v", err)
 	}
-	if !existsTable(t, ctx, dsn, "mensagem") {
-		t.Fatal("reaplicar deveria recriar mensagem")
+	if !existsTable(t, ctx, dsn, "mensagem") || !existsColumn(t, ctx, dsn, "mensagem", "origem") {
+		t.Fatal("reaplicar deveria recriar o canal inteiro")
 	}
 }

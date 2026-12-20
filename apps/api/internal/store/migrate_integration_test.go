@@ -157,3 +157,24 @@ func existsTable(t *testing.T, ctx context.Context, dsn, name string) bool {
 	}
 	return exists
 }
+
+func existsColumn(t *testing.T, ctx context.Context, dsn, tabela, coluna string) bool {
+	t.Helper()
+
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatalf("open connection: %v", err)
+	}
+	defer db.Close()
+
+	var exists bool
+	err = db.QueryRowContext(ctx, `
+		select exists (
+			select 1 from information_schema.columns
+			where table_schema = 'public' and table_name = $1 and column_name = $2
+		)`, tabela, coluna).Scan(&exists)
+	if err != nil {
+		t.Fatalf("query column: %v", err)
+	}
+	return exists
+}

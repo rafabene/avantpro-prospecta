@@ -37,6 +37,11 @@ func (p *Postgres) IngerirEvento(ctx context.Context, evento whatsapp.Evento) er
 			return err
 		}
 	}
+	for _, eco := range evento.Ecos {
+		if err := ingerirEco(ctx, tx, eco, evento.RecebidoEm); err != nil {
+			return err
+		}
+	}
 	for _, status := range evento.Statuses {
 		if err := atualizarStatus(ctx, tx, status); err != nil {
 			return err
@@ -114,10 +119,75 @@ func ingerirMensagem(ctx context.Context, tx pgx.Tx, mensagem whatsapp.MensagemR
 	return nil
 }
 
+// ingerirEco grava a mensagem que saiu do número pelo app — a coexistência. Ela é saída
+// **humana** (ADR-005), então a conversa passa a posse humana: é o estado que o bot e a cadência
+// vão consultar para se calar quando existirem.
+//
+// O eco do **nosso** envio chega pelo mesmo caminho e não muda dono: a mensagem já está gravada
+// com `origem = api`, quem a escreve é a porta de envio, e o `on conflict` não deixa a entrega
+// repetida passar. É a **origem** que separa "o atendente respondeu" de "nós respondemos" — e não
+// a direção, que é `saida` nos dois casos.
+func ingerirEco(ctx context.Context, tx pgx.Tx, eco whatsapp.Eco, recebidoEm time.Time) error {
+	contatoID, err := upsertContato(ctx, tx, eco.Para)
+	if err != nil {
+		return err
+	}
+	conversaID, err := conversaAberta(ctx, tx, contatoID)
+	if err != nil {
+		return err
+	}
+
+	ocorrida := eco.EnviadaEm
+	if ocorrida.IsZero() {
+		ocorrida = recebidoEm
+	}
+
+	id, err := uuid.NewV7()
+	if err != nil {
+		return fmt.Errorf("gerar id do eco: %w", err)
+	}
+
+	var midiaID, midiaTipo, midiaNome, midiaLegenda, midiaSha string
+	if eco.Midia != nil {
+		midiaID = eco.Midia.ID
+		midiaTipo = string(eco.Midia.Tipo)
+		midiaNome = eco.Midia.Nome
+		midiaLegenda = eco.Midia.Legenda
+		midiaSha = eco.Midia.Sha256
+	}
+
+	comando, err := tx.Exec(ctx, `
+		insert into mensagem (id, conversa_id, wamid, direcao, origem, tipo, corpo,
+		                      responde_wamid, midia_id, midia_tipo, midia_nome, midia_legenda,
+		                      midia_sha256, ocorrida_em)
+		values ($1, $2, $3, 'saida', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+		on conflict (wamid) do nothing`,
+		id, conversaID, eco.ID, whatsapp.OrigemApp, eco.Tipo, eco.Texto,
+		nulo(eco.Responde), nulo(midiaID), nulo(midiaTipo), nulo(midiaNome), nulo(midiaLegenda),
+		nulo(midiaSha), ocorrida)
+	if err != nil {
+		return fmt.Errorf("gravar eco: %w", err)
+	}
+	if comando.RowsAffected() == 0 {
+		// Já conhecida: entrega repetida, ou o eco do nosso próprio envio. Sem mensagem nova, não
+		// há dono a marcar.
+		return nil
+	}
+
+	// O atendente respondeu no celular: a conversa é dele (ADR-005), como se tivesse assumido na
+	// inbox. A janela de 24h **não** se move — resposta pelo app não abre nem estende janela
+	// (ADR-016) —, e é por isso que `ultima_mensagem_recebida_em` fica fora daqui.
+	if _, err := tx.Exec(ctx, `
+		update conversa set estado = 'humano', updated_at = now() where id = $1`, conversaID); err != nil {
+		return fmt.Errorf("assumir a conversa: %w", err)
+	}
+	return nil
+}
+
 // upsertContato acha ou cria o contato pela identidade da ADR-002: telefone em E.164 quando
 // conhecido, BSUID quando o WhatsApp esconde o número. `on conflict do nothing` porque são dois
 // índices únicos, e o conflito pode ser em qualquer um dos dois.
-func upsertContato(ctx context.Context, tx pgx.Tx, de whatsapp.De) (string, error) {
+func upsertContato(ctx context.Context, tx pgx.Tx, contato whatsapp.Contato) (string, error) {
 	id, err := uuid.NewV7()
 	if err != nil {
 		return "", fmt.Errorf("gerar id do contato: %w", err)
@@ -128,7 +198,7 @@ func upsertContato(ctx context.Context, tx pgx.Tx, de whatsapp.De) (string, erro
 		insert into contato (id, telefone, bsuid, nome)
 		values ($1, $2, $3, $4)
 		on conflict do nothing
-		returning id`, id, nulo(de.Telefone), nulo(de.BSUID), de.Nome).Scan(&contatoID)
+		returning id`, id, nulo(contato.Telefone), nulo(contato.BSUID), contato.Nome).Scan(&contatoID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// Já existe. Quando o telefone e o BSUID apontam para linhas diferentes, o contato é o do
 		// telefone: troca de número cria histórico dividido, e a ADR-002 assume essa dívida em vez
@@ -138,15 +208,15 @@ func upsertContato(ctx context.Context, tx pgx.Tx, de whatsapp.De) (string, erro
 			where ($1::text is not null and telefone = $1)
 			   or ($2::text is not null and bsuid = $2)
 			order by (telefone = $1) desc nulls last
-			limit 1`, nulo(de.Telefone), nulo(de.BSUID)).Scan(&contatoID)
+			limit 1`, nulo(contato.Telefone), nulo(contato.BSUID)).Scan(&contatoID)
 	}
 	if err != nil {
 		return "", fmt.Errorf("gravar contato: %w", err)
 	}
 
 	// Nome só entra quando vem: entrega sem perfil não apaga o nome que já conhecemos.
-	if de.Nome != "" {
-		if _, err := tx.Exec(ctx, `update contato set nome = $2, updated_at = now() where id = $1`, contatoID, de.Nome); err != nil {
+	if contato.Nome != "" {
+		if _, err := tx.Exec(ctx, `update contato set nome = $2, updated_at = now() where id = $1`, contatoID, contato.Nome); err != nil {
 			return "", fmt.Errorf("atualizar contato: %w", err)
 		}
 	}
