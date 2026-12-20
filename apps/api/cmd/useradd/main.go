@@ -38,22 +38,24 @@ func main() {
 	_ = godotenv.Load("../../.env")
 	_ = godotenv.Load(".env")
 
-	email := flag.String("email", "", "e-mail do primeiro usuário")
+	email := flag.String("email", "", "e-mail do usuário")
 	papel := flag.String("role", "admin", "papel: admin, atendente ou professora")
+	reset := flag.Bool("reset", false, "reenvia a senha temporária de quem já existe")
 	flag.Parse()
 
-	if err := executar(*email, *papel); err != nil {
+	if err := executar(*email, *papel, *reset); err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		os.Exit(1)
 	}
 }
 
-func executar(email, papel string) error {
+func executar(email, papel string, reset bool) error {
 	email = strings.TrimSpace(email)
 	if !strings.Contains(email, "@") || strings.HasPrefix(email, "@") || strings.HasSuffix(email, "@") {
 		return errors.New("informe um e-mail: make user-create EMAIL=ana@escola.test")
 	}
-	if !papeis[papel] {
+	// O papel só importa para quem está sendo criado: reemitir senha não muda papel.
+	if !reset && !papeis[papel] {
 		return fmt.Errorf("papel %q não existe: use admin, atendente ou professora", papel)
 	}
 
@@ -67,16 +69,34 @@ func executar(email, papel string) error {
 
 	db, err := store.Connect(ctx, cfg.DatabaseURL)
 	if err != nil {
-		return fmt.Errorf("conectar no banco: %w", err)
+		return fmt.Errorf("não foi possível montar a conexão com o banco: %w", err)
 	}
 	defer db.Close()
+
+	// O pool é **preguiçoso**: sem este `Ping` o banco fora do ar só apareceria no meio do
+	// `insert`, com erro de driver falando de porta e protocolo — e o alvo precisa dizer **o que
+	// falta** quando depende de Docker ou banco (padrão de Makefile).
+	if err := db.Ping(ctx); err != nil {
+		return fmt.Errorf("não foi possível falar com o banco — ele está de pé? rode `make db-up`: %w", err)
+	}
+
+	if reset {
+		senha, err := reemitirSenha(ctx, db, email)
+		if err != nil {
+			return err
+		}
+		// A senha aparece **aqui e uma vez só**: o banco guarda o hash dela, e nada a registra.
+		fmt.Printf("senha reemitida para: %s\n", email)
+		fmt.Printf("senha temporária (aparece uma vez): %s\n", senha)
+		fmt.Println("a troca é obrigatória no próximo acesso, e as sessões antigas foram revogadas")
+		return nil
+	}
 
 	senha, err := primeiroUsuario(ctx, db, email, papel)
 	if err != nil {
 		return err
 	}
 
-	// A senha aparece **aqui e uma vez só**: o banco guarda o hash dela, e nada a registra.
 	fmt.Printf("usuário criado: %s (%s)\n", email, papel)
 	fmt.Printf("senha temporária (aparece uma vez): %s\n", senha)
 	fmt.Println("a troca é obrigatória no primeiro acesso")
@@ -115,6 +135,46 @@ func primeiroUsuario(ctx context.Context, db criador, email, papel string) (stri
 			return "", fmt.Errorf("já existe usuário com o e-mail %s", email)
 		}
 		return "", fmt.Errorf("criar o usuário: %w", err)
+	}
+	return senha, nil
+}
+
+// reemissor é o que o `-reset` precisa do banco.
+type reemissor interface {
+	UserByEmail(ctx context.Context, email string) (store.User, error)
+	UpdatePassword(ctx context.Context, userID, passwordHash string, mustChangePassword bool, auditoria *store.AuditEvent) error
+	DeleteUserSessions(ctx context.Context, userID string) error
+}
+
+// reemitirSenha gera uma senha temporária nova para quem **já existe**, obriga a troca no próximo
+// acesso e **revoga as sessões**: quem perdeu a senha não pode continuar entrando com a antiga
+// numa aba aberta.
+func reemitirSenha(ctx context.Context, db reemissor, email string) (string, error) {
+	usuario, err := db.UserByEmail(ctx, email)
+	if errors.Is(err, store.ErrNotFound) {
+		return "", fmt.Errorf("não existe usuário com o e-mail %s — para criar, use `make user-create`", email)
+	}
+	if err != nil {
+		return "", fmt.Errorf("procurar o usuário: %w", err)
+	}
+
+	senha, err := senhaTemporaria()
+	if err != nil {
+		return "", err
+	}
+	hash, err := auth.HashPassword(senha)
+	if err != nil {
+		return "", fmt.Errorf("gerar o hash da senha: %w", err)
+	}
+
+	auditoria := &store.AuditEvent{
+		Acao: store.ActionUserPasswordReset, Alvo: usuario.ID, Motivo: "operacao",
+	}
+	if err := db.UpdatePassword(ctx, usuario.ID, hash, true, auditoria); err != nil {
+		return "", fmt.Errorf("trocar a senha: %w", err)
+	}
+	if err := db.DeleteUserSessions(ctx, usuario.ID); err != nil {
+		return "", fmt.Errorf("revogar as sessões antigas: %w", err)
 	}
 	return senha, nil
 }

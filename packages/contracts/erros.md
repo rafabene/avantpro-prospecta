@@ -13,6 +13,7 @@ O que **esta** tabela decide: o `code`, o status HTTP e se vale tentar de novo. 
 | Código | HTTP | Retry | Quando | Do provedor |
 | --- | --- | --- | --- | --- |
 | `UNAUTHENTICATED` | 401 | não | sem sessão ou sessão expirada | — |
+| `INVALID_PASSWORD` | 401 | não | troca de senha com a senha atual errada | — |
 | `FORBIDDEN` | 403 | não | papel sem a ação | — |
 | `TEMPORARY_PASSWORD_EXPIRED` | 403 | não | primeiro acesso vencido, senha temporária ainda em uso | — |
 | `INVALID_CSRF` | 403 | não | token de formulário inválido | — |

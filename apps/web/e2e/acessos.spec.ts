@@ -33,9 +33,25 @@ test("recusa credencial errada, entra com a temporária, obriga a troca e entra 
   await page.getByRole("button", { name: "Entrar" }).click();
   await expect(page.getByRole("heading", { name: "Troca de senha" })).toBeVisible();
 
+  // 3a. A confirmação é da tela: as duas novas precisam bater **antes** de gastar a requisição.
+  await page.getByLabel("Senha atual").fill(lerSenhaTemporaria());
+  await page.getByLabel("Senha nova (mínimo 12 caracteres)").fill(SENHA_DEFINITIVA);
+  await page.getByLabel("Repita a senha nova").fill("outra-coisa-qualquer-123");
+  await page.getByRole("button", { name: "Trocar senha" }).click();
+  await expect(page.getByRole("alert")).toHaveText("As duas senhas novas não são iguais.");
+
+  // 3b. Senha atual errada tem **o texto dela**: antes, a API devolvia o mesmo código de "sem
+  //     sessão" e a tela mandava entrar de novo — culpando a sessão por uma senha digitada errada.
+  await page.getByLabel("Senha atual").fill("senha-errada-de-proposito");
+  await page.getByLabel("Senha nova (mínimo 12 caracteres)").fill(SENHA_DEFINITIVA);
+  await page.getByLabel("Repita a senha nova").fill(SENHA_DEFINITIVA);
+  await page.getByRole("button", { name: "Trocar senha" }).click();
+  await expect(page.getByRole("alert")).toHaveText("A senha atual não confere.");
+
   // 4. Trocar revoga **todas** as sessões, inclusive a de quem trocou: o caminho é o login.
   await page.getByLabel("Senha atual").fill(lerSenhaTemporaria());
   await page.getByLabel("Senha nova (mínimo 12 caracteres)").fill(SENHA_DEFINITIVA);
+  await page.getByLabel("Repita a senha nova").fill(SENHA_DEFINITIVA);
   await page.getByRole("button", { name: "Trocar senha" }).click();
   await expect(page.getByLabel("E-mail")).toBeVisible();
 

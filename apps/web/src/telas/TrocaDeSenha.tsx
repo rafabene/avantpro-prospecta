@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { quemSouEu, trocarSenha } from "../api/client";
+import { quemSouEu, sair, trocarSenha } from "../api/client";
 
 /**
  * A troca obrigatória do primeiro acesso. A guarda de rota não deixa **nada** mais aparecer
@@ -16,12 +16,21 @@ export default function TrocaDeSenha() {
   const cache = useQueryClient();
   const [atual, setAtual] = useState("");
   const [nova, setNova] = useState("");
+  const [novaDeNovo, setNovaDeNovo] = useState("");
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
 
   async function enviar(evento: FormEvent) {
     evento.preventDefault();
     setErro("");
+
+    // A confirmação é da **tela**, e não da API: as duas precisam bater antes de gastar a
+    // requisição — um dedo escorregado na senha nova trancaria a pessoa do lado de fora.
+    if (nova !== novaDeNovo) {
+      setErro("As duas senhas novas não são iguais.");
+      return;
+    }
+
     setEnviando(true);
     const resultado = await trocarSenha(atual, nova);
     setEnviando(false);
@@ -30,6 +39,14 @@ export default function TrocaDeSenha() {
       setErro(textoDoErro(resultado.codigo));
       return;
     }
+    await cache.fetchQuery({ queryKey: ["sessao"], queryFn: quemSouEu });
+    navegar("/login", { replace: true });
+  }
+
+  // A troca é obrigatória, mas não é uma armadilha: quem desiste encerra a sessão e volta ao
+  // login. Sem esta saída, a única saída era o endereço na barra do navegador.
+  async function sairDaTela() {
+    await sair();
     await cache.fetchQuery({ queryKey: ["sessao"], queryFn: quemSouEu });
     navegar("/login", { replace: true });
   }
@@ -69,6 +86,20 @@ export default function TrocaDeSenha() {
           className="mt-1 w-full rounded border border-neutral-700 bg-neutral-900 px-3 py-2"
         />
 
+        <label className="mt-3 block text-sm" htmlFor="nova-de-novo">
+          Repita a senha nova
+        </label>
+        <input
+          id="nova-de-novo"
+          type="password"
+          autoComplete="new-password"
+          minLength={12}
+          required
+          value={novaDeNovo}
+          onChange={(e) => setNovaDeNovo(e.target.value)}
+          className="mt-1 w-full rounded border border-neutral-700 bg-neutral-900 px-3 py-2"
+        />
+
         {erro && (
           <p role="alert" className="mt-3 text-sm text-red-400">
             {erro}
@@ -82,6 +113,14 @@ export default function TrocaDeSenha() {
         >
           {enviando ? "Trocando…" : "Trocar senha"}
         </button>
+
+        <button
+          type="button"
+          onClick={sairDaTela}
+          className="mt-3 w-full rounded border border-neutral-700 px-3 py-2 hover:bg-neutral-900"
+        >
+          Sair
+        </button>
       </form>
     </main>
   );
@@ -91,6 +130,8 @@ function textoDoErro(codigo: string): string {
   switch (codigo) {
     case "VALIDATION_FAILED":
       return "A senha nova precisa de 12 caracteres ou mais.";
+    case "INVALID_PASSWORD":
+      return "A senha atual não confere.";
     case "UNAUTHENTICATED":
       return "Sessão expirada. Entre de novo.";
     case "INVALID_CSRF":

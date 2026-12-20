@@ -245,7 +245,10 @@ func (a *authenticator) changePassword(c echo.Context) error {
 	}
 
 	if !auth.VerifyPassword(body.CurrentPassword, usuario.PasswordHash) {
-		return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Senha atual inválida", "")
+		// Código **próprio**: com `UNAUTHENTICATED` aqui, o front não distingue "a senha atual
+		// não confere" de "a sessão caiu" — e a tela mandava entrar de novo por uma senha
+		// digitada errada.
+		return problem(c, http.StatusUnauthorized, "INVALID_PASSWORD", "Senha atual inválida", "")
 	}
 	// Repetir a senha não cumpriria a troca obrigatória do primeiro acesso.
 	if auth.VerifyPassword(body.Password, usuario.PasswordHash) {

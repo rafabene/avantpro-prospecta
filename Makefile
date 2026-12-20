@@ -162,12 +162,42 @@ db-down: ## Derruba o Postgres local
 migrate-up: ## Aplica as migrações embutidas
 	cd $(API_DIR) && go run ./cmd/migrate up
 
+# O e-mail pode vir como variável (`make user-create EMAIL=ana@escola.test`) ou como argumento
+# (`make user-create ana@escola.test`). O argumento vira um **alvo** para o make, e sem uma regra
+# para ele o make pararia em "No rule to make target" — mensagem que não diz o que fazer.
+#
+# A regra é só para o argumento do `user-create`: alvo digitado errado continua falhando, que é o
+# que impede o Makefile de aceitar qualquer coisa em silêncio.
+ifneq ($(filter user-create user-reset,$(firstword $(MAKECMDGOALS))),)
+ifneq ($(word 2,$(MAKECMDGOALS)),)
+EMAIL ?= $(word 2,$(MAKECMDGOALS))
+$(word 2,$(MAKECMDGOALS)):
+	@:
+endif
+endif
+
+# O banco que os alvos de operação gerenciam: sobe (idempotente) e migra **sempre** — container
+# de pé não garante schema, porque volume novo sobe sem tabela. E **fica de pé**: o próximo passo
+# de quem cria um usuário é entrar no sistema, e derrubar aqui só faria o `make dev` subir de novo.
+# `$1` é o comando que roda com o banco pronto.
+define com-banco
+$(MAKE) --no-print-directory db-up; \
+$(MAKE) --no-print-directory migrate-up && ( $1 )
+endef
+
 # O bootstrap não é rota: criar o primeiro usuário é ato deliberado de operação (ADR-018), e
 # este alvo é o caminho. A senha temporária aparece uma vez, e a troca é obrigatória no acesso.
 .PHONY: user-create
-user-create: ## Cria o primeiro usuário (EMAIL=... [ROLE=admin]) e imprime a senha temporária
+user-create: ## Cria o primeiro usuário (EMAIL=... ou o e-mail como argumento) e imprime a senha temporária
 	@if [ -z "$(EMAIL)" ]; then echo "informe o e-mail: make user-create EMAIL=ana@escola.test"; exit 1; fi
-	cd $(API_DIR) && go run ./cmd/useradd -email "$(EMAIL)" -role "$(or $(ROLE),admin)"
+	@$(call com-banco,cd $(API_DIR) && go run ./cmd/useradd -email "$(EMAIL)" -role "$(or $(ROLE),admin)")
+
+# Alvo irmão, e não um `--reset` no `user-create`: o make lê `--reset` como **opção dele** e para
+# antes de olhar o alvo. E o padrão da casa pede alvo próprio para o que é decisão humana.
+.PHONY: user-reset
+user-reset: ## Reemite a senha temporária de quem já existe (EMAIL=... ou o e-mail como argumento)
+	@if [ -z "$(EMAIL)" ]; then echo "informe o e-mail: make user-reset EMAIL=ana@escola.test"; exit 1; fi
+	@$(call com-banco,cd $(API_DIR) && go run ./cmd/useradd -reset -email "$(EMAIL)")
 
 .PHONY: migrate-down
 migrate-down: ## Reverte a última migração

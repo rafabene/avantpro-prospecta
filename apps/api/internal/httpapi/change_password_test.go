@@ -66,7 +66,7 @@ func TestTrocaDeSenhaRejeitaSenhaAtualErrada(t *testing.T) {
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("esperava 401, veio %d (%s)", rec.Code, rec.Body.String())
 	}
-	assertProblemCode(t, rec, "UNAUTHENTICATED")
+	assertProblemCode(t, rec, "INVALID_PASSWORD")
 	if bank.updatedPasswordHash != "" {
 		t.Fatal("senha atual errada não pode trocar nada")
 	}
