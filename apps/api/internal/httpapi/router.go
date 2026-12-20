@@ -23,10 +23,11 @@ type HealthChecker interface {
 	Ping(ctx context.Context) error
 }
 
-// Banco é o que a API precisa do PostgreSQL: prontidão, login e sessão.
+// Banco é o que a API precisa do PostgreSQL: prontidão, login, sessão e auditoria.
 type Banco interface {
 	HealthChecker
 	Users
+	Auditoria
 	auth.SessionRepository
 }
 
@@ -53,6 +54,7 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db Banco) *echo.Echo {
 
 	authn := &authenticator{
 		users:           db,
+		audit:           db,
 		sessions:        auth.NewSessionService(db, cfg.SessionIdleTTL, cfg.SessionAbsoluteTTL, nil),
 		throttle:        auth.NewLoginThrottle(auth.DefaultLoginPolicy(), nil),
 		duration:        cfg.SessionAbsoluteTTL,

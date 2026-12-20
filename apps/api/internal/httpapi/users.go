@@ -66,8 +66,16 @@ func (a *authenticator) createUser(c echo.Context) error {
 		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível criar o usuário", "")
 	}
 
+	// A auditoria vai na mesma transação do cadastro: sem prova, não há ato.
 	novo := store.User{ID: id.String(), Email: email, Role: role, MustChangePassword: true}
-	if err := a.users.CreateUser(ctx, novo, hash); err != nil {
+	// O evento registra o ato, não uma anotação: ator e alvo vêm da sessão e do cadastro.
+	// Motivo é dado da operação, e esta não tem um.
+	evento := eventoComContexto(c, store.AuditEvent{
+		AtorID: atorDaSessao(c),
+		Acao:   store.ActionUserCreated,
+		Alvo:   id.String(),
+	})
+	if err := a.users.CreateUser(ctx, novo, hash, &evento); err != nil {
 		if errors.Is(err, store.ErrEmailInUse) {
 			return problem(c, http.StatusConflict, "EMAIL_EM_USO", "E-mail já cadastrado", "")
 		}
@@ -108,12 +116,14 @@ func (a *authenticator) resetUserPassword(c echo.Context) error {
 		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível resetar a senha", "")
 	}
 
-	if err := a.users.UpdatePassword(ctx, usuario.ID, hash, true); err != nil {
-		a.logger.ErrorContext(ctx, "falha ao gravar senha temporária", "error", err)
-		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível resetar a senha", "")
-	}
-	if err := a.sessions.RevokeAllForUser(ctx, usuario.ID); err != nil {
-		a.logger.ErrorContext(ctx, "falha ao revogar sessões do usuário resetado", "error", err)
+	evento := eventoComContexto(c, store.AuditEvent{
+		AtorID: atorDaSessao(c),
+		Acao:   store.ActionUserPasswordReset,
+		Alvo:   usuario.ID,
+	})
+	// Nova senha, sessões do usuário derrubadas e prova: uma transação só.
+	if err := a.users.ChangePassword(ctx, usuario.ID, hash, true, &evento); err != nil {
+		a.logger.ErrorContext(ctx, "falha ao resetar a senha", "error", err)
 		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível resetar a senha", "")
 	}
 

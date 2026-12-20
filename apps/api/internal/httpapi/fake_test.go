@@ -25,6 +25,9 @@ type fakeBanco struct {
 	updatedPasswordHash string
 	updatedMustChange   bool
 
+	auditoria   []store.AuditEvent
+	ultimoLogin time.Time
+
 	mu       sync.Mutex
 	sessions map[string]auth.Session
 }
@@ -53,7 +56,15 @@ func (f *fakeBanco) UserByID(_ context.Context, id string) (store.User, error) {
 	return store.User{}, store.ErrNotFound
 }
 
-func (f *fakeBanco) CreateUser(_ context.Context, u store.User, passwordHash string) error {
+func (f *fakeBanco) RecordAudit(_ context.Context, e store.AuditEvent) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.auditoria = append(f.auditoria, e)
+	return nil
+}
+
+// CreateUser imita o real: a auditoria entra junto do ato, na mesma chamada.
+func (f *fakeBanco) CreateUser(_ context.Context, u store.User, passwordHash string, auditoria *store.AuditEvent) error {
 	if f.createUserErr != nil {
 		return f.createUserErr
 	}
@@ -65,12 +76,19 @@ func (f *fakeBanco) CreateUser(_ context.Context, u store.User, passwordHash str
 	f.byID[u.ID] = u
 	f.createdUsers = append(f.createdUsers, u)
 	f.createdHashes = append(f.createdHashes, passwordHash)
+	if auditoria != nil {
+		f.auditoria = append(f.auditoria, *auditoria)
+	}
 	return nil
 }
 
-func (f *fakeBanco) UpdatePassword(_ context.Context, userID, passwordHash string, mustChangePassword bool) error {
+func (f *fakeBanco) UpdatePassword(_ context.Context, userID, passwordHash string, mustChangePassword bool, auditoria *store.AuditEvent) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
+	if auditoria != nil {
+		f.auditoria = append(f.auditoria, *auditoria)
+	}
 
 	encontrado := false
 	if f.user.ID == userID {
@@ -90,6 +108,28 @@ func (f *fakeBanco) UpdatePassword(_ context.Context, userID, passwordHash strin
 	f.updatedPasswordHash = passwordHash
 	f.updatedMustChange = mustChangePassword
 	return nil
+}
+
+func (f *fakeBanco) UpdateLastLogin(_ context.Context, userID string, quando time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ultimoLogin = quando
+	if f.user.ID == userID {
+		return nil
+	}
+	if _, ok := f.byID[userID]; ok {
+		return nil
+	}
+	return store.ErrNotFound
+}
+
+// ChangePassword imita o real: troca, derruba as sessões do usuário e registra, no mesmo
+// passo.
+func (f *fakeBanco) ChangePassword(ctx context.Context, userID, passwordHash string, mustChangePassword bool, auditoria *store.AuditEvent) error {
+	if err := f.UpdatePassword(ctx, userID, passwordHash, mustChangePassword, auditoria); err != nil {
+		return err
+	}
+	return f.DeleteUserSessions(ctx, userID)
 }
 
 func (f *fakeBanco) CreateSession(_ context.Context, s auth.Session) error {

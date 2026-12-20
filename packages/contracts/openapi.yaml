@@ -58,7 +58,10 @@ paths:
               type: object
               required: [email, password]
               properties:
-                email: { type: string, description: "validado pelo servidor com VALIDATION_FAILED" }
+                email:
+                  type: string
+                  maxLength: 254
+                  description: "validado pelo servidor com VALIDATION_FAILED"
                 password: { type: string, minLength: 12, maxLength: 128 }
       responses:
         "201":

@@ -19,6 +19,9 @@ import (
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/store"
 )
 
+// maxEmailBytes é o teto prático de um endereço (RFC 5321).
+const maxEmailBytes = 254
+
 // sessionCookieName uses the __Host- prefix: Secure, Path=/ and no Domain, so a
 // subdomain cannot overwrite the session cookie.
 const sessionCookieName = "__Host-session"
@@ -33,22 +36,56 @@ const (
 	csrfCookieName = "__Host-csrf"
 )
 
-// Users é o que a API precisa do banco para login, senha e cadastro.
+// Users é o que a API precisa do banco para login, senha e cadastro. A auditoria entra na
+// mesma chamada de quem muda estado privilegiado: assim não existe ato sem prova.
 type Users interface {
 	UserByEmail(ctx context.Context, email string) (store.User, error)
 	UserByID(ctx context.Context, id string) (store.User, error)
-	CreateUser(ctx context.Context, u store.User, passwordHash string) error
-	UpdatePassword(ctx context.Context, userID, passwordHash string, mustChangePassword bool) error
+	CreateUser(ctx context.Context, u store.User, passwordHash string, auditoria *store.AuditEvent) error
+	UpdatePassword(ctx context.Context, userID, passwordHash string, mustChangePassword bool, auditoria *store.AuditEvent) error
+	ChangePassword(ctx context.Context, userID, passwordHash string, mustChangePassword bool, auditoria *store.AuditEvent) error
+	UpdateLastLogin(ctx context.Context, userID string, quando time.Time) error
+}
+
+// Auditoria é o que a API grava para prova: ato, alvo e motivo, sem PII.
+type Auditoria interface {
+	RecordAudit(ctx context.Context, e store.AuditEvent) error
 }
 
 type authenticator struct {
 	users    Users
 	sessions *auth.SessionService
+	audit    Auditoria
 	throttle *auth.LoginThrottle
 	duration time.Duration
 	logger   *slog.Logger
 	// origemPermitida é a allowlist de um valor só: a origem do front (ADR-018).
 	origemPermitida string
+}
+
+// auditar grava e, falhando, grita no log. Para negativa e falha de login o ato já foi
+// recusado: derrubar a resposta não desfaz nada e esconde a causa real. Para ação
+// privilegiada a gravação vai na transação do ato, e não por aqui.
+func (a *authenticator) auditar(ctx context.Context, c echo.Context, e store.AuditEvent) {
+	e = eventoComContexto(c, e)
+	if err := a.audit.RecordAudit(ctx, e); err != nil {
+		a.logger.ErrorContext(ctx, "falha ao registrar auditoria", "error", err, "action", e.Acao)
+	}
+}
+
+// eventoComContexto completa o evento com o request_id: é ele que cruza a auditoria com o
+// log da requisição.
+func eventoComContexto(c echo.Context, e store.AuditEvent) store.AuditEvent {
+	e.RequestID = c.Response().Header().Get(echo.HeaderXRequestID)
+	return e
+}
+
+// atorDaSessao devolve o id de quem pediu, para a auditoria não depender do corpo.
+func atorDaSessao(c echo.Context) string {
+	if sessao, ok := sessaoDoContexto(c); ok {
+		return sessao.UserID
+	}
+	return ""
 }
 
 // createSession atende POST /api/v1/login.
@@ -76,7 +113,7 @@ func (a *authenticator) createSession(c echo.Context) error {
 	if errors.Is(err, store.ErrNotFound) {
 		// Hash de um valor falso para e-mail inexistente custar o mesmo que senha errada.
 		auth.VerifyPassword(body.Password, auth.DummyPasswordHash())
-		a.falhaDeLogin(ctx, email, ip)
+		a.falhaDeLogin(ctx, c, email, ip)
 		return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Credenciais inválidas", "")
 	}
 	if err != nil {
@@ -85,14 +122,15 @@ func (a *authenticator) createSession(c echo.Context) error {
 	}
 
 	if !auth.VerifyPassword(body.Password, usuario.PasswordHash) || !usuario.Active {
-		a.falhaDeLogin(ctx, email, ip)
+		a.falhaDeLogin(ctx, c, email, ip)
 		return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Credenciais inválidas", "")
 	}
 
 	if auth.PasswordHashNeedsRehash(usuario.PasswordHash) {
 		novoHash, err := auth.HashPassword(body.Password)
 		if err == nil {
-			err = a.users.UpdatePassword(ctx, usuario.ID, novoHash, usuario.MustChangePassword)
+			// Rehash não é ação privilegiada: não entra auditoria.
+			err = a.users.UpdatePassword(ctx, usuario.ID, novoHash, usuario.MustChangePassword, nil)
 		}
 		if err != nil {
 			a.logger.ErrorContext(ctx, "falha ao rehash da senha no login", "error", err)
@@ -118,17 +156,34 @@ func (a *authenticator) createSession(c echo.Context) error {
 	a.throttle.Reset(email)
 	a.setSessionCookie(c, token)
 	a.setCSRFCookie(c, csrf)
+
+	// O acesso vira linha do tempo — a linha da sessão não serve, porque é apagada no
+	// logout. Falhar aqui não desfaz o login que já aconteceu.
+	a.auditar(ctx, c, store.AuditEvent{AtorID: usuario.ID, Acao: store.ActionLoginSucceeded})
+	if err := a.users.UpdateLastLogin(ctx, usuario.ID, time.Now()); err != nil {
+		a.logger.ErrorContext(ctx, "falha ao marcar o último login", "error", err)
+	}
+
 	return c.NoContent(http.StatusCreated)
 }
 
-// falhaDeLogin conta a tentativa e alerta o admin ao cruzar o limite. O e-mail vai
-// hasheado: o padrão de segurança proíbe logar o endereço completo.
-func (a *authenticator) falhaDeLogin(ctx context.Context, email, ip string) {
+// falhaDeLogin conta a tentativa, alerta o admin ao cruzar o limite e audita.
+//
+// O log guarda o **hash** do e-mail; a auditoria guarda o endereço **alegado**, em claro.
+// Não é incoerência: o log tem leitura ampla e 90 dias, a auditoria tem leitura restrita e
+// cinco anos, e ela registra o que foi *afirmado* — é o endereço que responde "que conta
+// está sendo sondada". O dado já vive em `app_user` pelo mesmo período.
+func (a *authenticator) falhaDeLogin(ctx context.Context, c echo.Context, email, ip string) {
 	total := a.throttle.RegisterFailure(email, ip)
 	if total == a.throttle.Policy().AccountThreshold {
 		a.logger.WarnContext(ctx, "conta bloqueada por tentativas de login",
 			"email_hash", auth.EmailHash(email), "ip", ip)
 	}
+	// Sem ator: quem falhou não chegou a ser ninguém.
+	a.auditar(ctx, c, store.AuditEvent{
+		Acao: store.ActionLoginFailed,
+		Alvo: email,
+	})
 }
 
 // endSession atende DELETE /api/v1/logout.
@@ -202,14 +257,22 @@ func (a *authenticator) changePassword(c echo.Context) error {
 		a.logger.ErrorContext(ctx, "falha ao gerar hash da nova senha", "error", err)
 		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível trocar a senha", "")
 	}
-	if err := a.users.UpdatePassword(ctx, usuario.ID, novoHash, false); err != nil {
-		a.logger.ErrorContext(ctx, "falha ao gravar a nova senha", "error", err)
-		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível trocar a senha", "")
+	// Troca forçada e troca comum são ações distintas: só a primeira prova que a senha
+	// temporária foi substituída — o controle que a ADR-018 exige.
+	acao := store.ActionPasswordChanged
+	if sessao.MustChangePassword {
+		acao = store.ActionFirstAccessPasswordChanged
 	}
+	evento := eventoComContexto(c, store.AuditEvent{
+		AtorID: usuario.ID,
+		Acao:   acao,
+		Alvo:   usuario.ID,
+	})
 
-	// Troca de senha revoga todas as sessões, inclusive esta: o cliente volta ao login.
-	if err := a.sessions.RevokeAllForUser(ctx, usuario.ID); err != nil {
-		a.logger.ErrorContext(ctx, "falha ao revogar sessões após troca de senha", "error", err)
+	// Gravar a senha, revogar todas as sessões (inclusive esta) e registrar a prova são uma
+	// transação: senha trocada com sessão viva é a troca que não aconteceu.
+	if err := a.users.ChangePassword(ctx, usuario.ID, novoHash, false, &evento); err != nil {
+		a.logger.ErrorContext(ctx, "falha ao trocar a senha", "error", err)
 		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível trocar a senha", "")
 	}
 
@@ -306,8 +369,10 @@ func sessionTokenFromCookie(c echo.Context) string {
 	return cookie.Value
 }
 
+// validEmail exige forma de e-mail e teto de tamanho. O teto importa mais que a forma: o
+// endereço alegado vai para a auditoria, então cliente anônimo não escreve textão na prova.
 func validEmail(value string) bool {
-	if value == "" || strings.ContainsAny(value, " \t\r\n") {
+	if value == "" || len(value) > maxEmailBytes || strings.ContainsAny(value, " \t\r\n") {
 		return false
 	}
 	addr, err := mail.ParseAddress(value)

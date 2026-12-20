@@ -8,6 +8,7 @@ import (
 
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/auth"
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/config"
+	"github.com/rafabene/avantpro-prospecta/apps/api/internal/store"
 )
 
 // role é o papel fixo do usuário do sistema ([ADR-018]). O valor é o mesmo do enum `Role`
@@ -64,7 +65,9 @@ func registrarRotas(e *echo.Echo, authn *authenticator, cfg *config.Config, rota
 // middlewares traduz a declaração em pilha. A ordem importa: confere a origem, resolve a
 // sessão, exige o CSRF, barra a senha temporária e só então checa o papel.
 func (a *authenticator) middlewares(r rota) []echo.MiddlewareFunc {
-	var cadeia []echo.MiddlewareFunc
+	// A negativa é auditada por fora, para enxergar o status final: ela nasce em
+	// middlewares diferentes (origem, papel, CSRF), e o status é o ponto comum.
+	cadeia := []echo.MiddlewareFunc{a.auditarNegativa}
 
 	// A origem vale para toda mutação, inclusive o login: é o que cobre login CSRF, que o
 	// token não cobre por decisão da #25.
@@ -87,6 +90,36 @@ func (a *authenticator) middlewares(r rota) []echo.MiddlewareFunc {
 		cadeia = append(cadeia, exigirPapel(r.papeis...))
 	}
 	return cadeia
+}
+
+// acaoDaNegativa traduz o código da resposta na ação da auditoria. Um `403` só diz
+// "proibido": a prova precisa dizer se foi papel, CSRF, origem ou senha temporária pendente.
+var acaoDaNegativa = map[string]string{
+	"INVALID_CSRF":               store.ActionForbiddenCSRF,
+	"INVALID_ORIGIN":             store.ActionForbiddenOrigin,
+	"TEMPORARY_PASSWORD_EXPIRED": store.ActionForbiddenPasswordPending,
+}
+
+// auditarNegativa grava o 403 depois do handler, com o ator da sessão quando houver. Alvo
+// é o caminho pedido: diz o que foi tentado, sem PII.
+func (a *authenticator) auditarNegativa(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		err := next(c)
+		if c.Response().Status == http.StatusForbidden {
+			acao := store.ActionForbidden
+			if codigo, ok := c.Get(codigoDaNegativa).(string); ok {
+				if especifica, existe := acaoDaNegativa[codigo]; existe {
+					acao = especifica
+				}
+			}
+			a.auditar(c.Request().Context(), c, store.AuditEvent{
+				AtorID: atorDaSessao(c),
+				Acao:   acao,
+				Alvo:   c.Request().URL.Path,
+			})
+		}
+		return err
+	}
 }
 
 // metodoQueMudaEstado diz se o verbo muda estado. Leitura nunca passa por CSRF; mutação

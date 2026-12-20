@@ -21,6 +21,7 @@ func tabelaDeTeste(t *testing.T) []rota {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	authn := &authenticator{
 		users:    bank,
+		audit:    bank,
 		sessions: auth.NewSessionService(bank, 30*time.Minute, 168*time.Hour, time.Now),
 		throttle: auth.NewLoginThrottle(auth.DefaultLoginPolicy(), time.Now),
 		duration: 168 * time.Hour,

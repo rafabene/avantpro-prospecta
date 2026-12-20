@@ -115,6 +115,7 @@ func TestLoginBloqueadoPorTentativasResponde429(t *testing.T) {
 	clock := func() time.Time { return agora }
 	authn := &authenticator{
 		users:    bank,
+		audit:    bank,
 		sessions: auth.NewSessionService(bank, 30*time.Minute, 168*time.Hour, clock),
 		throttle: auth.NewLoginThrottle(auth.LoginPolicy{
 			AccountThreshold: 2, IPThreshold: 100, IPWindow: time.Hour,
