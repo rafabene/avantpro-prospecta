@@ -9,6 +9,11 @@
 # Código novo entra no mesmo PR que o cria, com teste do caminho que o produz.
 #
 # `dominio` agrupa para leitura; o que vale para máquina é `code`, `http` e `retry`.
+#
+# `provedor` é a tradução: os códigos que o canal manda e que viram este `code` nosso. Quem
+# traduz é a ingestão, e o cliente nunca vê o código do provedor.
+#
+# `nao_e_erro` é o outro lado: código do provedor que **não** vira erro nosso.
 
 catalogo:
   # ---- Acesso
@@ -65,11 +70,13 @@ catalogo:
     http: 409
     retry: false
     quando: fora da janela de 24h — é preciso usar template
+    provedor: [META_OUTSIDE_24H_WINDOW, FLOW_WINDOW_CLOSED]
   - code: TEMPLATE_NAO_APROVADO
     dominio: conversa
     http: 422
     retry: false
     quando: template sem aprovação do provedor
+    provedor: [META_TEMPLATE_NOT_APPROVED]
   - code: OPT_OUT_ATIVO
     dominio: conversa
     http: 409
@@ -138,11 +145,13 @@ catalogo:
     http: 503
     retry: true
     quando: número desconectado ou bloqueado
+    provedor: [NUMBER_BLOCKED, number.disconnected]
   - code: PROVIDER_UNAVAILABLE
     dominio: integracao
     http: 503
     retry: true
     quando: timeout ou 5xx do provedor
+    provedor: [timeout, "5xx"]
   - code: INVALID_SIGNATURE
     dominio: integracao
     http: 401
@@ -189,3 +198,10 @@ catalogo:
     http: 500
     retry: false
     quando: bug do servidor; a resposta não carrega detalhe interno
+
+# Código do provedor que **não** vira erro nosso: é esperado, e tratá-lo como falha marcaria a
+# conversa errada. A entrega responde `200` com `warn`.
+nao_e_erro:
+  - code: "131060"
+    quando: mensagem não suportada; esperada na primeira mensagem de um contato novo, e a Meta
+      reenvia

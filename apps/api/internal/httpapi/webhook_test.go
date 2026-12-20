@@ -15,32 +15,32 @@ import (
 )
 
 // recebedorFalso faz o papel do adaptador: guarda o que recebeu e devolve o que o teste mandar.
+// É ele que decide "evento desconhecido" e "payload inválido" — o parser mora do lado dele.
 type recebedorFalso struct {
-	entrega  whatsapp.Entrega
+	evento   whatsapp.Evento
 	err      error
 	corpo    []byte
 	chamadas int
 }
 
-func (f *recebedorFalso) Receber(_ context.Context, cabecalho http.Header, corpo []byte) (whatsapp.Entrega, error) {
+func (f *recebedorFalso) Receber(_ context.Context, cabecalho http.Header, corpo []byte) (whatsapp.Evento, error) {
 	f.chamadas++
 	f.corpo = corpo
 	if f.err != nil {
-		return whatsapp.Entrega{}, f.err
+		return whatsapp.Evento{}, f.err
 	}
-	entrega := f.entrega
-	entrega.Corpo = corpo
-	entrega.Chave = cabecalho.Get("Idempotency-Key")
-	return entrega, nil
+	evento := f.evento
+	evento.Chave = cabecalho.Get("Idempotency-Key")
+	return evento, nil
 }
 
 type processadorFalso struct {
-	err      error
-	entregas []whatsapp.Entrega
+	err     error
+	eventos []whatsapp.Evento
 }
 
-func (f *processadorFalso) Processar(_ context.Context, entrega whatsapp.Entrega) error {
-	f.entregas = append(f.entregas, entrega)
+func (f *processadorFalso) Processar(_ context.Context, evento whatsapp.Evento) error {
+	f.eventos = append(f.eventos, evento)
 	return f.err
 }
 
@@ -79,11 +79,11 @@ func TestEntregaAssinadaEhProcessadaNaRequisicao(t *testing.T) {
 	if string(recebedor.corpo) != corpo {
 		t.Fatalf("o corpo tem de chegar cru:\n  queria %q\n  veio   %q", corpo, recebedor.corpo)
 	}
-	if len(processador.entregas) != 1 {
-		t.Fatalf("a entrega tem de ser processada na requisição: %d chamada(s)", len(processador.entregas))
+	if len(processador.eventos) != 1 {
+		t.Fatalf("o evento tem de ser processado na requisição: %d chamada(s)", len(processador.eventos))
 	}
-	if processador.entregas[0].Chave != "messages:wamid_1:text" {
-		t.Fatalf("chave da entrega: %q", processador.entregas[0].Chave)
+	if processador.eventos[0].Chave != "messages:wamid_1:text" {
+		t.Fatalf("chave da entrega: %q", processador.eventos[0].Chave)
 	}
 }
 
@@ -101,7 +101,7 @@ func TestAssinaturaInvalidaResponde401SemProcessar(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "INVALID_SIGNATURE") {
 		t.Fatalf("o código do catálogo é `INVALID_SIGNATURE`: %s", rec.Body.String())
 	}
-	if len(processador.entregas) != 0 {
+	if len(processador.eventos) != 0 {
 		t.Fatal("entrega com assinatura inválida não pode ser processada")
 	}
 
@@ -119,36 +119,41 @@ func TestAssinaturaInvalidaResponde401SemProcessar(t *testing.T) {
 	}
 }
 
+// Evento que o produto não trata responde `200` com log: recusar evento novo faria o provedor
+// repetir oito vezes o que nunca vai mudar.
 func TestEventoDesconhecidoResponde200(t *testing.T) {
 	bank := bankWithRole(t, "admin")
-	processador := &processadorFalso{err: whatsapp.ErrEventoDesconhecido}
-	h := routerDoWebhook(t, bank, &Canal{Recebedor: &recebedorFalso{}, Processador: processador})
+	recebedor := &recebedorFalso{err: whatsapp.ErrEventoDesconhecido}
+	processador := &processadorFalso{}
+	h := routerDoWebhook(t, bank, &Canal{Recebedor: recebedor, Processador: processador})
 
-	rec := entregar(h, `{"object":"whatsapp_business_account","entry":[{"changes":[{"field":"evento_novo"}]}]}`, "ok")
+	rec := entregar(h, `{"object":"whatsapp_business_account","entry":[]}`, "ok")
 
-	// Recusar evento novo faria o provedor repetir oito vezes o que nunca vai mudar.
 	if rec.Code != http.StatusOK {
 		t.Fatalf("evento não tratado responde 200: veio %d (%s)", rec.Code, rec.Body.String())
 	}
-	if len(processador.entregas) != 1 {
-		t.Fatalf("o evento chegou a ser processado: %d chamada(s)", len(processador.entregas))
+	if len(processador.eventos) != 0 {
+		t.Fatal("evento não tratado não chega ao processador")
 	}
 }
 
-// Payload malformado é recusa definitiva: 200 com warn, porque repetir não conserta.
-func TestPayloadInvalidoResponde200ComWarn(t *testing.T) {
+// Payload malformado também é recusa definitiva: `200` com `warn`, porque repetir não conserta.
+func TestPayloadInvalidoResponde200(t *testing.T) {
 	bank := bankWithRole(t, "admin")
-	processador := &processadorFalso{err: whatsapp.ErrPayloadInvalido}
-	h := routerDoWebhook(t, bank, &Canal{Recebedor: &recebedorFalso{}, Processador: processador})
+	h := routerDoWebhook(t, bank, &Canal{
+		Recebedor:   &recebedorFalso{err: whatsapp.ErrPayloadInvalido},
+		Processador: &processadorFalso{},
+	})
 
-	rec := entregar(h, `{"object":}`, "ok")
+	rec := entregar(h, `{"object":`, "ok")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("payload inválido responde 200: veio %d (%s)", rec.Code, rec.Body.String())
 	}
 }
 
-func TestFalhaAoProcessarResponde5xxParaOProvedorRepetir(t *testing.T) {
+// Falha nossa ao gravar é `5xx`: o provedor repete, e é isso que impede perder evento.
+func TestFalhaAoProcessarResponde5xx(t *testing.T) {
 	bank := bankWithRole(t, "admin")
 	processador := &processadorFalso{err: context.DeadlineExceeded}
 	h := routerDoWebhook(t, bank, &Canal{Recebedor: &recebedorFalso{}, Processador: processador})

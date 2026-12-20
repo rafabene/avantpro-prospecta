@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/whatsapp"
@@ -21,29 +22,40 @@ func assinar(corpo string, segredo string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
+// O recebimento entrega o **evento**, não o corpo: quem conhece `entry[].changes[]` é o
+// adaptador, e o domínio nunca vê o envelope (ADR-017).
 func TestReceberEntregaAssinada(t *testing.T) {
 	adaptador := novoPilot(t, "https://exemplo.test")
-	corpo := `{"object":"whatsapp_business_account","entry":[]}`
+	corpo := envelopeDeTeste("Boa tarde!")
 
 	cabecalho := http.Header{}
 	cabecalho.Set(cabecalhoAssinatura, assinar(corpo, segredoDoTeste))
 	cabecalho.Set(cabecalhoEntrega, "messages:wamid_123:text")
 
-	entrega, err := adaptador.Receber(context.Background(), cabecalho, []byte(corpo))
+	evento, err := adaptador.Receber(context.Background(), cabecalho, []byte(corpo))
 	if err != nil {
 		t.Fatalf("receber: %v", err)
 	}
-	if string(entrega.Corpo) != corpo {
-		t.Fatalf("o corpo tem de chegar intacto: %q", entrega.Corpo)
-	}
 	// A chave é a dedupe do "ao menos uma vez", e ela vem no cabeçalho — a Meta não a põe no
 	// envelope (ADR-017, regra 1).
-	if entrega.Chave != "messages:wamid_123:text" {
-		t.Fatalf("chave da entrega: %q", entrega.Chave)
+	if evento.Chave != "messages:wamid_123:text" {
+		t.Fatalf("chave da entrega: %q", evento.Chave)
 	}
-	if !entrega.RecebidoEm.Equal(momentoFixo) {
-		t.Fatalf("recebido em: %v", entrega.RecebidoEm)
+	if !evento.RecebidoEm.Equal(momentoFixo) {
+		t.Fatalf("recebido em: %v", evento.RecebidoEm)
 	}
+	if len(evento.Mensagens) != 1 || evento.Mensagens[0].Texto != "Boa tarde!" {
+		t.Fatalf("o evento tem de vir interpretado: %+v", evento)
+	}
+}
+
+// envelopeDeTeste é o mínimo que o provedor manda: uma mensagem de texto de um contato.
+func envelopeDeTeste(texto string) string {
+	return `{"object":"whatsapp_business_account","entry":[{"id":"1","time":1792756800,"changes":[{"field":"messages","value":{` +
+		`"metadata":{"display_phone_number":"5511888888888","phone_number_id":"1"},` +
+		`"contacts":[{"profile":{"name":"Ana"},"wa_id":"5511999999999"}],` +
+		`"messages":[{"from":"5511999999999","id":"wamid.T","timestamp":"1792756800","type":"text","text":{"body":"` + texto + `"}}]` +
+		`}}]}]}`
 }
 
 func TestReceberRecusaAssinatura(t *testing.T) {
@@ -81,8 +93,8 @@ func TestReceberRecusaAssinatura(t *testing.T) {
 func TestAssinaturaUsaOCorpoCruENaoOJSONReescrito(t *testing.T) {
 	adaptador := novoPilot(t, "https://exemplo.test")
 
-	cru := `{"object":"whatsapp_business_account","entry":[{"id":"1"}]}`
-	reescrito := `{"entry":[{"id":"1"}],"object":"whatsapp_business_account"}` // mesmo objeto, outra ordem
+	cru := envelopeDeTeste("oi")
+	reescrito := strings.Replace(cru, `"object":"whatsapp_business_account","entry"`, `"entry"`, 1) // mesmo objeto, outra ordem
 
 	cabecalho := http.Header{}
 	cabecalho.Set(cabecalhoAssinatura, assinar(cru, segredoDoTeste))
@@ -110,17 +122,17 @@ func TestSemSegredoNaoAceitaNada(t *testing.T) {
 // pelos ids que o evento nomeia.
 func TestEntregaSemChaveDeDedupe(t *testing.T) {
 	adaptador := novoPilot(t, "https://exemplo.test")
-	corpo := `{"object":"whatsapp_business_account"}`
+	corpo := envelopeDeTeste("oi")
 
 	cabecalho := http.Header{}
 	cabecalho.Set(cabecalhoAssinatura, assinar(corpo, segredoDoTeste))
 
-	entrega, err := adaptador.Receber(context.Background(), cabecalho, []byte(corpo))
+	evento, err := adaptador.Receber(context.Background(), cabecalho, []byte(corpo))
 	if err != nil {
 		t.Fatalf("receber: %v", err)
 	}
-	if entrega.Chave != "" {
-		t.Fatalf("sem cabeçalho a chave deveria ser vazia, veio %q", entrega.Chave)
+	if evento.Chave != "" {
+		t.Fatalf("sem cabeçalho a chave deveria ser vazia, veio %q", evento.Chave)
 	}
 }
 
