@@ -5,6 +5,11 @@ SHELL := /bin/bash
 API_DIR := apps/api
 WEB_DIR := apps/web
 REDOCLY := @redocly/cli@2.96.0
+# Analisador externo: ele lê o `export data` do compilador com uma cópia do
+# golang.org/x/tools, então a versão precisa conhecer o formato do Go em uso — a v0.6.1
+# (2025.1.1) recusa o do Go 1.27 com "export data version 5 is greater than maximum
+# supported version 2". Subir o Go obriga a subir esta versão no mesmo PR.
+STATICCHECK := honnef.co/go/tools/cmd/staticcheck@v0.8.2
 FRONT_EMBUTIDO := $(API_DIR)/internal/webui/dist
 
 # Versões fixas: gerador que muda sozinho quebra a CI sem commit.
@@ -75,6 +80,7 @@ lint: lint-api lint-web ## Verifica estilo, tipos e análise estática (não esc
 lint-api: ## Lint só da API
 	cd $(API_DIR) && go vet ./...
 	cd $(API_DIR) && go vet -tags=integration ./...
+	cd $(API_DIR) && go run $(STATICCHECK) ./...
 	cd $(API_DIR) && test -z "$$(gofmt -l .)" || (echo "gofmt pendente: rode 'make format'"; gofmt -l .; exit 1)
 
 .PHONY: lint-web
@@ -102,6 +108,16 @@ test-integration: ## Testes de integração (Docker/testcontainers)
 	@# Ryuk (reaper do testcontainers) falha em Podman, que é o Docker deste ambiente; o
 	@# próprio teste termina o container com CleanupContainer. No CI o runner é efêmero.
 	cd $(API_DIR) && TESTCONTAINERS_RYUK_DISABLED=true go test -tags=integration ./...
+
+.PHONY: test-migracoes
+test-migracoes: ## Só o teste de migração (Docker/testcontainers): isola o check `migrations`
+	@# O filtro por nome roda um punhado de testes, e `test-integration` roda estes também:
+	@# a sobreposição é barata e mantém o alvo agregado inteiro. O que o filtro não pode é
+	@# calar: a contagem com `-list` falha se um rename deixar o alvo verde sem rodar nada.
+	@cd $(API_DIR) && n=$$(go test -tags=integration -list 'Migrations|ComandoInvalido' ./internal/store/ | grep -c '^Test'); \
+	 if [ "$$n" -lt 3 ]; then echo "esperava 3 testes de migração e o filtro achou $$n: nome mudou?"; exit 1; fi; \
+	 echo "$$n testes de migração"; \
+	 TESTCONTAINERS_RYUK_DISABLED=true go test -tags=integration -run 'Migrations|ComandoInvalido' ./internal/store/
 
 .PHONY: e2e
 e2e: ## Playwright com stack determinística (requer Docker)
