@@ -70,7 +70,11 @@ catalogo:
     http: 409
     retry: false
     quando: fora da janela de 24h — é preciso usar template
-    provedor: [META_OUTSIDE_24H_WINDOW, FLOW_WINDOW_CLOSED]
+    # A mesma causa tem um código por **capacidade**: o envio livre, o Flow e a lista/carrossel
+    # batem na mesma janela e voltam com nomes diferentes. A lista é explícita de propósito —
+    # oito códigos do provedor têm `WINDOW` no nome e significam outra coisa (prazo para apagar,
+    # reenviar, restaurar; janela de consulta), então prefixo não serve.
+    provedor: [META_OUTSIDE_24H_WINDOW, FLOW_WINDOW_CLOSED, SERVICE_WINDOW_CLOSED]
   - code: TEMPLATE_NAO_APROVADO
     dominio: conversa
     http: 422
