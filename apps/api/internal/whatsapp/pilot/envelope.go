@@ -79,13 +79,11 @@ type contatoDaMeta struct {
 	BSUID  string `json:"bsuid"`
 }
 
-type mensagemDaMeta struct {
-	From      string `json:"from"`
-	To        string `json:"to"`
-	ID        string `json:"id"`
-	Timestamp string `json:"timestamp"`
-	Type      string `json:"type"`
-	Text      struct {
+// conteudoDaMeta é o miolo de uma mensagem — o `type` e o objeto do tipo. Ele aparece duas vezes:
+// na mensagem, e dentro de `edit.message`, que é o conteúdo **novo** de uma edição.
+type conteudoDaMeta struct {
+	Type string `json:"type"`
+	Text struct {
 		Body string `json:"body"`
 	} `json:"text"`
 	Image    midiaDaMeta `json:"image"`
@@ -111,6 +109,35 @@ type mensagemDaMeta struct {
 	Context struct {
 		ID string `json:"id"`
 	} `json:"context"`
+	// `errors[]` vem na entrega que a Meta não conseguiu nos mandar (`unsupported`).
+	Errors []struct {
+		Code  int    `json:"code"`
+		Title string `json:"title"`
+	} `json:"errors"`
+}
+
+type mensagemDaMeta struct {
+	conteudoDaMeta
+	From      string `json:"from"`
+	To        string `json:"to"`
+	ID        string `json:"id"`
+	Timestamp string `json:"timestamp"`
+
+	// A operação sobre mensagem que já existe: a Meta diz qual, e a edição traz o conteúdo novo.
+	Edit struct {
+		OriginalMessageID string         `json:"original_message_id"`
+		Message           conteudoDaMeta `json:"message"`
+	} `json:"edit"`
+	Revoke struct {
+		OriginalMessageID string `json:"original_message_id"`
+	} `json:"revoke"`
+	Reaction struct {
+		MessageID string `json:"message_id"`
+		Emoji     string `json:"emoji"`
+	} `json:"reaction"`
+	Unsupported struct {
+		Type string `json:"type"`
+	} `json:"unsupported"`
 }
 
 type midiaDaMeta struct {
@@ -178,6 +205,19 @@ func (p *Pilot) interpretarMensagens(valor valorDaMeta, recebidoEm time.Time, ca
 		evento.Ecos = append(evento.Ecos, ecoDoNumero(eco, valor.Contacts, recebidoEm))
 	}
 	for _, bruta := range valor.Messages {
+		// Edição, exclusão e reação não são mensagem nova — e chegam pelos dois caminhos, do
+		// contato e do app no eco.
+		if alteracao, eh := alteracaoDaMensagem(bruta, instanteDaMeta(bruta.Timestamp, recebidoEm)); eh {
+			evento.Alteracoes = append(evento.Alteracoes, alteracao)
+			continue
+		}
+		if bruta.Type == whatsapp.TipoNaoSuportado {
+			// A Meta não entregou o conteúdo, e o `unsupported.type` diz o que era. Descartar em
+			// silêncio esconde lead real (ADR-016): a mensagem entra sem conteúdo, e o log diz o
+			// que não soubemos ler.
+			p.cfg.Logger.Warn("mensagem não suportada pelo canal",
+				"unsupported_type", bruta.Unsupported.Type, "error_code", codigoDoErro(bruta.conteudoDaMeta))
+		}
 		if campoDoEco || ehEco(bruta, valor.Metadata.DisplayPhoneNumber) {
 			evento.Ecos = append(evento.Ecos, ecoDoNumero(bruta, valor.Contacts, recebidoEm))
 			continue
@@ -232,10 +272,47 @@ func ecoDoNumero(bruta mensagemDaMeta, contatos []contatoDaMeta, recebidoEm time
 		Texto:     bruta.Text.Body,
 		Responde:  bruta.Context.ID,
 	}
-	if midia := midiaRecebida(bruta); midia != nil {
+	if midia := midiaRecebida(bruta.conteudoDaMeta); midia != nil {
 		eco.Midia = midia
 	}
 	return eco
+}
+
+// alteracaoDaMensagem lê uma operação sobre mensagem que já existe. A edição e a exclusão chegam
+// **também** pelo eco do app — mesmos `type`, mesmo `original_message_id` —, então a leitura é a
+// mesma nas duas direções.
+func alteracaoDaMensagem(bruta mensagemDaMeta, quando time.Time) (whatsapp.AlteracaoDeMensagem, bool) {
+	switch bruta.Type {
+	case whatsapp.MensagemEditada:
+		alteracao := whatsapp.AlteracaoDeMensagem{
+			Alvo: bruta.Edit.OriginalMessageID, Tipo: bruta.Type, Quando: quando,
+		}
+		alteracao.TipoDoConteudo = bruta.Edit.Message.Type
+		alteracao.Texto = bruta.Edit.Message.Text.Body
+		if midia := midiaRecebida(bruta.Edit.Message); midia != nil {
+			alteracao.Midia = midia
+		}
+		return alteracao, true
+	case whatsapp.MensagemExcluida:
+		return whatsapp.AlteracaoDeMensagem{
+			Alvo: bruta.Revoke.OriginalMessageID, Tipo: bruta.Type, Quando: quando,
+		}, true
+	case whatsapp.MensagemReagida:
+		return whatsapp.AlteracaoDeMensagem{
+			Alvo: bruta.Reaction.MessageID, Tipo: bruta.Type, Emoji: bruta.Reaction.Emoji,
+			Quando: quando,
+		}, true
+	default:
+		return whatsapp.AlteracaoDeMensagem{}, false
+	}
+}
+
+// codigoDoErro é o primeiro código de `errors[]`, quando a entrega traz algum.
+func codigoDoErro(conteudo conteudoDaMeta) string {
+	if len(conteudo.Errors) == 0 {
+		return ""
+	}
+	return strconv.Itoa(conteudo.Errors[0].Code)
 }
 
 func mensagemRecebida(bruta mensagemDaMeta, contatos []contatoDaMeta, recebidoEm time.Time) whatsapp.MensagemRecebida {
@@ -248,10 +325,10 @@ func mensagemRecebida(bruta mensagemDaMeta, contatos []contatoDaMeta, recebidoEm
 		Responde:   bruta.Context.ID,
 	}
 
-	if midia := midiaRecebida(bruta); midia != nil {
+	if midia := midiaRecebida(bruta.conteudoDaMeta); midia != nil {
 		mensagem.Midia = midia
 	}
-	if escolha := escolhaDoContato(bruta); escolha != nil {
+	if escolha := escolhaDoContato(bruta.conteudoDaMeta); escolha != nil {
 		mensagem.Escolha = escolha
 	}
 	return mensagem
@@ -302,19 +379,19 @@ func soDigitos(valor string) bool {
 
 // midiaRecebida devolve o anexo da mensagem, seja qual for o tipo. O tipo vem do `type` da
 // mensagem, e é o mesmo nome que o canal usa para enviar.
-func midiaRecebida(bruta mensagemDaMeta) *whatsapp.MidiaRecebida {
+func midiaRecebida(conteudo conteudoDaMeta) *whatsapp.MidiaRecebida {
 	var anexo midiaDaMeta
-	switch bruta.Type {
+	switch conteudo.Type {
 	case "image":
-		anexo = bruta.Image
+		anexo = conteudo.Image
 	case "video":
-		anexo = bruta.Video
+		anexo = conteudo.Video
 	case "audio":
-		anexo = bruta.Audio
+		anexo = conteudo.Audio
 	case "document":
-		anexo = bruta.Document
+		anexo = conteudo.Document
 	case "sticker":
-		anexo = bruta.Sticker
+		anexo = conteudo.Sticker
 	default:
 		return nil
 	}
@@ -323,7 +400,7 @@ func midiaRecebida(bruta mensagemDaMeta) *whatsapp.MidiaRecebida {
 	}
 	return &whatsapp.MidiaRecebida{
 		ID:       anexo.ID,
-		Tipo:     whatsapp.TipoMidia(bruta.Type),
+		Tipo:     whatsapp.TipoMidia(conteudo.Type),
 		MimeType: anexo.MimeType,
 		Nome:     anexo.Filename,
 		Legenda:  anexo.Caption,
@@ -333,24 +410,24 @@ func midiaRecebida(bruta mensagemDaMeta) *whatsapp.MidiaRecebida {
 
 // escolhaDoContato lê o clique em botão ou em linha de lista. O `id` é a chave que **nós**
 // mandamos no menu, e é por ele que o fluxo continua — o rótulo é o que a pessoa viu.
-func escolhaDoContato(bruta mensagemDaMeta) *whatsapp.Escolha {
-	switch bruta.Type {
+func escolhaDoContato(conteudo conteudoDaMeta) *whatsapp.Escolha {
+	switch conteudo.Type {
 	case "interactive":
-		if bruta.Interactive.ButtonReply.ID != "" {
+		if conteudo.Interactive.ButtonReply.ID != "" {
 			return &whatsapp.Escolha{
-				ID:     bruta.Interactive.ButtonReply.ID,
-				Rotulo: bruta.Interactive.ButtonReply.Title,
+				ID:     conteudo.Interactive.ButtonReply.ID,
+				Rotulo: conteudo.Interactive.ButtonReply.Title,
 			}
 		}
-		if bruta.Interactive.ListReply.ID != "" {
+		if conteudo.Interactive.ListReply.ID != "" {
 			return &whatsapp.Escolha{
-				ID:     bruta.Interactive.ListReply.ID,
-				Rotulo: bruta.Interactive.ListReply.Title,
+				ID:     conteudo.Interactive.ListReply.ID,
+				Rotulo: conteudo.Interactive.ListReply.Title,
 			}
 		}
 	case "button":
-		if bruta.Button.Payload != "" || bruta.Button.Text != "" {
-			return &whatsapp.Escolha{ID: bruta.Button.Payload, Rotulo: bruta.Button.Text}
+		if conteudo.Button.Payload != "" || conteudo.Button.Text != "" {
+			return &whatsapp.Escolha{ID: conteudo.Button.Payload, Rotulo: conteudo.Button.Text}
 		}
 	}
 	return nil

@@ -35,6 +35,11 @@ const (
 	ActionChannelDisconnected  = "channel_disconnected"
 	ActionChannelConnected     = "channel_connected"
 	ActionChannelAccountUpdate = "channel_account_update"
+	// O que o contato fez com uma mensagem que já estava na thread. Sem conteúdo no registro: a
+	// edição guarda que houve, e não o texto corrigido (ADR-019).
+	ActionMessageEdited  = "message_edited"
+	ActionMessageRevoked = "message_revoked"
+	ActionMessageReacted = "message_reacted"
 )
 
 // AuditEvent é o que a auditoria guarda: ato, alvo e motivo (ADR-018, ADR-019). Não cabe
