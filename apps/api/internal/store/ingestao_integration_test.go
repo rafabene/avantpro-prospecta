@@ -429,13 +429,10 @@ func TestMigracaoDoCanalAplicaReverteEReaplica(t *testing.T) {
 		t.Fatal("o `up` deveria criar a coluna mensagem.origem")
 	}
 
-	// `down` reverte **uma** migração: a última é a do estado do canal, e o que ela alterou
-	// (nada) e o que veio antes (as tabelas do canal) ficam de pé.
+	// `down` reverte **uma** migração — e nenhuma das que vieram depois das tabelas do canal as
+	// derruba. Este teste não diz qual é a última, que é o que o faz sobreviver à próxima.
 	if err := Aplicar(ctx, dsn, base, "down"); err != nil {
-		t.Fatalf("down do estado do canal: %v", err)
-	}
-	if existsTable(t, ctx, dsn, "channel") {
-		t.Fatal("o `down` deveria derrubar channel")
+		t.Fatalf("um passo de down: %v", err)
 	}
 	if !existsTable(t, ctx, dsn, "mensagem") || !existsColumn(t, ctx, dsn, "mensagem", "origem") {
 		t.Fatal("reverter a última migração não pode derrubar o que veio antes")
@@ -552,5 +549,120 @@ func TestAccountUpdateMoveOEstadoDoCanal(t *testing.T) {
 	}
 	if vistos != len(quero) {
 		t.Fatalf("esperava %d registros, veio %d", len(quero), vistos)
+	}
+}
+
+// Edição, exclusão e reação agem sobre a mensagem que **já está** na thread: nenhuma delas cria
+// linha nova, que é o estrago de lê-las como mensagem (ADR-016).
+func TestAlteracoesDaMensagem(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+
+	if err := db.IngerirEvento(ctx, eventoDeTexto("wamid.alvo", "+5511999999999", "sexta as 18h?")); err != nil {
+		t.Fatalf("ingerir: %v", err)
+	}
+
+	alterar := func(t *testing.T, alteracao whatsapp.AlteracaoDeMensagem) {
+		t.Helper()
+		if err := db.IngerirEvento(ctx, whatsapp.Evento{
+			RecebidoEm: instanteDoTeste,
+			Alteracoes: []whatsapp.AlteracaoDeMensagem{alteracao},
+		}); err != nil {
+			t.Fatalf("alterar: %v", err)
+		}
+	}
+
+	// A edição troca o corpo pelo corrigido — e não cria mensagem.
+	alterar(t, whatsapp.AlteracaoDeMensagem{
+		Alvo: "wamid.alvo", Tipo: whatsapp.MensagemEditada, TipoDoConteudo: "text",
+		Texto: "sexta as 19h?", Quando: instanteDoTeste,
+	})
+	if veio := contar(t, ctx, db, "mensagem"); veio != 1 {
+		t.Fatalf("edição não cria mensagem: veio %d", veio)
+	}
+	var corpo string
+	var editadaEm *time.Time
+	if err := db.Pool.QueryRow(ctx, `
+		select corpo, edited_at from mensagem where wamid = 'wamid.alvo'`).Scan(&corpo, &editadaEm); err != nil {
+		t.Fatalf("ler a mensagem: %v", err)
+	}
+	if corpo != "sexta as 19h?" || editadaEm == nil {
+		t.Fatalf("a thread mostra o corrigido: %q / %v", corpo, editadaEm)
+	}
+
+	// A reação entra como sinal — e a remoção também: o emoji é que fica vazio.
+	alterar(t, whatsapp.AlteracaoDeMensagem{
+		Alvo: "wamid.alvo", Tipo: whatsapp.MensagemReagida, Emoji: "\U0001F44D", Quando: instanteDoTeste,
+	})
+	var emoji *string
+	if err := db.Pool.QueryRow(ctx, `select emoji from reaction`).Scan(&emoji); err != nil {
+		t.Fatalf("ler a reação: %v", err)
+	}
+	if emoji == nil || *emoji != "\U0001F44D" {
+		t.Fatalf("reação: %v", emoji)
+	}
+	alterar(t, whatsapp.AlteracaoDeMensagem{
+		Alvo: "wamid.alvo", Tipo: whatsapp.MensagemReagida, Quando: instanteDoTeste,
+	})
+	if err := db.Pool.QueryRow(ctx, `select emoji from reaction`).Scan(&emoji); err != nil {
+		t.Fatalf("ler a reação: %v", err)
+	}
+	if emoji != nil {
+		t.Fatalf("reação removida deixa o emoji vazio: %v", *emoji)
+	}
+	if veio := contar(t, ctx, db, "reaction"); veio != 1 {
+		t.Fatalf("uma reação por mensagem: veio %d", veio)
+	}
+
+	// A exclusão tira o conteúdo e **deixa a linha**: o histórico mostra que houve.
+	alterar(t, whatsapp.AlteracaoDeMensagem{
+		Alvo: "wamid.alvo", Tipo: whatsapp.MensagemExcluida, Quando: instanteDoTeste,
+	})
+	var corpoApagado *string
+	var apagadaEm *time.Time
+	if err := db.Pool.QueryRow(ctx, `
+		select corpo, deleted_at from mensagem where wamid = 'wamid.alvo'`).Scan(&corpoApagado, &apagadaEm); err != nil {
+		t.Fatalf("ler a mensagem: %v", err)
+	}
+	if corpoApagado != nil || apagadaEm == nil {
+		t.Fatalf("exclusão tira o conteúdo e marca: %v / %v", corpoApagado, apagadaEm)
+	}
+	if veio := contar(t, ctx, db, "mensagem"); veio != 1 {
+		t.Fatalf("a linha fica: veio %d", veio)
+	}
+
+	// Alteração de mensagem que **não temos** não é erro: o provedor não pode repetir para sempre
+	// uma edição de mensagem que nunca vimos.
+	alterar(t, whatsapp.AlteracaoDeMensagem{
+		Alvo: "wamid.inexistente", Tipo: whatsapp.MensagemEditada, TipoDoConteudo: "text",
+		Texto: "x", Quando: instanteDoTeste,
+	})
+
+	// A trilha registra as três, sem conteúdo nenhum.
+	linhas, err := db.Pool.Query(ctx, `
+		select action, motivo from (
+			select action, reason as motivo from audit_log
+			where action in ('message_edited', 'message_revoked', 'message_reacted')
+		) t order by action, motivo`)
+	if err != nil {
+		t.Fatalf("ler a trilha: %v", err)
+	}
+	defer linhas.Close()
+
+	vistas := map[string]int{}
+	for linhas.Next() {
+		var acao, motivo string
+		if err := linhas.Scan(&acao, &motivo); err != nil {
+			t.Fatalf("ler a linha: %v", err)
+		}
+		if motivo == "sexta as 19h?" || motivo == "sexta as 18h?" {
+			t.Fatalf("a trilha não guarda conteúdo: %q", motivo)
+		}
+		vistas[acao+"/"+motivo]++
+	}
+	quero := []string{"message_edited/", "message_reacted/reaction", "message_reacted/reaction_removed", "message_revoked/"}
+	for _, chave := range quero {
+		if vistas[chave] != 1 {
+			t.Fatalf("trilha: esperava um registro %q, veio %d (vistas: %v)", chave, vistas[chave], vistas)
+		}
 	}
 }

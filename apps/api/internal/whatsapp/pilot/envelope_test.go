@@ -142,6 +142,70 @@ func TestInterpretarEnvelope(t *testing.T) {
 			},
 		},
 		{
+			// Edição: a mensagem que já existe passa a ter o conteúdo **novo** — e ela não vira
+			// mensagem, que é o estrago de tratar `messages` sem olhar o `type`.
+			arquivo: "mensagem_editada.json",
+			conferir: func(t *testing.T, evento whatsapp.Evento) {
+				if len(evento.Mensagens) != 0 || len(evento.Ecos) != 0 {
+					t.Fatalf("edição não é mensagem nova: %+v", evento)
+				}
+				if len(evento.Alteracoes) != 1 {
+					t.Fatalf("esperava uma alteração: %+v", evento.Alteracoes)
+				}
+				alteracao := evento.Alteracoes[0]
+				if alteracao.Tipo != whatsapp.MensagemEditada || alteracao.Alvo != "wamid.ORIGINAL" {
+					t.Fatalf("alteração: %+v", alteracao)
+				}
+				// O `type` da operação e o do conteúdo novo são coisas diferentes.
+				if alteracao.TipoDoConteudo != "image" || alteracao.Midia == nil {
+					t.Fatalf("conteúdo novo: %+v", alteracao)
+				}
+				if alteracao.Midia.Legenda != "Legenda corrigida" {
+					t.Fatalf("legenda corrigida: %+v", alteracao.Midia)
+				}
+			},
+		},
+		{
+			// Exclusão: sem conteúdo novo — não há o que substituir.
+			arquivo: "mensagem_excluida.json",
+			conferir: func(t *testing.T, evento whatsapp.Evento) {
+				alteracao := evento.Alteracoes[0]
+				if alteracao.Tipo != whatsapp.MensagemExcluida || alteracao.Alvo != "wamid.ORIGINAL" {
+					t.Fatalf("alteração: %+v", alteracao)
+				}
+				if alteracao.Texto != "" || alteracao.Midia != nil {
+					t.Fatalf("exclusão não traz conteúdo: %+v", alteracao)
+				}
+			},
+		},
+		{
+			// Reação: sinal sobre a mensagem, e não mensagem.
+			arquivo: "mensagem_reacao.json",
+			conferir: func(t *testing.T, evento whatsapp.Evento) {
+				alteracao := evento.Alteracoes[0]
+				if alteracao.Tipo != whatsapp.MensagemReagida || alteracao.Alvo != "wamid.NOSSA_MENSAGEM" {
+					t.Fatalf("alteração: %+v", alteracao)
+				}
+				if alteracao.Emoji == "" {
+					t.Fatalf("emoji: %q", alteracao.Emoji)
+				}
+			},
+		},
+		{
+			// O que a Meta não conseguiu nos mandar **entra** como mensagem, sem conteúdo: descartar
+			// em silêncio esconde lead real (ADR-016).
+			arquivo: "mensagem_nao_suportada.json",
+			conferir: func(t *testing.T, evento whatsapp.Evento) {
+				conferirUmaMensagem(t, evento, whatsapp.TipoNaoSuportado)
+				if len(evento.Alteracoes) != 0 {
+					t.Fatalf("`unsupported` não é alteração: %+v", evento.Alteracoes)
+				}
+				if evento.Mensagens[0].Texto != "" {
+					t.Fatalf("sem conteúdo, por definição: %q", evento.Mensagens[0].Texto)
+				}
+			},
+		},
+		{
 			// O ciclo de vida da conta: a conexão caiu, e o motivo vem só na desconexão.
 			arquivo: "account_update_desconectado.json",
 			conferir: func(t *testing.T, evento whatsapp.Evento) {
