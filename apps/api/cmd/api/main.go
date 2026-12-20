@@ -94,11 +94,11 @@ func run() error {
 	var canal *httpapi.Canal
 	if cfg.ChannelProvider != "" {
 		adaptador, err := pilot.New(pilot.Config{
-			Token:         cfg.ChannelToken,
-			PhoneNumberID: cfg.PhoneNumberID,
-			WebhookSecret: cfg.WebhookSecret,
-			MediaMaxBytes: cfg.MediaMaxBytes,
-			Logger:        log,
+			Token:          cfg.ChannelToken,
+			PhoneNumberID:  cfg.PhoneNumberID,
+			WebhookSecrets: cfg.WebhookSecrets,
+			MediaMaxBytes:  cfg.MediaMaxBytes,
+			Logger:         log,
 		})
 		if err != nil {
 			return fmt.Errorf("montar o adaptador do canal: %w", err)

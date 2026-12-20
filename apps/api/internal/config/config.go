@@ -27,7 +27,9 @@ type Config struct {
 	ChannelToken    string
 	PhoneNumberID   string
 	WABAID          string
-	WebhookSecret   string
+	// WebhookSecrets é um por webhook: o provedor emite o segredo na criação de cada um, e o
+	// produto cria dois (conversas e monitoramento).
+	WebhookSecrets []string
 
 	WorkerEnabled bool
 	WorkerBatch   int

@@ -46,13 +46,21 @@ func (p *Pilot) Receber(ctx context.Context, cabecalho http.Header, corpo []byte
 // `[]byte`, e não com uma struct já decodificada.
 func (p *Pilot) assinaturaConfere(assinatura string, corpo []byte) bool {
 	// Sem segredo não há assinatura a conferir, e aceitar seria pior que recusar.
-	if p.cfg.WebhookSecret == "" {
+	if len(p.cfg.WebhookSecrets) == 0 {
 		return false
 	}
-	mac := hmac.New(sha256.New, []byte(p.cfg.WebhookSecret))
-	mac.Write(corpo)
-	esperada := hex.EncodeToString(mac.Sum(nil))
 
-	// `hmac.Equal` compara em tempo constante e já devolve falso para tamanhos diferentes.
-	return hmac.Equal([]byte(esperada), []byte(assinatura))
+	// Um segredo por webhook, e os dois entregam na **mesma** rota: a assinatura confere se bater
+	// com qualquer um deles. Todos são comparados mesmo depois de um acerto — assim o tempo da
+	// resposta não conta quantos segredos existem, nem qual deles bateu.
+	confere := false
+	for _, segredo := range p.cfg.WebhookSecrets {
+		mac := hmac.New(sha256.New, []byte(segredo))
+		mac.Write(corpo)
+		// `hmac.Equal` compara em tempo constante e já devolve falso para tamanhos diferentes.
+		if hmac.Equal([]byte(hex.EncodeToString(mac.Sum(nil))), []byte(assinatura)) {
+			confere = true
+		}
+	}
+	return confere
 }
