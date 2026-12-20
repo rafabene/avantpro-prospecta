@@ -10,8 +10,15 @@
 #
 # `dominio` agrupa para leitura; o que vale para máquina é `code`, `http` e `retry`.
 #
-# `provedor` é a tradução: os códigos que o canal manda e que viram este `code` nosso. Quem
-# traduz é a ingestão, e o cliente nunca vê o código do provedor.
+# `provedor` é a tradução: os **códigos e eventos** do canal que correspondem a este `code` nosso
+# — são dois espaços de nome, e o consumidor decide o que fazer com cada um (recusa vira
+# resposta; evento vira estado e alerta). Quem traduz é a ingestão, e o cliente nunca vê o nome
+# do provedor.
+#
+# Código **genérico** do provedor não basta para traduzir: `NUMBER_BLOCKED` é "não dá para enviar
+# agora" e o `reason` diz por quê. Cobrança não paga (`extra_charge_unpaid`) não melhora com
+# repetição, ao contrário do `CHANNEL_UNAVAILABLE`, que é retentável — então ele não entra aqui
+# enquanto o motivo não for tratado.
 #
 # `nao_e_erro` é o outro lado: código do provedor que **não** vira erro nosso.
 
@@ -148,8 +155,8 @@ catalogo:
     dominio: integracao
     http: 503
     retry: true
-    quando: número desconectado ou bloqueado
-    provedor: [NUMBER_BLOCKED, number.disconnected]
+    quando: número desconectado
+    provedor: [number.disconnected]
   - code: PROVIDER_UNAVAILABLE
     dominio: integracao
     http: 503
