@@ -20,13 +20,16 @@ type Evento struct {
 	// AccountUpdates são os avisos de ciclo de vida da conta do número (`account_update`): o
 	// canal caiu, ou voltou.
 	AccountUpdates []AccountUpdate
-	Statuses       []StatusDeEnvio
+	// Alteracoes são operações sobre mensagens que **já estão** na thread: edição, exclusão e
+	// reação. Não são mensagem nova (ADR-016).
+	Alteracoes []AlteracaoDeMensagem
+	Statuses   []StatusDeEnvio
 }
 
 // Vazio diz se a entrega não trouxe nada que o produto trate.
 func (e Evento) Vazio() bool {
 	return len(e.Mensagens) == 0 && len(e.Ecos) == 0 && len(e.AccountUpdates) == 0 &&
-		len(e.Statuses) == 0
+		len(e.Alteracoes) == 0 && len(e.Statuses) == 0
 }
 
 // Contato é quem está do outro lado da conversa: de quem a mensagem veio, ou para quem ela foi.
@@ -81,6 +84,41 @@ type Eco struct {
 	Midia     *MidiaRecebida
 	// Responde é o `wamid` da mensagem que esta responde, quando ela cita uma.
 	Responde string
+}
+
+// O que a Meta manda no `type` de uma operação sobre mensagem que já existe. Edição e exclusão
+// só existem na coexistência, e o prazo é dela (15 minutos e 2 dias, respectivamente); a reação
+// removida chega como o mesmo objeto **sem** `emoji`.
+const (
+	MensagemEditada  = "edit"
+	MensagemExcluida = "revoke"
+	MensagemReagida  = "reaction"
+)
+
+// TipoNaoSuportado é a entrega que a Meta não conseguiu nos mandar: o conteúdo não vem, e o
+// `unsupported.type` diz o que era. Descartar em silêncio esconde lead real (ADR-016), então ela
+// entra como mensagem — sem conteúdo — e o log diz o que não soubemos ler.
+const TipoNaoSuportado = "unsupported"
+
+// AlteracaoDeMensagem é uma operação sobre a mensagem que já está na thread. Lida como mensagem
+// nova, ela viraria uma linha vazia no lugar do que o usuário corrigiu — que é o estrago que a
+// edição e a exclusão existem para evitar (ADR-016).
+type AlteracaoDeMensagem struct {
+	// Alvo é o `wamid` da mensagem que já existe: a edição e a exclusão apontam para ela por
+	// `original_message_id`; a reação, por `message_id`.
+	Alvo string
+	// Tipo é o `type` que a Meta mandou — um dos três acima: a **operação**.
+	Tipo string
+	// TipoDoConteudo é o `type` do conteúdo novo, e é ele que a mensagem passa a ter depois da
+	// edição (`text`, `image`, …) — a operação e o conteúdo são coisas diferentes.
+	TipoDoConteudo string
+	// Texto e Midia são o conteúdo **novo** da edição.
+	Texto string
+	Midia *MidiaRecebida
+	// Emoji da reação; vazio quando ela foi removida.
+	Emoji string
+	// Quando é o relógio de quem alterou.
+	Quando time.Time
 }
 
 // Estados da conexão do canal. "Canal" e "conexão" não estão no vocabulário do negócio, então o
