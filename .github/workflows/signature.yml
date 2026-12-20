@@ -1,0 +1,42 @@
+name: Signature
+
+# A `main` exige `required_signatures`, e o bloqueio só aparece no botão de merge — depois de toda
+# a CI passar. Este check dá o aviso na PR: commit sem assinatura verificada deixa o check vermelho.
+#
+# O guard de `pre-push` recusa commit sem assinatura, mas só cobre push feito **deste** clone: um
+# rebase rodado em outro ambiente (o `Update branch` do GitHub, `gh pr update-branch`) chega
+# unsigned, e é isso que este check pega.
+#
+# Ele **não** é obrigatório de propósito: quem garante é o ruleset, e o job só antecipa o aviso.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: signature-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  signature:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Nenhum commit sem assinatura
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          sem_assinatura=$(gh api "repos/$REPO/pulls/$PR/commits" --paginate \
+            --jq '.[] | select(.commit.verification.verified == false) | "  \(.sha[0:7]) \(.commit.message | split("\n")[0])"')
+          if [ -n "$sem_assinatura" ]; then
+            printf '%s\n' "::error::Ha commit sem assinatura verificada neste PR:" "$sem_assinatura"
+            printf '%s\n' \
+              "A main exige required_signatures, e o merge seria bloqueado." \
+              "O conserto e rebase local, com a chave, e push --force-with-lease:" \
+              "rebase feito fora daqui (Update branch, gh pr update-branch) nao assina."
+            exit 1
+          fi
+          printf '%s\n' "todos os commits do PR estao verificados"
