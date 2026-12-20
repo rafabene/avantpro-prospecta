@@ -42,6 +42,11 @@ func (p *Postgres) IngerirEvento(ctx context.Context, evento whatsapp.Evento) er
 			return err
 		}
 	}
+	for _, aviso := range evento.AccountUpdates {
+		if err := registrarConta(ctx, tx, aviso, evento.RecebidoEm); err != nil {
+			return err
+		}
+	}
 	for _, status := range evento.Statuses {
 		if err := atualizarStatus(ctx, tx, status); err != nil {
 			return err

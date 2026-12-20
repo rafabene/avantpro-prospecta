@@ -45,6 +45,26 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/HealthReport" }
+  /health/channel:
+    get:
+      operationId: getChannelState
+      summary: Estado do canal de mensagens
+      description: >-
+        O que a gente sabe da conexao do numero: o `account_update` avisa quando ela cai e quando
+        volta. Rota propria, e nao uma dependencia do `ready` — o canal caido nao impede a API de
+        servir o inbox, e um `503` aqui tiraria de rotacao uma instancia saudavel.
+      security: []
+      responses:
+        "200":
+          description: Estado conhecido, ou `unknown` quando nunca soubemos
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChannelReport" }
+        "503":
+          description: Nao foi possivel ler o estado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChannelReport" }
   /api/v1/login:
     post:
       operationId: createSession
@@ -277,6 +297,15 @@ components:
         dependencies:
           type: object
           additionalProperties: { type: string, enum: [ok, fail] }
+    ChannelReport:
+      type: object
+      required: [state]
+      properties:
+        state: { type: string, enum: [connected, disconnected, unknown] }
+        event: { type: string }
+        reason: { type: string }
+        initiatedBy: { type: string }
+        since: { type: string, format: date-time }
     Conversa:
       type: object
       required: [id, estado]

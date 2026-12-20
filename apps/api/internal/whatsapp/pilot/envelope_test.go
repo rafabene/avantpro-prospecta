@@ -142,6 +142,39 @@ func TestInterpretarEnvelope(t *testing.T) {
 			},
 		},
 		{
+			// O ciclo de vida da conta: a conexão caiu, e o motivo vem só na desconexão.
+			arquivo: "account_update_desconectado.json",
+			conferir: func(t *testing.T, evento whatsapp.Evento) {
+				if len(evento.AccountUpdates) != 1 {
+					t.Fatalf("esperava um aviso de conta: %+v", evento)
+				}
+				aviso := evento.AccountUpdates[0]
+				if aviso.Event != "PARTNER_REMOVED" || aviso.Reason != "PRIMARY_INACTIVITY" || aviso.InitiatedBy != "SYSTEM" {
+					t.Fatalf("aviso: %+v", aviso)
+				}
+				if aviso.WABA != "980198427658004" {
+					t.Fatalf("o waba é o alvo do registro, não o telefone: %q", aviso.WABA)
+				}
+				if aviso.When.IsZero() {
+					t.Fatal("o aviso tem de trazer o instante da entrada")
+				}
+				// Aviso de conta não é mensagem.
+				if len(evento.Mensagens) != 0 || len(evento.Ecos) != 0 {
+					t.Fatalf("conta não é conversa: %+v", evento)
+				}
+			},
+		},
+		{
+			// A volta: sem `disconnection_info`, porque o motivo é da desconexão.
+			arquivo: "account_update_reconectado.json",
+			conferir: func(t *testing.T, evento whatsapp.Evento) {
+				aviso := evento.AccountUpdates[0]
+				if aviso.Event != "ACCOUNT_RECONNECTED" || aviso.Reason != "" || aviso.InitiatedBy != "" {
+					t.Fatalf("aviso: %+v", aviso)
+				}
+			},
+		},
+		{
 			// Entrega agrupada: um campo que não tratamos não pode derrubar o que veio de útil.
 			arquivo: "entrega_mista.json",
 			conferir: func(t *testing.T, evento whatsapp.Evento) {

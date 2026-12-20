@@ -44,6 +44,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/health/channel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Estado do canal de mensagens
+         * @description O que a gente sabe da conexao do numero: o `account_update` avisa quando ela cai e quando volta. Rota propria, e nao uma dependencia do `ready` — o canal caido nao impede a API de servir o inbox, e um `503` aqui tiraria de rotacao uma instancia saudavel.
+         */
+        get: operations["getChannelState"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/login": {
         parameters: {
             query?: never;
@@ -208,6 +228,15 @@ export interface components {
                 [key: string]: "ok" | "fail";
             };
         };
+        ChannelReport: {
+            /** @enum {string} */
+            state: "connected" | "disconnected" | "unknown";
+            event?: string;
+            reason?: string;
+            initiatedBy?: string;
+            /** Format: date-time */
+            since?: string;
+        };
         Conversa: {
             /** Format: uuid */
             id: string;
@@ -332,6 +361,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HealthReport"];
+                };
+            };
+        };
+    };
+    getChannelState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Estado conhecido, ou `unknown` quando nunca soubemos */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelReport"];
+                };
+            };
+            /** @description Nao foi possivel ler o estado */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelReport"];
                 };
             };
         };

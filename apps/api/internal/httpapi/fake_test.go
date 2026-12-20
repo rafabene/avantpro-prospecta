@@ -14,6 +14,10 @@ import (
 type fakeBanco struct {
 	pingErr error
 
+	canal          store.EstadoDoCanal
+	canalConhecido bool
+	canalErr       error
+
 	user    store.User
 	userErr error
 
@@ -33,6 +37,10 @@ type fakeBanco struct {
 }
 
 func (f *fakeBanco) Ping(context.Context) error { return f.pingErr }
+
+func (f *fakeBanco) EstadoDoCanal(context.Context) (store.EstadoDoCanal, bool, error) {
+	return f.canal, f.canalConhecido, f.canalErr
+}
 
 func (f *fakeBanco) UserByEmail(_ context.Context, email string) (store.User, error) {
 	if f.userErr != nil {

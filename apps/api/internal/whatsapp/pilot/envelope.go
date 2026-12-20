@@ -27,6 +27,10 @@ const campoMensagens = "messages"
 // **tudo** é eco, mesmo sem o `to`, que é a única pista no outro caso.
 const campoEcos = "smb_message_echoes"
 
+// `account_update` fala do ciclo de vida da conta do número, e não de mensagem: a conexão caiu
+// ou voltou (ADR-016).
+const campoConta = "account_update"
+
 type envelope struct {
 	Object string        `json:"object"`
 	Entry  []entradaMeta `json:"entry"`
@@ -50,6 +54,15 @@ type valorDaMeta struct {
 	Messages         []mensagemDaMeta `json:"messages"`
 	MessageEchoes    []mensagemDaMeta `json:"message_echoes"`
 	Statuses         []statusDaMeta   `json:"statuses"`
+	// `account_update`: o `event` sempre vem; o `disconnection_info` só vem na desconexão.
+	Event             string `json:"event"`
+	DisconnectionInfo struct {
+		Reason      string `json:"reason"`
+		InitiatedBy string `json:"initiated_by"`
+	} `json:"disconnection_info"`
+	WabaInfo struct {
+		WabaID string `json:"waba_id"`
+	} `json:"waba_info"`
 }
 
 type metadadosDaMeta struct {
@@ -136,6 +149,12 @@ func (p *Pilot) interpretar(corpo []byte, recebidoEm time.Time) (whatsapp.Evento
 	evento := whatsapp.Evento{RecebidoEm: recebidoEm}
 	for _, entrada := range env.Entry {
 		for _, mudanca := range entrada.Changes {
+			if mudanca.Field == campoConta {
+				if aviso, ok := atualizacaoDaConta(mudanca.Value, instanteDaEntrada(entrada.Time, recebidoEm)); ok {
+					evento.AccountUpdates = append(evento.AccountUpdates, aviso)
+				}
+				continue
+			}
 			if mudanca.Field != campoMensagens && mudanca.Field != campoEcos {
 				// Campo que não tratamos (status de template, conta): o que interessa é o que
 				// **esta** entrega trouxe de útil, e o resto fica registrado.
@@ -168,6 +187,29 @@ func (p *Pilot) interpretarMensagens(valor valorDaMeta, recebidoEm time.Time, ca
 	for _, bruto := range valor.Statuses {
 		evento.Statuses = append(evento.Statuses, statusDeEnvio(bruto, recebidoEm))
 	}
+}
+
+// atualizacaoDaConta lê o `account_update`. O `event` sempre vem; o motivo e quem iniciou vêm no
+// `disconnection_info`, que só a desconexão carrega.
+func atualizacaoDaConta(valor valorDaMeta, quando time.Time) (whatsapp.AccountUpdate, bool) {
+	if valor.Event == "" {
+		return whatsapp.AccountUpdate{}, false
+	}
+	return whatsapp.AccountUpdate{
+		Event:       valor.Event,
+		Reason:      valor.DisconnectionInfo.Reason,
+		InitiatedBy: valor.DisconnectionInfo.InitiatedBy,
+		WABA:        valor.WabaInfo.WabaID,
+		When:        quando,
+	}, true
+}
+
+// instanteDaEntrada lê o `time` da entrada, em segundos desde a época.
+func instanteDaEntrada(segundos int64, padrao time.Time) time.Time {
+	if segundos <= 0 {
+		return padrao
+	}
+	return time.Unix(segundos, 0).UTC()
 }
 
 // ehEco diz se a mensagem é nossa: a de entrada não tem `to`, e a nossa tem — ou vem do próprio
