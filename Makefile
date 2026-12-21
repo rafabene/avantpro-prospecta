@@ -167,18 +167,36 @@ migrate-up: ## Aplica as migrações embutidas
 # ele **nao** faz e fixar senha fraca: `123` seria recusado pela propria API (12 caracteres), e um
 # usuario semeado nao sai do banco quando o ambiente muda.
 #
+# O arquivo so e escrito quando o alvo **aprende** uma senha (criacao, ou `SENHA_NOVA=1`), e sempre
+# por temporario + `mv`: um `>` que trunca quando o `grep` nao acha nada ja zerou o arquivo uma vez
+# — justamente numa execucao que nao criou usuario nenhum.
+#
 # A guarda do ambiente nao e sobre codigo — e sobre **qual banco** o `.env` aponta: rodar isto
 # contra um banco de homologacao criaria um usuario de dev la.
 .PHONY: seed-dev
-seed-dev: ## Cria/renova o usuario de desenvolvimento (EMAIL=dev@dev.test) e guarda a senha em .dev-senha
+seed-dev: ## Cria o usuario de desenvolvimento (EMAIL=dev@dev.test) e escreve a senha em .dev-senha
 	@if [ "$$(sed -n 's/^ENVIRONMENT=//p' .env 2>/dev/null | tail -1)" != "development" ]; then \
 		echo "o seed de dev so roda com ENVIRONMENT=development no .env (ele escreve no banco apontado)"; exit 1; \
 	fi
-	@if $(MAKE) --no-print-directory user-create EMAIL=$(or $(EMAIL),dev@dev.test) > /tmp/seed-dev.log 2>&1; then \
-		grep 'senha temporária' /tmp/seed-dev.log | sed 's/.*: //' > .dev-senha; \
-		echo "$(or $(EMAIL),dev@dev.test): criado — senha temporaria em .dev-senha (o git ignora), troca obrigatoria no primeiro acesso"; \
+	@comando=user-create; [ -n "$(SENHA_NOVA)" ] && comando=user-reset; \
+	if $(MAKE) --no-print-directory $$comando EMAIL=$(or $(EMAIL),dev@dev.test) > /tmp/seed-dev.log 2>&1; then \
+		senha=$$(sed -n 's/.*senha temporária (aparece uma vez): //p' /tmp/seed-dev.log); \
+		if [ -n "$$senha" ]; then \
+			printf '%s\n' "$$senha" > .dev-senha.tmp && mv .dev-senha.tmp .dev-senha; \
+			echo "$(or $(EMAIL),dev@dev.test): senha em .dev-senha (o git ignora), troca obrigatoria no primeiro acesso"; \
+		else \
+			if [ -s .dev-senha ]; then \
+				echo "$(or $(EMAIL),dev@dev.test): ja existe — a senha em .dev-senha continua valendo; para renovar, 'make seed-dev SENHA_NOVA=1'"; \
+			else \
+				echo "$(or $(EMAIL),dev@dev.test): ja existe, e o .dev-senha esta **vazio** — renove com 'make seed-dev SENHA_NOVA=1'"; \
+			fi; \
+		fi; \
 	elif grep -q 'existe' /tmp/seed-dev.log; then \
-		echo "$(or $(EMAIL),dev@dev.test): ja existe — para uma senha nova, 'make user-reset EMAIL=$(or $(EMAIL),dev@dev.test)'"; \
+		if [ -s .dev-senha ]; then \
+			echo "$(or $(EMAIL),dev@dev.test): ja existe — a senha em .dev-senha continua valendo; para renovar, 'make seed-dev SENHA_NOVA=1'"; \
+		else \
+			echo "$(or $(EMAIL),dev@dev.test): ja existe, e o .dev-senha esta **vazio** — renove com 'make seed-dev SENHA_NOVA=1'"; \
+		fi; \
 	else \
 		cat /tmp/seed-dev.log; exit 1; \
 	fi
