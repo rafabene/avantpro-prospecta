@@ -1,4 +1,5 @@
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
+import { Aviso, avisoDe } from "./Aviso";
 import { useQueryClient } from "@tanstack/react-query";
 import { quemSouEu, sair } from "../api/client";
 import { useSessao } from "../sessao";
@@ -9,8 +10,10 @@ import { useSessao } from "../sessao";
  */
 export default function Entrada() {
   const navegar = useNavigate();
+  const local = useLocation();
   const cache = useQueryClient();
   const sessao = useSessao();
+  const aviso = avisoDe(local.state);
 
   async function encerrar() {
     await sair();
@@ -29,6 +32,7 @@ export default function Entrada() {
       <p className="mt-1 text-sm text-neutral-500">
         A inbox entra na F0.4 — esta tela é a porta, por enquanto.
       </p>
+      <Aviso texto={aviso} />
       <button
         onClick={encerrar}
         className="mt-6 rounded border border-neutral-700 px-4 py-2 hover:bg-neutral-900"

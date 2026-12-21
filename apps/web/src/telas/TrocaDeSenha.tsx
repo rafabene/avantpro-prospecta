@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
+import { useLocation } from "react-router";
 import { quemSouEu, sair, trocarSenha } from "../api/client";
+import { Aviso, avisoDe } from "./Aviso";
 
 /**
  * A troca obrigatória do primeiro acesso. A guarda de rota não deixa **nada** mais aparecer
@@ -13,7 +15,9 @@ import { quemSouEu, sair, trocarSenha } from "../api/client";
  */
 export default function TrocaDeSenha() {
   const navegar = useNavigate();
+  const local = useLocation();
   const cache = useQueryClient();
+  const aviso = avisoDe(local.state);
   const [atual, setAtual] = useState("");
   const [nova, setNova] = useState("");
   const [novaDeNovo, setNovaDeNovo] = useState("");
@@ -40,24 +44,29 @@ export default function TrocaDeSenha() {
       return;
     }
     await cache.fetchQuery({ queryKey: ["sessao"], queryFn: quemSouEu });
-    navegar("/login", { replace: true });
+    navegar("/", { replace: true, state: { aviso: "senha-trocada" } });
   }
 
   // A troca é obrigatória, mas não é uma armadilha: quem desiste encerra a sessão e volta ao
   // login. Sem esta saída, a única saída era o endereço na barra do navegador.
   async function sairDaTela() {
     await sair();
+    // A troca **rotaciona** a sessão de quem trocou: a pessoa continua dentro, e o destino é a
+    // área autenticada — com o aviso de sucesso, e não o login. A pergunta é refeita antes de
+    // navegar para a guarda não decidir com o valor antigo (que ainda diria "senha temporária").
     await cache.fetchQuery({ queryKey: ["sessao"], queryFn: quemSouEu });
     navegar("/login", { replace: true });
   }
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-neutral-950 p-8 text-neutral-100">
-      <form onSubmit={enviar} className="w-full max-w-sm rounded-lg border border-neutral-800 p-6">
-        <h1 className="text-xl font-semibold">Troca de senha</h1>
+      <form onSubmit={enviar} className="w-full max-w-sm rounded-lg border border-amber-800/70 p-6">
+        <p className="text-xs uppercase tracking-widest text-amber-500">Primeiro acesso</p>
+        <h1 className="mt-1 text-xl font-semibold">Troca de senha</h1>
         <p className="mt-1 text-sm text-neutral-400">
           Sua senha é temporária. Escolha uma nova para continuar.
         </p>
+        <Aviso texto={aviso} />
 
         <label className="mt-4 block text-sm" htmlFor="atual">
           Senha atual

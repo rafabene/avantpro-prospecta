@@ -15,7 +15,7 @@ test("recusa credencial errada, entra com a temporária, obriga a troca e entra 
   await page.goto("/");
 
   // 1. Sem sessão, a guarda manda ao login: `/me` responde 401, e a tela vai para lá.
-  await expect(page.getByRole("heading", { name: "Prospecta" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Entrar" })).toBeVisible();
   await expect(page.getByLabel("E-mail")).toBeVisible();
 
   // 2. A recusa da API, com o texto que é o **mesmo** para e-mail inexistente e senha errada
@@ -53,15 +53,15 @@ test("recusa credencial errada, entra com a temporária, obriga a troca e entra 
   await page.getByLabel("Senha nova (mínimo 12 caracteres)").fill(SENHA_DEFINITIVA);
   await page.getByLabel("Repita a senha nova").fill(SENHA_DEFINITIVA);
   await page.getByRole("button", { name: "Trocar senha" }).click();
-  await expect(page.getByLabel("E-mail")).toBeVisible();
 
-  // 5. A senha nova entra, agora na área autenticada.
+  // 5. A sessão foi **rotacionada**: a pessoa continua dentro, e o aviso de sucesso aparece aqui.
+  await expect(page.getByRole("status")).toHaveText("Senha atualizada.");
+
+  // 6. Sair encerra a sessão na hora, e a senha **nova** é a que entra.
+  await page.getByRole("button", { name: "Sair" }).click();
+  await expect(page.getByLabel("E-mail")).toBeVisible();
   await page.getByLabel("E-mail").fill(EMAIL_DE_TESTE);
   await page.getByLabel("Senha").fill(SENHA_DEFINITIVA);
   await page.getByRole("button", { name: "Entrar" }).click();
   await expect(page.getByText(EMAIL_DE_TESTE)).toBeVisible();
-
-  // 6. E sair encerra a sessão na hora: a guarda devolve ao login.
-  await page.getByRole("button", { name: "Sair" }).click();
-  await expect(page.getByLabel("E-mail")).toBeVisible();
 });

@@ -33,7 +33,9 @@ function Guarda() {
     );
   }
   if (!sessao.data) {
-    return <Navigate to="/login" replace />;
+    // Navegar com o motivo: cair no login sem explicação foi o que fez o aceite da #56 ("sessão
+    // expirada devolve ao login **dizendo por quê**") não ser cumprido até aqui.
+    return <Navigate to="/login" replace state={{ aviso: "sessao-expirada" }} />;
   }
   if (sessao.data.must_change_password) {
     return <Navigate to="/troca-de-senha" replace />;

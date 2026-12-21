@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
+import { Aviso, avisoDe } from "./Aviso";
 import { useQueryClient } from "@tanstack/react-query";
 import { entrar, quemSouEu } from "../api/client";
 
@@ -10,7 +11,9 @@ import { entrar, quemSouEu } from "../api/client";
  */
 export default function Login() {
   const navegar = useNavigate();
+  const local = useLocation();
   const cache = useQueryClient();
+  const aviso = avisoDe(local.state);
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState("");
@@ -38,8 +41,10 @@ export default function Login() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-neutral-950 p-8 text-neutral-100">
       <form onSubmit={enviar} className="w-full max-w-sm rounded-lg border border-neutral-800 p-6">
-        <h1 className="text-xl font-semibold">Prospecta</h1>
+        <p className="text-xs uppercase tracking-widest text-neutral-500">Prospecta</p>
+        <h1 className="mt-1 text-xl font-semibold">Entrar</h1>
         <p className="mt-1 text-sm text-neutral-400">Entre com seu e-mail e senha.</p>
+        <Aviso texto={aviso} />
 
         <label className="mt-4 block text-sm" htmlFor="email">
           E-mail
