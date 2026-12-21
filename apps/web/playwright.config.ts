@@ -1,4 +1,5 @@
 import { defineConfig } from "@playwright/test";
+import { DSN_DO_E2E } from "./e2e/global-setup";
 
 const CI = Boolean(process.env.CI);
 
@@ -27,8 +28,12 @@ export default defineConfig({
       // conexão, então o e2e não depende da ordem de inicialização.
       command: "cd ../../apps/api && go run ./cmd/api",
       url: "http://localhost:8080/health/live",
-      reuseExistingServer: !CI,
+      // **Sem** reusar: a API de um `make dev` de pe aponta para o banco de desenvolvimento, e o
+      // e2e rodaria contra ele — que e exatamente o acoplamento que a #61 descreve.
+      reuseExistingServer: false,
       timeout: 90_000,
+      // O banco do e2e e o container dele (porta 5433), e nao o do `make dev`.
+      env: { DATABASE_URL: DSN_DO_E2E },
     },
     {
       command: "npm run dev",

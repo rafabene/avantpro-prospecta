@@ -16,14 +16,19 @@ import (
 const senhaNovaValida = "senha-nova-123456"
 const senhaErrada = "senha-errada-12345"
 
-func TestTrocaDeSenhaRevogaTodasAsSessoesELimpaCookie(t *testing.T) {
+// A troca **rotaciona** a sessão de quem trocou — os cookies novos vão na resposta — e derruba as
+// outras. Antes, todas caíam: a pessoa era mandada ao login logo depois de trocar a própria senha.
+func TestTrocaDeSenhaRotacionaASessaoEDerrubaAsOutras(t *testing.T) {
 	bank := bankWithRole(t, "admin")
 	h := routerForTest(t, nil, sessionConfig(), bank)
 	login := loginAs(t, h, "dona@escola.test", testPassword)
 
-	// Uma segunda sessão do mesmo usuário também precisa cair.
+	// Uma segunda sessão do mesmo usuário precisa cair.
 	if err := bank.CreateSession(context.Background(), auth.Session{ID: "outra", UserID: bank.user.ID, TokenHash: "outro-hash"}); err != nil {
 		t.Fatalf("preparar segunda sessão: %v", err)
+	}
+	if bank.totalSessions() != 2 {
+		t.Fatalf("o cenário começa com duas sessões, veio %d", bank.totalSessions())
 	}
 
 	rec := login.enviar(h, http.MethodPut, "/api/v1/users/me/password",
@@ -31,28 +36,48 @@ func TestTrocaDeSenhaRevogaTodasAsSessoesELimpaCookie(t *testing.T) {
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("esperava 204, veio %d (%s)", rec.Code, rec.Body.String())
 	}
-	limpos := rec.Result().Cookies()
-	if len(limpos) != 2 {
-		t.Fatalf("a troca deveria limpar sessão e CSRF, veio %d: %+v", len(limpos), limpos)
-	}
-	for _, c := range limpos {
-		if c.MaxAge >= 0 {
-			t.Fatalf("cookie %s não foi limpo: %+v", c.Name, c)
+
+	// Os cookies que saem são novos **e vivos**: a sessão de quem trocou foi rotacionada, e não
+	// limpa — é isto que faz a pessoa continuar dentro depois da troca.
+	var nova credenciais
+	for _, c := range rec.Result().Cookies() {
+		switch c.Name {
+		case sessionCookieName:
+			if c.MaxAge <= 0 {
+				t.Fatalf("a sessão deveria vir viva: %+v", c)
+			}
+			nova.sessao = c
+		case csrfCookieName:
+			if c.MaxAge <= 0 {
+				t.Fatalf("o CSRF deveria vir vivo: %+v", c)
+			}
+			nova.csrf = c.Value
 		}
 	}
-	if bank.totalSessions() != 0 {
-		t.Fatalf("todas as sessões deveriam cair, restam %d", bank.totalSessions())
+	if nova.sessao == nil || nova.csrf == "" {
+		t.Fatalf("a troca deveria devolver sessão e CSRF novos: %+v", rec.Result().Cookies())
 	}
+
+	// A outra sessão caiu; a de quem trocou ficou (uma só, rotacionada).
+	if bank.totalSessions() != 1 {
+		t.Fatalf("as outras sessões deveriam cair, restam %d", bank.totalSessions())
+	}
+
+	// A sessão **antiga** não vale mais: é o que a rotação garante a quem trocou por suspeitar de
+	// vazamento — o token que estava em outra aba morre aqui.
+	if rec := login.enviar(h, http.MethodGet, "/api/v1/users/me", ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("a sessão antiga deveria ter morrido, veio %d", rec.Code)
+	}
+	// E a nova vale: a pessoa continua dentro, sem passar pelo login.
+	if rec := nova.enviar(h, http.MethodGet, "/api/v1/users/me", ""); rec.Code != http.StatusOK {
+		t.Fatalf("a sessão rotacionada deveria valer, veio %d", rec.Code)
+	}
+
 	if bank.updatedMustChange {
 		t.Fatal("a troca deveria limpar a marca de troca obrigatória")
 	}
 	if !auth.VerifyPassword(senhaNovaValida, bank.updatedPasswordHash) {
 		t.Fatal("o hash guardado deveria conferir com a senha nova")
-	}
-
-	if repetido := login.enviar(h, http.MethodPut, "/api/v1/users/me/password",
-		`{"current_password":"`+senhaNovaValida+`","password":"`+senhaNovaValida+`"}`); repetido.Code != http.StatusUnauthorized {
-		t.Fatalf("sessão revogada deveria dar 401, veio %d", repetido.Code)
 	}
 }
 
@@ -66,7 +91,7 @@ func TestTrocaDeSenhaRejeitaSenhaAtualErrada(t *testing.T) {
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("esperava 401, veio %d (%s)", rec.Code, rec.Body.String())
 	}
-	assertProblemCode(t, rec, "UNAUTHENTICATED")
+	assertProblemCode(t, rec, "INVALID_PASSWORD")
 	if bank.updatedPasswordHash != "" {
 		t.Fatal("senha atual errada não pode trocar nada")
 	}

@@ -10,11 +10,10 @@ async function importarCliente() {
 }
 
 function responder(status: number, body: unknown) {
+  // `204` não aceita corpo: `new Response("null", { status: 204 })` estoura.
+  const corpo = body === null ? null : JSON.stringify(body);
   const fetchFalso = vi.fn(async () =>
-    new Response(JSON.stringify(body), {
-      status,
-      headers: { "Content-Type": "application/json" },
-    }),
+    new Response(corpo, { status, headers: { "Content-Type": "application/json" } }),
   );
   vi.stubGlobal("fetch", fetchFalso);
   return fetchFalso;
@@ -58,5 +57,80 @@ describe("checkHealth", () => {
     const [requisicao] = fetchFalso.mock.calls[0] as unknown as [Request];
     expect(String(requisicao.url ?? requisicao)).toContain("/health/ready");
     expect(requisicao.credentials).toBe("include");
+  });
+});
+
+describe("CSRF", () => {
+  it("manda o token da sessão na mutação", async () => {
+    vi.stubGlobal("document", { cookie: "__Host-csrf=token_1; outra=2" });
+    const fetchFalso = responder(204, null);
+    const { sair } = await importarCliente();
+
+    await sair();
+
+    const [requisicao] = fetchFalso.mock.calls[0] as unknown as [Request];
+    expect(new Headers(requisicao.headers).get("X-CSRF-Token")).toBe("token_1");
+  });
+
+  it("não manda o token em leitura, que não passa por CSRF", async () => {
+    vi.stubGlobal("document", { cookie: "__Host-csrf=token_1" });
+    const fetchFalso = responder(200, {
+      status: "ok",
+      dependencies: { database: "ok", credential: "ok" },
+    });
+    const { checkHealth } = await importarCliente();
+
+    await checkHealth();
+
+    const [requisicao] = fetchFalso.mock.calls[0] as unknown as [Request];
+    expect(new Headers(requisicao.headers).get("X-CSRF-Token")).toBeNull();
+  });
+
+  it("manda sem o cabeçalho quando ainda não há cookie, que é o caso do login", async () => {
+    vi.stubGlobal("document", { cookie: "" });
+    const fetchFalso = responder(201, null);
+    const { entrar } = await importarCliente();
+
+    await entrar("ana@escola.test", "senha-de-teste-123");
+
+    const [requisicao] = fetchFalso.mock.calls[0] as unknown as [Request];
+    expect(new Headers(requisicao.headers).get("X-CSRF-Token")).toBeNull();
+  });
+
+  it("devolve o código do catálogo quando o login é recusado", async () => {
+    vi.stubGlobal("document", { cookie: "" });
+    responder(429, { code: "TOO_MANY_ATTEMPTS" });
+    const { entrar } = await importarCliente();
+
+    await expect(entrar("ana@escola.test", "senha-de-teste-123")).resolves.toEqual({
+      ok: false,
+      codigo: "TOO_MANY_ATTEMPTS",
+    });
+  });
+});
+
+describe("quemSouEu", () => {
+  it("devolve null sem sessão, porque isso é estado e não erro", async () => {
+    responder(401, { code: "UNAUTHENTICATED" });
+    const { quemSouEu } = await importarCliente();
+
+    await expect(quemSouEu()).resolves.toBeNull();
+  });
+
+  it("devolve quem entrou, com a marca de senha temporária", async () => {
+    responder(200, {
+      id: "0f3b6e5c-0000-4000-8000-000000000001",
+      email: "ana@escola.test",
+      role: "atendente",
+      must_change_password: true,
+    });
+    const { quemSouEu } = await importarCliente();
+
+    await expect(quemSouEu()).resolves.toEqual({
+      id: "0f3b6e5c-0000-4000-8000-000000000001",
+      email: "ana@escola.test",
+      role: "atendente",
+      must_change_password: true,
+    });
   });
 });

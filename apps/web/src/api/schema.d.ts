@@ -506,7 +506,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Senha trocada; todas as sessões foram revogadas */
+            /** @description Senha trocada. A sessão de quem trocou é **rotacionada** (os cookies novos vão nesta resposta) e as outras são revogadas. */
             204: {
                 headers: {
                     [name: string]: unknown;

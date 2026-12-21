@@ -74,12 +74,13 @@ os requisitos da máquina; esta tabela explica **quando** usar cada alvo.
 | `test-api` / `test-web` | isolar a área, como na CI |
 | `test-integration` | testcontainers, requer Docker rodando |
 | `test-migracoes` | só o teste de migração, para isolar o check `migrations` quando ele falha |
-| `e2e` | Playwright com stack determinística (Docker): banco recriado, migrado, API e front |
+| `e2e` | Playwright com stack determinística (Docker): banco em **container próprio** (testcontainers), migrado, API e front |
 | `run` / `web` | só a API (com recarga) ou só o front, para depurar um lado |
 | `db-up` / `db-down` | Postgres local |
 | `migrate-up` | aplica as migrações embutidas no banco |
 | `migrate-down` | reverte a última migração |
 | `migrate-status` | mostra versão aplicada e pendentes |
+| `user-create` / `user-reset` | criar o primeiro usuário, ou reemitir a senha de quem já existe |
 | `db-reset` | recria o banco local do zero (**apaga os dados locais**) |
 | `clean` | remove binário e build do front; preserva `.gitkeep` e `node_modules` |
 

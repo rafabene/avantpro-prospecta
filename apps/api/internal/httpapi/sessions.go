@@ -245,7 +245,10 @@ func (a *authenticator) changePassword(c echo.Context) error {
 	}
 
 	if !auth.VerifyPassword(body.CurrentPassword, usuario.PasswordHash) {
-		return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Senha atual inválida", "")
+		// Código **próprio**: com `UNAUTHENTICATED` aqui, o front não distingue "a senha atual
+		// não confere" de "a sessão caiu" — e a tela mandava entrar de novo por uma senha
+		// digitada errada.
+		return problem(c, http.StatusUnauthorized, "INVALID_PASSWORD", "Senha atual inválida", "")
 	}
 	// Repetir a senha não cumpriria a troca obrigatória do primeiro acesso.
 	if auth.VerifyPassword(body.Password, usuario.PasswordHash) {
@@ -276,7 +279,20 @@ func (a *authenticator) changePassword(c echo.Context) error {
 		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível trocar a senha", "")
 	}
 
-	a.clearCookies(c)
+	// A troca **rotaciona a sessão de quem trocou** e derruba as outras: quem acabou de provar
+	// quem é continua dentro, e quem tinha a senha antiga aberta em outra aba não. Antes todas
+	// caíam — e a pessoa era mandada ao login logo depois de trocar a própria senha.
+	if err := a.sessions.RevokeAllForUser(ctx, usuario.ID); err != nil {
+		a.logger.ErrorContext(ctx, "falha ao revogar as sessões antigas", "error", err)
+		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível trocar a senha", "")
+	}
+	token, csrf, err := a.sessions.Create(ctx, usuario.ID, usuario.Role, false)
+	if err != nil {
+		a.logger.ErrorContext(ctx, "falha ao rotacionar a sessão", "error", err)
+		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível trocar a senha", "")
+	}
+	a.setSessionCookie(c, token)
+	a.setCSRFCookie(c, csrf)
 	return c.NoContent(http.StatusNoContent)
 }
 
