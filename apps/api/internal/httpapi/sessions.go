@@ -92,7 +92,7 @@ func atorDaSessao(c echo.Context) string {
 func (a *authenticator) createSession(c echo.Context) error {
 	var body api.CreateSessionJSONBody
 	if err := c.Bind(&body); err != nil {
-		return problem(c, http.StatusBadRequest, "VALIDATION_FAILED", "Corpo inválido")
+		return problem(c, http.StatusBadRequest, "VALIDATION_FAILED", "Não foi possível ler os dados enviados.")
 	}
 
 	email := strings.TrimSpace(body.Email)
@@ -118,7 +118,7 @@ func (a *authenticator) createSession(c echo.Context) error {
 	}
 	if err != nil {
 		a.logger.ErrorContext(ctx, "falha ao buscar usuário no login", "error", err)
-		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível iniciar a sessão")
+		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível iniciar a sessão.")
 	}
 
 	if !auth.VerifyPassword(body.Password, usuario.PasswordHash) || !usuario.Active {
@@ -134,7 +134,7 @@ func (a *authenticator) createSession(c echo.Context) error {
 		}
 		if err != nil {
 			a.logger.ErrorContext(ctx, "falha ao rehash da senha no login", "error", err)
-			return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível iniciar a sessão")
+			return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível iniciar a sessão.")
 		}
 	}
 
@@ -143,14 +143,14 @@ func (a *authenticator) createSession(c echo.Context) error {
 	if previous := sessionTokenFromCookie(c); previous != "" {
 		if err := a.sessions.Revoke(ctx, previous); err != nil && !errors.Is(err, auth.ErrInvalidSession) {
 			a.logger.ErrorContext(ctx, "falha ao revogar sessão anterior no login", "error", err)
-			return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível iniciar a sessão")
+			return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível iniciar a sessão.")
 		}
 	}
 
 	token, csrf, err := a.sessions.Create(ctx, usuario.ID, usuario.Role, usuario.MustChangePassword)
 	if err != nil {
 		a.logger.ErrorContext(ctx, "falha ao criar sessão", "error", err)
-		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível iniciar a sessão")
+		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível iniciar a sessão.")
 	}
 
 	a.throttle.Reset(email)
@@ -190,7 +190,7 @@ func (a *authenticator) falhaDeLogin(ctx context.Context, c echo.Context, email,
 func (a *authenticator) endSession(c echo.Context) error {
 	token := sessionTokenFromCookie(c)
 	if token == "" {
-		return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Sem sessão")
+		return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Sua sessão expirou. Entre de novo.")
 	}
 
 	ctx := c.Request().Context()
@@ -199,19 +199,19 @@ func (a *authenticator) endSession(c echo.Context) error {
 	if _, err := a.sessions.Resolve(ctx, token); err != nil {
 		if errors.Is(err, auth.ErrInvalidSession) || errors.Is(err, auth.ErrExpiredSession) {
 			a.clearCookies(c)
-			return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Sem sessão")
+			return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Sua sessão expirou. Entre de novo.")
 		}
 		a.logger.ErrorContext(ctx, "falha ao resolver sessão no logout", "error", err)
-		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível encerrar a sessão")
+		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível encerrar a sessão.")
 	}
 
 	if err := a.sessions.Revoke(ctx, token); err != nil {
 		if errors.Is(err, auth.ErrInvalidSession) {
 			a.clearCookies(c)
-			return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Sem sessão")
+			return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Sua sessão expirou. Entre de novo.")
 		}
 		a.logger.ErrorContext(ctx, "falha ao revogar sessão no logout", "error", err)
-		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível encerrar a sessão")
+		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível encerrar a sessão.")
 	}
 
 	a.clearCookies(c)
@@ -223,12 +223,12 @@ func (a *authenticator) endSession(c echo.Context) error {
 func (a *authenticator) changePassword(c echo.Context) error {
 	sessao, ok := sessaoDoContexto(c)
 	if !ok {
-		return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Sem sessão")
+		return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Sua sessão expirou. Entre de novo.")
 	}
 
 	var body api.ChangePasswordBody
 	if err := c.Bind(&body); err != nil {
-		return problem(c, http.StatusBadRequest, "VALIDATION_FAILED", "Corpo inválido")
+		return problem(c, http.StatusBadRequest, "VALIDATION_FAILED", "Não foi possível ler os dados enviados.")
 	}
 	if body.CurrentPassword == "" || !validPassword(body.Password) {
 		return problem(c, http.StatusBadRequest, "VALIDATION_FAILED", "Confira a senha atual e escolha uma nova com 12 caracteres ou mais.")
@@ -237,11 +237,11 @@ func (a *authenticator) changePassword(c echo.Context) error {
 	ctx := c.Request().Context()
 	usuario, err := a.users.UserByID(ctx, sessao.UserID)
 	if errors.Is(err, store.ErrNotFound) {
-		return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Sem sessão")
+		return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Sua sessão expirou. Entre de novo.")
 	}
 	if err != nil {
 		a.logger.ErrorContext(ctx, "falha ao buscar usuário na troca de senha", "error", err)
-		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível trocar a senha")
+		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível trocar a senha.")
 	}
 
 	if !auth.VerifyPassword(body.CurrentPassword, usuario.PasswordHash) {
@@ -258,7 +258,7 @@ func (a *authenticator) changePassword(c echo.Context) error {
 	novoHash, err := auth.HashPassword(body.Password)
 	if err != nil {
 		a.logger.ErrorContext(ctx, "falha ao gerar hash da nova senha", "error", err)
-		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível trocar a senha")
+		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível trocar a senha.")
 	}
 	// Troca forçada e troca comum são ações distintas: só a primeira prova que a senha
 	// temporária foi substituída — o controle que a ADR-018 exige.
@@ -276,7 +276,7 @@ func (a *authenticator) changePassword(c echo.Context) error {
 	// transação: senha trocada com sessão viva é a troca que não aconteceu.
 	if err := a.users.ChangePassword(ctx, usuario.ID, novoHash, false, &evento); err != nil {
 		a.logger.ErrorContext(ctx, "falha ao trocar a senha", "error", err)
-		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível trocar a senha")
+		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível trocar a senha.")
 	}
 
 	// A troca **rotaciona a sessão de quem trocou** e derruba as outras: quem acabou de provar
@@ -284,12 +284,12 @@ func (a *authenticator) changePassword(c echo.Context) error {
 	// caíam — e a pessoa era mandada ao login logo depois de trocar a própria senha.
 	if err := a.sessions.RevokeAllForUser(ctx, usuario.ID); err != nil {
 		a.logger.ErrorContext(ctx, "falha ao revogar as sessões antigas", "error", err)
-		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível trocar a senha")
+		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível trocar a senha.")
 	}
 	token, csrf, err := a.sessions.Create(ctx, usuario.ID, usuario.Role, false)
 	if err != nil {
 		a.logger.ErrorContext(ctx, "falha ao rotacionar a sessão", "error", err)
-		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível trocar a senha")
+		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível trocar a senha.")
 	}
 	a.setSessionCookie(c, token)
 	a.setCSRFCookie(c, csrf)
@@ -301,7 +301,7 @@ func (a *authenticator) withSession(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		token := sessionTokenFromCookie(c)
 		if token == "" {
-			return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Sem sessão")
+			return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Sua sessão expirou. Entre de novo.")
 		}
 
 		ctx := c.Request().Context()
@@ -309,10 +309,10 @@ func (a *authenticator) withSession(next echo.HandlerFunc) echo.HandlerFunc {
 		if err != nil {
 			if errors.Is(err, auth.ErrInvalidSession) || errors.Is(err, auth.ErrExpiredSession) {
 				a.clearCookies(c)
-				return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Sem sessão")
+				return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Sua sessão expirou. Entre de novo.")
 			}
 			a.logger.ErrorContext(ctx, "falha ao resolver sessão", "error", err)
-			return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível validar a sessão")
+			return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível validar a sessão.")
 		}
 
 		c.Set(sessionContextKey, sessao)

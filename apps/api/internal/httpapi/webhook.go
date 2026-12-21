@@ -30,6 +30,9 @@ const limiteDaEntrega = 1 << 20
 // Guardar o corpo cru para processar depois seria guardar conteúdo de mensagem em repouso, que
 // é dado pessoal sem base (ADR-019). O que **não** mora nesta rota é a reação: bot, IA e envio
 // amarram o aceite a terceiros.
+// As recusas **daqui não chegam a uma tela**: quem as lê é o provedor, no log. Por isso o
+// `detail` continua técnico de propósito — o texto para o usuário é o das telas
+// (`standards/frontend.md`, Redação).
 func (a *authenticator) receberWebhook(canal *Canal) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		ctx := c.Request().Context()
