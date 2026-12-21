@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  vet:
+  lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,5 +18,12 @@ jobs:
         with:
           go-version: "1.27"
           cache-dependency-path: apps/api/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
       # `go vet` vem do toolchain; o staticcheck é ferramenta externa, pinada no Makefile.
-      - run: make lint-api
+      # `make lint` cobre a API, o front e o contrato num alvo só.
+      - run: make lint

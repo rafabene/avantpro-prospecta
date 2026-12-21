@@ -74,33 +74,18 @@ format: ## Escreve formatação e corrige lint
 	cd $(WEB_DIR) && npx eslint . --fix
 
 .PHONY: lint
-lint: lint-api lint-web lint-contrato ## Verifica estilo, tipos, contrato e análise estática (não escreve)
-
-.PHONY: lint-api
-lint-api: ## Lint só da API
+lint: ## Verifica estilo, tipos, contrato e análise estática (não escreve)
 	cd $(API_DIR) && go vet ./...
 	cd $(API_DIR) && go vet -tags=integration ./...
 	cd $(API_DIR) && go run $(STATICCHECK) ./...
 	cd $(API_DIR) && test -z "$$(gofmt -l .)" || (echo "gofmt pendente: rode 'make format'"; gofmt -l .; exit 1)
-
-.PHONY: lint-web
-lint-web: ## Lint só do front
 	cd $(WEB_DIR) && npx eslint .
 	cd $(WEB_DIR) && npx tsc --noEmit
-
-.PHONY: lint-contrato
-lint-contrato: ## Valida a spec OpenAPI
 	npx --yes $(REDOCLY) lint packages/contracts/openapi.yaml
 
 .PHONY: test
-test: test-api test-web ## Testes unitários de todos os apps (sem Docker)
-
-.PHONY: test-api
-test-api: ## Teste unitário só da API
+test: ## Testes unitários de todos os apps (sem Docker)
 	cd $(API_DIR) && go test ./...
-
-.PHONY: test-web
-test-web: ## Teste unitário só do front
 	npm --workspace $(WEB_DIR) run test --if-present
 
 .PHONY: test-integration
@@ -108,16 +93,6 @@ test-integration: ## Testes de integração (Docker/testcontainers)
 	@# Ryuk (reaper do testcontainers) falha em Podman, que é o Docker deste ambiente; o
 	@# próprio teste termina o container com CleanupContainer. No CI o runner é efêmero.
 	cd $(API_DIR) && TESTCONTAINERS_RYUK_DISABLED=true go test -tags=integration ./...
-
-.PHONY: test-migracoes
-test-migracoes: ## Só o teste de migração (Docker/testcontainers): isola o check `migrations`
-	@# O filtro por nome roda um punhado de testes, e `test-integration` roda estes também:
-	@# a sobreposição é barata e mantém o alvo agregado inteiro. O que o filtro não pode é
-	@# calar: a contagem com `-list` falha se um rename deixar o alvo verde sem rodar nada.
-	@cd $(API_DIR) && n=$$(go test -tags=integration -list 'Migrations|ComandoInvalido' ./internal/store/ | grep -c '^Test'); \
-	 if [ "$$n" -lt 3 ]; then echo "esperava 3 testes de migração e o filtro achou $$n: nome mudou?"; exit 1; fi; \
-	 echo "$$n testes de migração"; \
-	 TESTCONTAINERS_RYUK_DISABLED=true go test -tags=integration -run 'Migrations|ComandoInvalido' ./internal/store/
 
 .PHONY: e2e
 e2e: ## Playwright com stack determinística (requer Docker)
