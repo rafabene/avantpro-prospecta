@@ -74,7 +74,7 @@ format: ## Escreve formatação e corrige lint
 	cd $(WEB_DIR) && npx eslint . --fix
 
 .PHONY: lint
-lint: lint-api lint-web ## Verifica estilo, tipos e análise estática (não escreve)
+lint: lint-api lint-web lint-contrato ## Verifica estilo, tipos, contrato e análise estática (não escreve)
 
 .PHONY: lint-api
 lint-api: ## Lint só da API
