@@ -63,6 +63,13 @@ export default function TrocaDeSenha() {
         <p className="mt-1 text-sm text-neutral-400">
           Sua senha é temporária. Escolha uma nova para continuar.
         </p>
+        {/* O erro do formulário fica no **topo**, sob o título — a confirmação que falhou e a
+            recusa da API são sobre o conjunto, não sobre o campo logo acima do botão. */}
+        {erro && (
+          <p role="alert" className="mt-3 text-sm text-red-400">
+            {erro}
+          </p>
+        )}
         <Aviso texto={aviso} />
 
         <label className="mt-4 block text-sm" htmlFor="atual">
@@ -105,12 +112,6 @@ export default function TrocaDeSenha() {
           onChange={(e) => setNovaDeNovo(e.target.value)}
           className="mt-1 w-full rounded border border-neutral-700 bg-neutral-900 px-3 py-2"
         />
-
-        {erro && (
-          <p role="alert" className="mt-3 text-sm text-red-400">
-            {erro}
-          </p>
-        )}
 
         <button
           type="submit"

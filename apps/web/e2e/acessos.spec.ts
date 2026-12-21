@@ -38,6 +38,11 @@ test("recusa credencial errada, entra com a temporária, obriga a troca e entra 
     await page.getByRole("button", { name: "Entrar" }).click();
     await expect(page.getByRole("alert")).toHaveText("E-mail ou senha inválidos.");
     await expect(page.getByRole("status")).toHaveCount(0);
+    // A âncora é o **formulário**, não o último input: logo abaixo do campo de senha o erro leria
+    // como "senha errada", e a mensagem é sobre a credencial inteira (ADR-018).
+    const erro = await page.getByRole("alert").boundingBox();
+    const campo = await page.getByLabel("E-mail").boundingBox();
+    expect(erro && campo && erro.y < campo.y).toBe(true);
   }).toPass({ timeout: 30_000 });
 
   // 3. A senha temporária entra — e o lugar é a troca, e nada mais.
