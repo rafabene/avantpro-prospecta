@@ -1,5 +1,6 @@
 import { createBrowserRouter, Navigate, Outlet, RouterProvider } from "react-router";
 import { SEM_RESPOSTA } from "./api/client";
+import { Mensagem } from "./telas/Mensagem";
 import { useSessao } from "./sessao";
 import Login from "./telas/Login";
 import TrocaDeSenha from "./telas/TrocaDeSenha";
@@ -29,9 +30,7 @@ function Guarda() {
     const mensagem = sessao.error instanceof Error ? sessao.error.message : SEM_RESPOSTA;
     return (
       <main className="flex min-h-screen items-center justify-center bg-neutral-950 p-8 text-neutral-100">
-        <p role="alert" className="text-red-400">
-          {mensagem}
-        </p>
+        <Mensagem ancora="tela" severidade="erro" texto={mensagem} />
       </main>
     );
   }

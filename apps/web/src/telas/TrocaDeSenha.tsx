@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { quemSouEu, sair, trocarSenha } from "../api/client";
-import { Aviso, useAviso } from "./Aviso";
+import { Mensagem, useAviso } from "./Mensagem";
 
 /**
  * A troca obrigatória do primeiro acesso. A guarda de rota não deixa **nada** mais aparecer
@@ -65,12 +65,8 @@ export default function TrocaDeSenha() {
         </p>
         {/* O erro do formulário fica no **topo**, sob o título — a confirmação que falhou e a
             recusa da API são sobre o conjunto, não sobre o campo logo acima do botão. */}
-        {erro && (
-          <p role="alert" className="mt-3 text-sm text-red-400">
-            {erro}
-          </p>
-        )}
-        <Aviso texto={aviso} severidade={severidade} />
+        <Mensagem ancora="formulario" severidade="erro" texto={erro} />
+        <Mensagem ancora="tela" severidade={severidade} texto={aviso} />
 
         <label className="mt-4 block text-sm" htmlFor="atual">
           Senha atual

@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router";
-import { Aviso, useAviso } from "./Aviso";
+import { Mensagem, useAviso } from "./Mensagem";
 import { useQueryClient } from "@tanstack/react-query";
 import { quemSouEu, sair } from "../api/client";
 import { useSessao } from "../sessao";
@@ -31,7 +31,7 @@ export default function Entrada() {
       <p className="mt-1 text-sm text-neutral-500">
         A inbox entra na F0.4 — esta tela é a porta, por enquanto.
       </p>
-      <Aviso texto={aviso} severidade={severidade} />
+      <Mensagem ancora="tela" severidade={severidade} texto={aviso} />
       <button
         onClick={encerrar}
         className="mt-6 rounded border border-neutral-700 px-4 py-2 hover:bg-neutral-900"

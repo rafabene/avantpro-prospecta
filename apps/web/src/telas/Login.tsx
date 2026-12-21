@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
-import { Aviso, useAviso } from "./Aviso";
+import { Mensagem, useAviso } from "./Mensagem";
 import { useQueryClient } from "@tanstack/react-query";
 import { entrar, quemSouEu } from "../api/client";
 
@@ -46,12 +46,8 @@ export default function Login() {
         <p className="mt-1 text-sm text-neutral-400">Entre com seu e-mail e senha.</p>
         {/* O erro do formulário fica no **topo**, sob o título: logo abaixo do campo de senha ele
             leria como "senha errada", e a mensagem é sobre a credencial inteira (ADR-018). */}
-        {erro && (
-          <p role="alert" className="mt-3 text-sm text-red-400">
-            {erro}
-          </p>
-        )}
-        <Aviso texto={aviso} severidade={severidade} />
+        <Mensagem ancora="formulario" severidade="erro" texto={erro} />
+        <Mensagem ancora="tela" severidade={severidade} texto={aviso} />
 
         <label className="mt-4 block text-sm" htmlFor="email">
           E-mail

@@ -7,32 +7,47 @@ import { useLocation, useNavigate } from "react-router";
  */
 export type Severidade = "informacao" | "atencao" | "erro";
 
+/**
+ * Onde a mensagem mora. É a **âncora** que decide o `role`, nunca a severidade: o que se ancora
+ * num formulário **interrompe**; o que se ancora na tela ou numa área **espera**
+ * (`standards/frontend.md`, Mensagens).
+ */
+export type Ancora = "formulario" | "tela" | "area";
+
 const ESTILO: Record<Severidade, string> = {
   informacao: "border-sky-800 bg-sky-950/60 text-sky-200",
   atencao: "border-amber-800/70 bg-amber-950/50 text-amber-200",
   erro: "border-red-900 bg-red-950/50 text-red-300",
 };
 
+const PAPEL: Record<Ancora, "alert" | "status"> = {
+  formulario: "alert",
+  tela: "status",
+  area: "status",
+};
+
 /**
- * Aviso é a **mensagem do sistema**: algo que aconteceu antes desta tela e que ela só precisa
- * contar. É diferente do erro de campo, que fica junto do campo e diz o que corrigir.
+ * Mensagem é a mensagem **de bloco**: o erro do formulário, a mensagem do sistema e a faixa de
+ * degradação. A `ancora` decide onde ela mora e se interrompe; a `severidade`, a força (a cor).
  *
- * `role="status"` e não `alert`: leitor de tela anuncia o aviso sem interromper o que a pessoa
- * está digitando, e o `alert` fica reservado ao erro do formulário. A `severidade` muda a força
- * (a cor) e **nunca** o `role` — e o texto já diz o que aconteceu, então a cor não é o único sinal.
+ * O erro de **campo** não passa por aqui: ele é descrito pelo próprio input
+ * (`aria-describedby`), colado no campo que falhou. E o texto já diz o que aconteceu, então a cor
+ * nunca é o único sinal.
  */
-export function Aviso({
+export function Mensagem({
   texto,
+  ancora,
   severidade = "informacao",
 }: {
   texto: string;
+  ancora: Ancora;
   severidade?: Severidade;
 }) {
   if (!texto) {
     return null;
   }
   return (
-    <p role="status" className={`mt-4 rounded border px-3 py-2 text-sm ${ESTILO[severidade]}`}>
+    <p role={PAPEL[ancora]} className={`mt-4 rounded border px-3 py-2 text-sm ${ESTILO[severidade]}`}>
       {texto}
     </p>
   );

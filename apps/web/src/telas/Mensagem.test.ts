@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { avisoDe } from "./Aviso";
+import { avisoDe } from "./Mensagem";
 
 /**
  * `avisoDe` é a regra de leitura do estado da navegação: o texto vem de quem navegou, e a força
