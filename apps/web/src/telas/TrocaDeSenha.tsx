@@ -15,7 +15,7 @@ import { Aviso, useAviso } from "./Aviso";
 export default function TrocaDeSenha() {
   const navegar = useNavigate();
   const cache = useQueryClient();
-  const { texto: aviso, limpar: limparAviso } = useAviso();
+  const { texto: aviso, severidade, limpar: limparAviso } = useAviso();
   const [atual, setAtual] = useState("");
   const [nova, setNova] = useState("");
   const [novaDeNovo, setNovaDeNovo] = useState("");
@@ -43,7 +43,7 @@ export default function TrocaDeSenha() {
       return;
     }
     await cache.fetchQuery({ queryKey: ["sessao"], queryFn: quemSouEu });
-    navegar("/", { replace: true, state: { aviso: "Senha atualizada." } });
+    navegar("/", { replace: true, state: { aviso: "Senha atualizada.", severidade: "informacao" } });
   }
 
   // Sair encerra a sessão na hora, e o destino é o login — não há o que contar lá. A pergunta é
@@ -70,7 +70,7 @@ export default function TrocaDeSenha() {
             {erro}
           </p>
         )}
-        <Aviso texto={aviso} />
+        <Aviso texto={aviso} severidade={severidade} />
 
         <label className="mt-4 block text-sm" htmlFor="atual">
           Senha atual

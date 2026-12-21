@@ -39,7 +39,7 @@ function Guarda() {
     // Navegar com o motivo: cair no login sem explicação foi o que fez o aceite da #56 ("sessão
     // expirada devolve ao login **dizendo por quê**") não ser cumprido até aqui. O aviso é
     // **texto** — quem navega sabe o que aconteceu e escreve a frase.
-    return <Navigate to="/login" replace state={{ aviso: "Sua sessão expirou. Entre de novo." }} />;
+    return <Navigate to="/login" replace state={{ aviso: "Sua sessão expirou. Entre de novo.", severidade: "atencao" }} />;
   }
   if (sessao.data.must_change_password) {
     return <Navigate to="/troca-de-senha" replace />;

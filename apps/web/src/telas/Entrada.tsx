@@ -12,7 +12,7 @@ export default function Entrada() {
   const navegar = useNavigate();
   const cache = useQueryClient();
   const sessao = useSessao();
-  const { texto: aviso } = useAviso();
+  const { texto: aviso, severidade } = useAviso();
 
   async function encerrar() {
     await sair();
@@ -31,7 +31,7 @@ export default function Entrada() {
       <p className="mt-1 text-sm text-neutral-500">
         A inbox entra na F0.4 — esta tela é a porta, por enquanto.
       </p>
-      <Aviso texto={aviso} />
+      <Aviso texto={aviso} severidade={severidade} />
       <button
         onClick={encerrar}
         className="mt-6 rounded border border-neutral-700 px-4 py-2 hover:bg-neutral-900"

@@ -12,7 +12,7 @@ import { entrar, quemSouEu } from "../api/client";
 export default function Login() {
   const navegar = useNavigate();
   const cache = useQueryClient();
-  const { texto: aviso, limpar: limparAviso } = useAviso();
+  const { texto: aviso, severidade, limpar: limparAviso } = useAviso();
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState("");
@@ -51,7 +51,7 @@ export default function Login() {
             {erro}
           </p>
         )}
-        <Aviso texto={aviso} />
+        <Aviso texto={aviso} severidade={severidade} />
 
         <label className="mt-4 block text-sm" htmlFor="email">
           E-mail
