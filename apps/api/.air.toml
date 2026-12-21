@@ -10,7 +10,10 @@ tmp_dir = "tmp"
   include_ext = ["go", "sql"]
   exclude_dir = ["tmp", "bin", "internal/webui/dist", "internal/docs/swagger-ui"]
   delay = 300
-  stop_on_error = true
+  # Um save que não compila **não** pode derrubar a API: com `true` (o default do air), cada erro
+  # de compilação matava o processo que estava de pé, e ele só voltava no save seguinte que
+  # compilasse. Com `false`, ela segue servindo o último build bom até a troca.
+  stop_on_error = false
 
 [log]
   time = true

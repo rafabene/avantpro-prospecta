@@ -4,6 +4,12 @@ import { DSN_DO_E2E } from "./e2e/global-setup";
 const CI = Boolean(process.env.CI);
 
 /**
+ * A porta da API do e2e — **própria**, como o banco (5433). O `make dev` fica na 8080, e sem isto
+ * rodar o e2e exigia derrubar a API de quem está trabalhando.
+ */
+const PORTA_DA_API = "8081";
+
+/**
  * A stack do e2e é o que está em produção: front, API e Postgres. O `globalSetup` recria o
  * banco e aplica migrações antes de qualquer teste; sem isso o e2e passaria com metade da
  * stack desligada, que é pior que não ter e2e.
@@ -17,7 +23,9 @@ export default defineConfig({
   retries: CI ? 1 : 0,
   reporter: CI ? [["list"], ["html", { open: "never" }]] : "list",
   use: {
-    baseURL: "http://localhost:5173",
+    // O front do e2e também tem porta própria (5174): reusar o Vite do `make dev` faria o teste
+    // bater na API de desenvolvimento — o acoplamento que a #61 descreve.
+    baseURL: "http://localhost:5174",
     trace: "on-first-retry",
     screenshot: "only-on-failure",
     video: "retain-on-failure",
@@ -27,19 +35,23 @@ export default defineConfig({
       // API sobe sem banco (ADR-022): /health/live responde mesmo antes do Postgres aceitar
       // conexão, então o e2e não depende da ordem de inicialização.
       command: "cd ../../apps/api && go run ./cmd/api",
-      url: "http://localhost:8080/health/live",
-      // **Sem** reusar: a API de um `make dev` de pe aponta para o banco de desenvolvimento, e o
-      // e2e rodaria contra ele — que e exatamente o acoplamento que a #61 descreve.
+      url: `http://localhost:${PORTA_DA_API}/health/live`,
+      // **Sem** reusar: a API de um `make dev` de pé aponta para o banco de desenvolvimento, e o
+      // e2e rodaria contra ele — o acoplamento que a #61 descreve.
       reuseExistingServer: false,
       timeout: 90_000,
-      // O banco do e2e e o container dele (porta 5433), e nao o do `make dev`.
-      env: { DATABASE_URL: DSN_DO_E2E },
+      // O banco (5433) e a porta (8081) são do e2e, e não do `make dev` (5432 e 8080).
+      env: { DATABASE_URL: DSN_DO_E2E, PORT: PORTA_DA_API },
     },
     {
-      command: "npm run dev",
-      url: "http://localhost:5173",
-      reuseExistingServer: !CI,
+      // Porta própria e `strictPort`: se a 5174 estiver ocupada, falhar é melhor do que o Vite
+      // escolher outra e o teste bater numa tela que não é a dele.
+      command: "npm run dev -- --port 5174 --strictPort",
+      url: "http://localhost:5174",
+      reuseExistingServer: false,
       timeout: 90_000,
+      // O proxy do Vite (vite.config.ts) aponta para a API **do e2e**.
+      env: { API_URL: `http://localhost:${PORTA_DA_API}` },
     },
   ],
 });
