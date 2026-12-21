@@ -171,8 +171,9 @@ do unitário, e vice-versa.
   (testcontainers, porta fixa 5433) e roda `make migrate-up` nele; depois o Playwright inicia
   API e Vite. O banco do `make dev` não é tocado.
 - O browser é o **chromium**, instalado pelo `make setup` (a CI instala o dela com
-  `--with-deps`). Roda **headless** por padrão; para ver o navegador, `npx playwright test
-  --headed` em `apps/web`.
+  `--with-deps`). Roda **headless** por padrão; para ver o navegador,
+  `make test-e2e ARGS=--headed` — o mesmo alvo, que põe o `TESTCONTAINERS_RYUK_DISABLED=true`
+  de que o `npx playwright test` cru precisa no Podman (sem ele, o container não sobe).
 - O teste **falha** se qualquer peça faltar — era o defeito do smoke anterior, que passava
   com a API desligada.
 - Banco recriado a cada execução: e2e não depende de dado que sobrou da rodada anterior.

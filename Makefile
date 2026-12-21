@@ -98,7 +98,7 @@ test-integration: ## Testes de integração (Docker/testcontainers)
 
 .PHONY: test-e2e
 test-e2e: ## Jornada no navegador (Playwright, requer Docker)
-	cd $(WEB_DIR) && TESTCONTAINERS_RYUK_DISABLED=true npx playwright test
+	cd $(WEB_DIR) && TESTCONTAINERS_RYUK_DISABLED=true npx playwright test $(ARGS)
 
 .PHONY: web-build
 web-build: ## Build do front para embutir no binário
