@@ -121,7 +121,7 @@ test-migracoes: ## Só o teste de migração (Docker/testcontainers): isola o ch
 
 .PHONY: e2e
 e2e: ## Playwright com stack determinística (requer Docker)
-	cd $(WEB_DIR) && npx playwright test
+	cd $(WEB_DIR) && TESTCONTAINERS_RYUK_DISABLED=true npx playwright test
 
 .PHONY: web-build
 web-build: ## Build do front para embutir no binário

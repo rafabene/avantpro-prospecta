@@ -1,13 +1,17 @@
 import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
+import { arquivoDoContainer } from "./global-setup";
 
-const raiz = fileURLToPath(new URL("../../..", import.meta.url));
-
-// Derruba o volume: banco de e2e não sobrevive à execução, nem na sua máquina.
+/**
+ * Para o container **do e2e**, e só ele. O Postgres do `make dev` não é tocado — antes, o teardown
+ * fazia `docker compose down -v` no mesmo projeto, e era isso que derrubava o banco (e o container)
+ * de quem estava trabalhando.
+ */
 export default async function globalTeardown() {
   try {
-    execFileSync("docker", ["compose", "down", "-v"], { cwd: raiz, stdio: "inherit" });
+    const id = readFileSync(arquivoDoContainer, "utf8").trim();
+    execFileSync("docker", ["rm", "-f", id], { stdio: "inherit" });
   } catch {
-    // Teardown não falha a suíte: o próximo globalSetup recria o banco de qualquer forma.
+    // Teardown não falha a suíte: o próximo globalSetup sobe um container novo de qualquer forma.
   }
 }
