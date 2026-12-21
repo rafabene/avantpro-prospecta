@@ -71,7 +71,7 @@ os requisitos da máquina; esta tabela explica **quando** usar cada alvo.
 | `lint` | API, front e contrato, sem escrever; é o que a CI roda |
 | `test` | unitário de todos os apps; sem Docker, sem rede |
 | `test-integration` | testcontainers, requer Docker rodando |
-| `e2e` | Playwright com stack determinística (Docker): banco em **container próprio** (testcontainers), migrado, API e front |
+| `test-e2e` | Playwright com stack determinística (Docker): banco em **container próprio** (testcontainers), migrado, API e front |
 | `run` / `web` | só a API (com recarga) ou só o front, para depurar um lado |
 | `db-up` / `db-down` | Postgres local |
 | `migrate-up` | aplica as migrações embutidas no banco |
@@ -167,9 +167,12 @@ do unitário, e vice-versa.
 
 ## e2e
 
-- `make e2e` sobe a stack inteira: o `globalSetup` sobe o Postgres em **container próprio**
+- `make test-e2e` sobe a stack inteira: o `globalSetup` sobe o Postgres em **container próprio**
   (testcontainers, porta fixa 5433) e roda `make migrate-up` nele; depois o Playwright inicia
   API e Vite. O banco do `make dev` não é tocado.
+- O browser é o **chromium**, instalado pelo `make setup` (a CI instala o dela com
+  `--with-deps`). Roda **headless** por padrão; para ver o navegador, `npx playwright test
+  --headed` em `apps/web`.
 - O teste **falha** se qualquer peça faltar — era o defeito do smoke anterior, que passava
   com a API desligada.
 - Banco recriado a cada execução: e2e não depende de dado que sobrou da rodada anterior.

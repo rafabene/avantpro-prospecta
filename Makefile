@@ -25,15 +25,17 @@ LIMPA_API := kill 0 2>/dev/null || true; pkill -f "$(API_DIR)/tmp/api" 2>/dev/nu
 .PHONY: help
 help: ## Lista os alvos
 	@echo "Alvos:"
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
 	@echo ""
 	@echo "Requisitos: Go 1.27, Node 22, npm, Docker (banco e integração),"
 	@echo "            lefthook e gitleaks (hooks locais)."
 
 .PHONY: setup
-setup: ## Instala dependências, cria .env e instala os hooks
+setup: ## Instala dependências (inclui o browser do e2e), cria .env e instala os hooks
 	cd $(API_DIR) && go mod download
 	npm ci
+	@# o e2e usa o browser do Playwright, e ele nao vem no npm ci
+	cd $(WEB_DIR) && npx playwright install chromium
 	@test -f .env || (cp .env.example .env && echo ".env criado a partir de .env.example")
 	lefthook install
 	@$(MAKE) --no-print-directory config-check
@@ -94,8 +96,8 @@ test-integration: ## Testes de integração (Docker/testcontainers)
 	@# próprio teste termina o container com CleanupContainer. No CI o runner é efêmero.
 	cd $(API_DIR) && TESTCONTAINERS_RYUK_DISABLED=true go test -tags=integration ./...
 
-.PHONY: e2e
-e2e: ## Playwright com stack determinística (requer Docker)
+.PHONY: test-e2e
+test-e2e: ## Jornada no navegador (Playwright, requer Docker)
 	cd $(WEB_DIR) && TESTCONTAINERS_RYUK_DISABLED=true npx playwright test
 
 .PHONY: web-build
