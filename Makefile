@@ -40,7 +40,7 @@ setup: ## Instala dependências, cria .env e instala os hooks
 	@echo "Pronto. Próximo passo: make db-up && make dev"
 
 .PHONY: dev
-dev: db-up migrate-up ## Banco migrado + API (recarrega ao salvar) + front
+dev: seed-dev db-up migrate-up ## Banco migrado + API (recarrega ao salvar) + front
 	@echo "API em http://localhost:8080 — front em http://localhost:5173 (Ctrl-C encerra os dois)"
 	@trap '$(LIMPA_API)' INT TERM HUP EXIT; \
 		( cd $(API_DIR) && go run $(AIR) ) & \
@@ -174,11 +174,14 @@ seed-dev: ## Cria/renova o usuario de desenvolvimento (EMAIL=dev@dev.test) e gua
 	@if [ "$$(sed -n 's/^ENVIRONMENT=//p' .env 2>/dev/null | tail -1)" != "development" ]; then \
 		echo "o seed de dev so roda com ENVIRONMENT=development no .env (ele escreve no banco apontado)"; exit 1; \
 	fi
-	@$(MAKE) --no-print-directory user-create EMAIL=$(or $(EMAIL),dev@dev.test) > /tmp/seed-dev.log 2>&1 \
-		|| $(MAKE) --no-print-directory user-reset EMAIL=$(or $(EMAIL),dev@dev.test) > /tmp/seed-dev.log 2>&1 \
-		|| { cat /tmp/seed-dev.log; exit 1; }
-	@grep 'senha temporária' /tmp/seed-dev.log | sed 's/.*: //' > .dev-senha
-	@echo "$(or $(EMAIL),dev@dev.test): senha temporaria em .dev-senha (o git ignora), troca obrigatoria no primeiro acesso"
+	@if $(MAKE) --no-print-directory user-create EMAIL=$(or $(EMAIL),dev@dev.test) > /tmp/seed-dev.log 2>&1; then \
+		grep 'senha temporária' /tmp/seed-dev.log | sed 's/.*: //' > .dev-senha; \
+		echo "$(or $(EMAIL),dev@dev.test): criado — senha temporaria em .dev-senha (o git ignora), troca obrigatoria no primeiro acesso"; \
+	elif grep -q 'existe' /tmp/seed-dev.log; then \
+		echo "$(or $(EMAIL),dev@dev.test): ja existe — para uma senha nova, 'make user-reset EMAIL=$(or $(EMAIL),dev@dev.test)'"; \
+	else \
+		cat /tmp/seed-dev.log; exit 1; \
+	fi
 
 # O e-mail pode vir como variável (`make user-create EMAIL=ana@escola.test`) ou como argumento
 # (`make user-create ana@escola.test`). O argumento vira um **alvo** para o make, e sem uma regra
