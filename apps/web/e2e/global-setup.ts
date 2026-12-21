@@ -41,7 +41,7 @@ export default async function globalSetup() {
     execFileSync("docker", ["version"], { stdio: "ignore" });
   } catch {
     throw new Error(
-      "e2e precisa de Docker (Postgres em container). Suba o Docker e rode 'make e2e' de novo.",
+      "e2e precisa de Docker (Postgres em container). Suba o Docker e rode 'make test-e2e' de novo.",
     );
   }
 
