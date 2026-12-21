@@ -24,6 +24,5 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
       - run: npm ci
-      - run: make lint-contrato
       - name: Código gerado está atualizado
         run: make generate-check

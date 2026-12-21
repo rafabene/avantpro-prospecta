@@ -20,20 +20,26 @@ AIR := github.com/air-verse/air@v1.68.0
 # não o alcança: o órfão segura a porta. A limpeza derruba o grupo e o binário.
 LIMPA_API := kill 0 2>/dev/null || true; pkill -f "$(API_DIR)/tmp/api" 2>/dev/null || true
 
+# O UI do Playwright nao roda o globalTeardown no SIGINT: sem isto, o Ctrl-C deixa o container
+# do e2e de pe e a porta 5433 presa para a proxima rodada.
+LIMPA_E2E := ids=$$(docker ps -aq --filter label=prospecta.e2e=1); [ -z "$$ids" ] || docker rm -f $$ids >/dev/null 2>&1
+
 .DEFAULT_GOAL := help
 
 .PHONY: help
 help: ## Lista os alvos
 	@echo "Alvos:"
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
 	@echo ""
 	@echo "Requisitos: Go 1.27, Node 22, npm, Docker (banco e integração),"
 	@echo "            lefthook e gitleaks (hooks locais)."
 
 .PHONY: setup
-setup: ## Instala dependências, cria .env e instala os hooks
+setup: ## Instala dependências (inclui o browser do e2e), cria .env e instala os hooks
 	cd $(API_DIR) && go mod download
 	npm ci
+	@# o e2e usa o browser do Playwright, e ele nao vem no npm ci
+	cd $(WEB_DIR) && npx playwright install chromium
 	@test -f .env || (cp .env.example .env && echo ".env criado a partir de .env.example")
 	lefthook install
 	@$(MAKE) --no-print-directory config-check
@@ -74,33 +80,18 @@ format: ## Escreve formatação e corrige lint
 	cd $(WEB_DIR) && npx eslint . --fix
 
 .PHONY: lint
-lint: lint-api lint-web lint-contrato ## Verifica estilo, tipos, contrato e análise estática (não escreve)
-
-.PHONY: lint-api
-lint-api: ## Lint só da API
+lint: ## Verifica estilo, tipos, contrato e análise estática (não escreve)
 	cd $(API_DIR) && go vet ./...
 	cd $(API_DIR) && go vet -tags=integration ./...
 	cd $(API_DIR) && go run $(STATICCHECK) ./...
 	cd $(API_DIR) && test -z "$$(gofmt -l .)" || (echo "gofmt pendente: rode 'make format'"; gofmt -l .; exit 1)
-
-.PHONY: lint-web
-lint-web: ## Lint só do front
 	cd $(WEB_DIR) && npx eslint .
 	cd $(WEB_DIR) && npx tsc --noEmit
-
-.PHONY: lint-contrato
-lint-contrato: ## Valida a spec OpenAPI
 	npx --yes $(REDOCLY) lint packages/contracts/openapi.yaml
 
 .PHONY: test
-test: test-api test-web ## Testes unitários de todos os apps (sem Docker)
-
-.PHONY: test-api
-test-api: ## Teste unitário só da API
+test: ## Testes unitários de todos os apps (sem Docker)
 	cd $(API_DIR) && go test ./...
-
-.PHONY: test-web
-test-web: ## Teste unitário só do front
 	npm --workspace $(WEB_DIR) run test --if-present
 
 .PHONY: test-integration
@@ -109,18 +100,12 @@ test-integration: ## Testes de integração (Docker/testcontainers)
 	@# próprio teste termina o container com CleanupContainer. No CI o runner é efêmero.
 	cd $(API_DIR) && TESTCONTAINERS_RYUK_DISABLED=true go test -tags=integration ./...
 
-.PHONY: test-migracoes
-test-migracoes: ## Só o teste de migração (Docker/testcontainers): isola o check `migrations`
-	@# O filtro por nome roda um punhado de testes, e `test-integration` roda estes também:
-	@# a sobreposição é barata e mantém o alvo agregado inteiro. O que o filtro não pode é
-	@# calar: a contagem com `-list` falha se um rename deixar o alvo verde sem rodar nada.
-	@cd $(API_DIR) && n=$$(go test -tags=integration -list 'Migrations|ComandoInvalido' ./internal/store/ | grep -c '^Test'); \
-	 if [ "$$n" -lt 3 ]; then echo "esperava 3 testes de migração e o filtro achou $$n: nome mudou?"; exit 1; fi; \
-	 echo "$$n testes de migração"; \
-	 TESTCONTAINERS_RYUK_DISABLED=true go test -tags=integration -run 'Migrations|ComandoInvalido' ./internal/store/
+.PHONY: test-e2e
+test-e2e: ## Jornada no navegador, no Playwright UI: fica aberto até você encerrar (requer Docker)
+	@trap '$(LIMPA_E2E)' INT TERM HUP EXIT; cd $(WEB_DIR) && TESTCONTAINERS_RYUK_DISABLED=true npx playwright test --ui
 
-.PHONY: e2e
-e2e: ## Playwright com stack determinística (requer Docker)
+.PHONY: test-e2e-headless
+test-e2e-headless: ## Jornada no navegador, headless — é o que a CI roda (requer Docker)
 	cd $(WEB_DIR) && TESTCONTAINERS_RYUK_DISABLED=true npx playwright test
 
 .PHONY: web-build

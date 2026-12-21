@@ -41,7 +41,7 @@ export default async function globalSetup() {
     execFileSync("docker", ["version"], { stdio: "ignore" });
   } catch {
     throw new Error(
-      "e2e precisa de Docker (Postgres em container). Suba o Docker e rode 'make e2e' de novo.",
+      "e2e precisa de Docker (Postgres em container). Suba o Docker e rode 'make test-e2e' de novo.",
     );
   }
 
@@ -52,6 +52,9 @@ export default async function globalSetup() {
     .withUsername("prospecta")
     .withPassword("prospecta")
     .withExposedPorts({ container: 5432, host: 5433 })
+    // O label é o que permite o alvo tirar este container no Ctrl-C: o `globalTeardown` não roda
+    // num SIGINT, e sem isso o UI deixaria o Postgres de pé e a porta 5433 presa.
+    .withLabels({ "prospecta.e2e": "1" })
     .start();
   writeFileSync(arquivoDoContainer, container.getId());
 

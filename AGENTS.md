@@ -68,13 +68,11 @@ os requisitos da máquina; esta tabela explica **quando** usar cada alvo.
 | `generate` | mudou `packages/contracts/openapi.yaml` |
 | `generate-check` | antes do PR, para provar que o gerado está em dia |
 | `format` | escreve formatação e corrige lint |
-| `lint` | verifica sem escrever; é o que a CI roda |
-| `lint-api` / `lint-web` / `lint-contrato` | isolar a área quando um check da CI falha |
+| `lint` | API, front e contrato, sem escrever; é o que a CI roda |
 | `test` | unitário de todos os apps; sem Docker, sem rede |
-| `test-api` / `test-web` | isolar a área, como na CI |
 | `test-integration` | testcontainers, requer Docker rodando |
-| `test-migracoes` | só o teste de migração, para isolar o check `migrations` quando ele falha |
-| `e2e` | Playwright com stack determinística (Docker): banco em **container próprio** (testcontainers), migrado, API e front |
+| `test-e2e` | jornada no navegador no **Playwright UI**: abre e fica esperando você rodar e inspecionar; banco em container próprio (testcontainers) |
+| `test-e2e-headless` | o mesmo, sem browser: é o que a CI roda |
 | `run` / `web` | só a API (com recarga) ou só o front, para depurar um lado |
 | `db-up` / `db-down` | Postgres local |
 | `migrate-up` | aplica as migrações embutidas no banco |
@@ -170,8 +168,14 @@ do unitário, e vice-versa.
 
 ## e2e
 
-- `make e2e` sobe a stack inteira: `globalSetup` derruba o volume do Postgres, sobe de novo,
-  roda `make migrate-up`; depois o Playwright inicia API e Vite.
+- `make test-e2e` sobe a stack inteira: o `globalSetup` sobe o Postgres em **container próprio**
+  (testcontainers, porta fixa 5433) e roda `make migrate-up` nele; depois o Playwright inicia
+  API e Vite. O banco do `make dev` não é tocado.
+- São dois alvos: `test-e2e` abre o **Playwright UI** — fica aberto esperando você escolher,
+  rodar e inspecionar — e `test-e2e-headless` roda sem browser, que é o que a CI executa.
+  Encerrar o UI é `Ctrl-C`, e o teardown derruba o container. Os dois põem o
+  `TESTCONTAINERS_RYUK_DISABLED=true` de que o `npx playwright test` cru precisa no Podman
+  (sem ele, o container não sobe).
 - O teste **falha** se qualquer peça faltar — era o defeito do smoke anterior, que passava
   com a API desligada.
 - Banco recriado a cada execução: e2e não depende de dado que sobrou da rodada anterior.
