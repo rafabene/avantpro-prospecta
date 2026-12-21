@@ -1,9 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { useLocation } from "react-router";
 import { quemSouEu, sair, trocarSenha } from "../api/client";
-import { Aviso, avisoDe } from "./Aviso";
+import { Aviso, useAviso } from "./Aviso";
 
 /**
  * A troca obrigatória do primeiro acesso. A guarda de rota não deixa **nada** mais aparecer
@@ -15,9 +14,8 @@ import { Aviso, avisoDe } from "./Aviso";
  */
 export default function TrocaDeSenha() {
   const navegar = useNavigate();
-  const local = useLocation();
   const cache = useQueryClient();
-  const aviso = avisoDe(local.state);
+  const { texto: aviso, limpar: limparAviso } = useAviso();
   const [atual, setAtual] = useState("");
   const [nova, setNova] = useState("");
   const [novaDeNovo, setNovaDeNovo] = useState("");
@@ -26,6 +24,7 @@ export default function TrocaDeSenha() {
 
   async function enviar(evento: FormEvent) {
     evento.preventDefault();
+    limparAviso();
     setErro("");
 
     // A confirmação é da **tela**, e não da API: as duas precisam bater antes de gastar a

@@ -18,6 +18,18 @@ test("recusa credencial errada, entra com a temporária, obriga a troca e entra 
   await expect(page.getByRole("heading", { name: "Entrar" })).toBeVisible();
   await expect(page.getByLabel("E-mail")).toBeVisible();
 
+  // 1a. A mensagem do sistema é **consumida**: não volta num reload, porque a tela apaga o estado
+  //     do histórico ao lê-la (`location.state` é `history.state`, e o navegador o preserva).
+  await expect(page.getByRole("status")).toHaveText("Sua sessão expirou. Entre de novo.");
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Entrar" })).toBeVisible();
+  await expect(page.getByRole("status")).toHaveCount(0);
+
+  // 1b. E ela **morre quando a tela age**: um novo caminho pela guarda a traz de volta, e o
+  //     primeiro envio a tira — o aviso não compete com o erro que acabou de aparecer.
+  await page.goto("/");
+  await expect(page.getByRole("status")).toHaveText("Sua sessão expirou. Entre de novo.");
+
   // 2. A recusa da API, com o texto que é o **mesmo** para e-mail inexistente e senha errada
   //    (ADR-018). A repetição cobre a API subindo antes do banco aceitar conexão (ADR-022).
   await expect(async () => {
@@ -25,6 +37,7 @@ test("recusa credencial errada, entra com a temporária, obriga a troca e entra 
     await page.getByLabel("Senha").fill("senha-de-teste-123");
     await page.getByRole("button", { name: "Entrar" }).click();
     await expect(page.getByRole("alert")).toHaveText("E-mail ou senha inválidos.");
+    await expect(page.getByRole("status")).toHaveCount(0);
   }).toPass({ timeout: 30_000 });
 
   // 3. A senha temporária entra — e o lugar é a troca, e nada mais.

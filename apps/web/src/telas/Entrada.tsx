@@ -1,5 +1,5 @@
-import { useLocation, useNavigate } from "react-router";
-import { Aviso, avisoDe } from "./Aviso";
+import { useNavigate } from "react-router";
+import { Aviso, useAviso } from "./Aviso";
 import { useQueryClient } from "@tanstack/react-query";
 import { quemSouEu, sair } from "../api/client";
 import { useSessao } from "../sessao";
@@ -10,10 +10,9 @@ import { useSessao } from "../sessao";
  */
 export default function Entrada() {
   const navegar = useNavigate();
-  const local = useLocation();
   const cache = useQueryClient();
   const sessao = useSessao();
-  const aviso = avisoDe(local.state);
+  const { texto: aviso } = useAviso();
 
   async function encerrar() {
     await sair();

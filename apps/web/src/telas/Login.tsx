@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { useLocation, useNavigate } from "react-router";
-import { Aviso, avisoDe } from "./Aviso";
+import { useNavigate } from "react-router";
+import { Aviso, useAviso } from "./Aviso";
 import { useQueryClient } from "@tanstack/react-query";
 import { entrar, quemSouEu } from "../api/client";
 
@@ -11,9 +11,8 @@ import { entrar, quemSouEu } from "../api/client";
  */
 export default function Login() {
   const navegar = useNavigate();
-  const local = useLocation();
   const cache = useQueryClient();
-  const aviso = avisoDe(local.state);
+  const { texto: aviso, limpar: limparAviso } = useAviso();
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState("");
@@ -21,6 +20,7 @@ export default function Login() {
 
   async function enviar(evento: FormEvent) {
     evento.preventDefault();
+    limparAviso();
     setErro("");
     setEnviando(true);
 
