@@ -28,7 +28,7 @@ export default function Login() {
     setEnviando(false);
 
     if (!resultado.ok) {
-      setErro(textoDoErro(resultado.codigo));
+      setErro(resultado.mensagem);
       return;
     }
     // A sessão mudou, e quem diz para onde ir é o `/me` — o login não tem corpo. Ele é buscado
@@ -88,18 +88,4 @@ export default function Login() {
       </form>
     </main>
   );
-}
-
-/** textoDoErro traduz o `code` do catálogo. Credencial errada e e-mail inexistente caem no mesmo texto. */
-function textoDoErro(codigo: string): string {
-  switch (codigo) {
-    case "UNAUTHENTICATED":
-      return "E-mail ou senha inválidos.";
-    case "TOO_MANY_ATTEMPTS":
-      return "Muitas tentativas. Espere um pouco e tente de novo.";
-    case "VALIDATION_FAILED":
-      return "Confira o e-mail e a senha (a senha tem no mínimo 12 caracteres).";
-    default:
-      return "Não foi possível entrar agora. Tente de novo.";
-  }
 }

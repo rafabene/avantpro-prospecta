@@ -23,13 +23,61 @@ type erroDeCampo struct {
 // causa sem reler um corpo já escrito.
 const codigoDaNegativa = "codigo-da-negativa"
 
-// problem responde RFC 9457. O `type` deriva do código estável, e `detail` nunca carrega
-// erro interno nem dado pessoal.
-func problem(c echo.Context, status int, code, title, detail string) error {
+// titulos é o `title` de cada código: a **categoria** do erro, estável por tipo (RFC 9457), e
+// não a mensagem daquela ocorrência — a mensagem vai no `detail`, e é ela que a tela mostra.
+// Código novo entra aqui no mesmo PR que o cria, junto da linha no catálogo.
+var titulos = map[string]string{
+	"VALIDATION_FAILED":          "Dados inválidos",
+	"REQUIRED_FIELD":             "Dados inválidos",
+	"TEMPLATE_NAO_APROVADO":      "Dados inválidos",
+	"TRANSICAO_INVALIDA":         "Dados inválidos",
+	"DATA_NO_PASSADO":            "Dados inválidos",
+	"AVALIACAO_OBRIGATORIA":      "Dados inválidos",
+	"QUARTO_PLANO":               "Dados inválidos",
+	"CLIENTE_SEM_OPT_IN":         "Dados inválidos",
+	"MEDIA_UNREACHABLE":          "Dados inválidos",
+	"UNAUTHENTICATED":            "Não autorizado",
+	"INVALID_PASSWORD":           "Não autorizado",
+	"INVALID_CSRF":               "Não autorizado",
+	"INVALID_ORIGIN":             "Não autorizado",
+	"INVALID_SIGNATURE":          "Não autorizado",
+	"TEMPORARY_PASSWORD_EXPIRED": "Não autorizado",
+	"FORBIDDEN":                  "Acesso negado",
+	"NOT_FOUND":                  "Não encontrado",
+	"VERSION_CONFLICT":           "Conflito",
+	"EMAIL_EM_USO":               "Conflito",
+	"IDEMPOTENCY_CONFLICT":       "Conflito",
+	"JOB_ALREADY_RUN":            "Conflito",
+	"POSSE_DE_OUTRO":             "Conflito",
+	"CONVERSA_ENCERRADA":         "Conflito",
+	"JANELA_FECHADA":             "Conflito",
+	"OPT_OUT_ATIVO":              "Conflito",
+	"TURMA_SEM_VAGA":             "Conflito",
+	"ALUNO_JA_AGENDADO":          "Conflito",
+	"PAYLOAD_TOO_LARGE":          "Conteúdo grande demais",
+	"TOO_MANY_ATTEMPTS":          "Excesso de tentativas",
+	"TETO_DE_TEMPLATE":           "Excesso de tentativas",
+	"CHANNEL_UNAVAILABLE":        "Serviço indisponível",
+	"PROVIDER_UNAVAILABLE":       "Serviço indisponível",
+	"INTERNAL":                   "Erro interno",
+}
+
+// tituloDe devolve a categoria do código; o genérico existe para um código que escapou do
+// mapa, e não para uso normal — `title` próprio é o que o RFC pede.
+func tituloDe(code string) string {
+	if titulo, ok := titulos[code]; ok {
+		return titulo
+	}
+	return "Erro"
+}
+
+// problem responde RFC 9457. O `type` deriva do código estável, o `title` é a categoria do
+// código, e o `detail` é a **mensagem para o usuário** — sem erro interno nem dado pessoal.
+func problem(c echo.Context, status int, code, detail string) error {
 	if status == http.StatusForbidden {
 		c.Set(codigoDaNegativa, code)
 	}
-	p := newProblem(c, status, code, title)
+	p := newProblem(c, status, code, tituloDe(code))
 	if detail != "" {
 		p.Detail = &detail
 	}
@@ -38,8 +86,8 @@ func problem(c echo.Context, status int, code, title, detail string) error {
 
 // problemFields responde 400 com **todos** os erros de campo de uma vez. Devolver um por
 // vez obrigaria o cliente a reenviar só para descobrir o próximo.
-func problemFields(c echo.Context, code, title string, campos []erroDeCampo) error {
-	p := newProblem(c, http.StatusBadRequest, code, title)
+func problemFields(c echo.Context, code string, campos []erroDeCampo) error {
+	p := newProblem(c, http.StatusBadRequest, code, tituloDe(code))
 	erros := make([]api.ProblemError, 0, len(campos))
 	for _, campo := range campos {
 		nome, codigo, mensagem := campo.Campo, campo.Codigo, campo.Mensagem
@@ -76,22 +124,22 @@ func errorHandler(log *slog.Logger) echo.HTTPErrorHandler {
 		if c.Response().Committed {
 			return
 		}
-		status, code, titulo := classificarErro(err)
+		status, code := classificarErro(err)
 		if status >= http.StatusInternalServerError {
 			log.ErrorContext(c.Request().Context(), "erro não tratado",
 				"error", err, "path", c.Request().URL.Path)
 		}
-		_ = problem(c, status, code, titulo, "")
+		_ = problem(c, status, code, "")
 	}
 }
 
 // classificarErro traduz o erro do Echo para o nosso Problem. O par (método, caminho) que
 // não está na tabela **não é rota**: caminho inexistente e verbo errado respondem igual,
 // porque nenhum dos dois foi declarado.
-func classificarErro(err error) (int, string, string) {
+func classificarErro(err error) (int, string) {
 	var he *echo.HTTPError
 	if errors.As(err, &he) && (he.Code == http.StatusNotFound || he.Code == http.StatusMethodNotAllowed) {
-		return http.StatusNotFound, "NOT_FOUND", "Não encontrado"
+		return http.StatusNotFound, "NOT_FOUND"
 	}
-	return http.StatusInternalServerError, "INTERNAL", "Erro interno"
+	return http.StatusInternalServerError, "INTERNAL"
 }

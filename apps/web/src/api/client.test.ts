@@ -97,15 +97,53 @@ describe("CSRF", () => {
     expect(new Headers(requisicao.headers).get("X-CSRF-Token")).toBeNull();
   });
 
-  it("devolve o código do catálogo quando o login é recusado", async () => {
+  it("devolve o texto do corpo quando o login é recusado", async () => {
     vi.stubGlobal("document", { cookie: "" });
-    responder(429, { code: "TOO_MANY_ATTEMPTS" });
+    responder(429, {
+      code: "TOO_MANY_ATTEMPTS",
+      detail: "Muitas tentativas. Espere um pouco e tente de novo.",
+    });
     const { entrar } = await importarCliente();
 
     await expect(entrar("ana@escola.test", "senha-de-teste-123")).resolves.toEqual({
       ok: false,
       codigo: "TOO_MANY_ATTEMPTS",
+      mensagem: "Muitas tentativas. Espere um pouco e tente de novo.",
+      campos: [],
     });
+  });
+
+  it("traz o erro de campo com onde e o que dizer", async () => {
+    vi.stubGlobal("document", { cookie: "" });
+    responder(400, {
+      code: "VALIDATION_FAILED",
+      title: "Dados inválidos",
+      errors: [{ field: "email", code: "REQUIRED", message: "Informe o e-mail" }],
+    });
+    const { entrar } = await importarCliente();
+
+    const resultado = await entrar("ana@escola.test", "senha-de-teste-123");
+    expect(resultado).toMatchObject({
+      ok: false,
+      campos: [{ field: "email", message: "Informe o e-mail" }],
+    });
+  });
+
+  it("sem resposta, o texto e a marca são nossos", async () => {
+    vi.stubGlobal("document", { cookie: "" });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("Failed to fetch");
+      }),
+    );
+    const { entrar } = await importarCliente();
+
+    const resultado = await entrar("ana@escola.test", "senha-de-teste-123");
+    expect(resultado).toMatchObject({ ok: false, codigo: "SEM_RESPOSTA" });
+    if (!resultado.ok) {
+      expect(resultado.mensagem).toContain("Não foi possível falar com a API");
+    }
   });
 });
 

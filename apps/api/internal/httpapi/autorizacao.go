@@ -141,11 +141,11 @@ func exigirCSRF(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		sessao, ok := sessaoDoContexto(c)
 		if !ok {
-			return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Sem sessão", "")
+			return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Sem sessão")
 		}
 		enviado := c.Request().Header.Get(csrfHeaderName)
 		if sessao.CSRFHash == "" || !auth.ConstantTimeEqual(auth.HashToken(enviado), sessao.CSRFHash) {
-			return problem(c, http.StatusForbidden, "INVALID_CSRF", "Token de CSRF inválido", "")
+			return problem(c, http.StatusForbidden, "INVALID_CSRF", "Token de CSRF inválido")
 		}
 		return next(c)
 	}
@@ -162,7 +162,7 @@ func exigirOrigem(permitida string) echo.MiddlewareFunc {
 			if origem == "" || origem == permitida || mesmaOrigem(origem, c.Request().Host) {
 				return next(c)
 			}
-			return problem(c, http.StatusForbidden, "INVALID_ORIGIN", "Origem não permitida", "")
+			return problem(c, http.StatusForbidden, "INVALID_ORIGIN", "Origem não permitida")
 		}
 	}
 }
@@ -184,14 +184,14 @@ func exigirPapel(papeis ...role) echo.MiddlewareFunc {
 		return func(c echo.Context) error {
 			sessao, ok := sessaoDoContexto(c)
 			if !ok {
-				return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Sem sessão", "")
+				return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Sem sessão")
 			}
 			for _, papel := range papeis {
 				if sessao.Role == string(papel) {
 					return next(c)
 				}
 			}
-			return problem(c, http.StatusForbidden, "FORBIDDEN", "Sem permissão", "")
+			return problem(c, http.StatusForbidden, "FORBIDDEN", "Sem permissão")
 		}
 	}
 }
@@ -201,8 +201,7 @@ func exigirPapel(papeis ...role) echo.MiddlewareFunc {
 func negarSenhaTemporaria(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		if sessao, ok := sessaoDoContexto(c); ok && sessao.MustChangePassword {
-			return problem(c, http.StatusForbidden, "TEMPORARY_PASSWORD_EXPIRED",
-				"Troque a senha temporária antes de continuar", "")
+			return problem(c, http.StatusForbidden, "TEMPORARY_PASSWORD_EXPIRED", "Troque a senha temporária antes de continuar")
 		}
 		return next(c)
 	}

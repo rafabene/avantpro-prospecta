@@ -19,13 +19,12 @@ export function Aviso({ texto }: { texto: string }) {
   );
 }
 
-/** O que a tela pode receber de quem navegou para ela. */
-export const AVISOS: Record<string, string> = {
-  "sessao-expirada": "Sua sessão expirou. Entre de novo.",
-  "senha-trocada": "Senha atualizada.",
-};
-
+/**
+ * O aviso viaja no **estado** da navegação, e é **texto**: quem navega sabe o que aconteceu e
+ * escreve a frase; a tela de destino só conta. Não há chave nem dicionário de mensagens — se
+ * houvesse, seria uma segunda fonte para o mesmo texto (`standards/frontend.md`, Mensagens).
+ */
 export function avisoDe(estado: unknown): string {
-  const chave = (estado as { aviso?: string } | null)?.aviso ?? "";
-  return AVISOS[chave] ?? "";
+  const texto = (estado as { aviso?: unknown } | null)?.aviso;
+  return typeof texto === "string" ? texto : "";
 }

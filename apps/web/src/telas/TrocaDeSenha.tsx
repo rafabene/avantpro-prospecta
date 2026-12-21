@@ -40,20 +40,18 @@ export default function TrocaDeSenha() {
     setEnviando(false);
 
     if (!resultado.ok) {
-      setErro(textoDoErro(resultado.codigo));
+      setErro(resultado.mensagem);
       return;
     }
     await cache.fetchQuery({ queryKey: ["sessao"], queryFn: quemSouEu });
-    navegar("/", { replace: true, state: { aviso: "senha-trocada" } });
+    navegar("/", { replace: true, state: { aviso: "Senha atualizada." } });
   }
 
-  // A troca é obrigatória, mas não é uma armadilha: quem desiste encerra a sessão e volta ao
-  // login. Sem esta saída, a única saída era o endereço na barra do navegador.
+  // Sair encerra a sessão na hora, e o destino é o login — não há o que contar lá. A pergunta é
+  // refeita antes de navegar para a guarda não decidir com o valor antigo (que ainda diria
+  // "senha temporária").
   async function sairDaTela() {
     await sair();
-    // A troca **rotaciona** a sessão de quem trocou: a pessoa continua dentro, e o destino é a
-    // área autenticada — com o aviso de sucesso, e não o login. A pergunta é refeita antes de
-    // navegar para a guarda não decidir com o valor antigo (que ainda diria "senha temporária").
     await cache.fetchQuery({ queryKey: ["sessao"], queryFn: quemSouEu });
     navegar("/login", { replace: true });
   }
@@ -133,19 +131,4 @@ export default function TrocaDeSenha() {
       </form>
     </main>
   );
-}
-
-function textoDoErro(codigo: string): string {
-  switch (codigo) {
-    case "VALIDATION_FAILED":
-      return "A senha nova precisa de 12 caracteres ou mais.";
-    case "INVALID_PASSWORD":
-      return "A senha atual não confere.";
-    case "UNAUTHENTICATED":
-      return "Sessão expirada. Entre de novo.";
-    case "INVALID_CSRF":
-      return "A sessão perdeu a validade. Entre de novo.";
-    default:
-      return "Não foi possível trocar a senha agora. Tente de novo.";
-  }
 }
