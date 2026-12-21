@@ -134,7 +134,9 @@ paths:
             schema: { $ref: "#/components/schemas/ChangePasswordBody" }
       responses:
         "204":
-          description: Senha trocada; todas as sessões foram revogadas
+          description: >-
+            Senha trocada. A sessão de quem trocou é **rotacionada** (os cookies novos vão nesta
+            resposta) e as outras são revogadas.
         "400":
           $ref: "#/components/responses/Problem"
         "401":

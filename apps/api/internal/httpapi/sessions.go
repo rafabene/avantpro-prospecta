@@ -279,7 +279,20 @@ func (a *authenticator) changePassword(c echo.Context) error {
 		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível trocar a senha", "")
 	}
 
-	a.clearCookies(c)
+	// A troca **rotaciona a sessão de quem trocou** e derruba as outras: quem acabou de provar
+	// quem é continua dentro, e quem tinha a senha antiga aberta em outra aba não. Antes todas
+	// caíam — e a pessoa era mandada ao login logo depois de trocar a própria senha.
+	if err := a.sessions.RevokeAllForUser(ctx, usuario.ID); err != nil {
+		a.logger.ErrorContext(ctx, "falha ao revogar as sessões antigas", "error", err)
+		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível trocar a senha", "")
+	}
+	token, csrf, err := a.sessions.Create(ctx, usuario.ID, usuario.Role, false)
+	if err != nil {
+		a.logger.ErrorContext(ctx, "falha ao rotacionar a sessão", "error", err)
+		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível trocar a senha", "")
+	}
+	a.setSessionCookie(c, token)
+	a.setCSRFCookie(c, csrf)
 	return c.NoContent(http.StatusNoContent)
 }
 

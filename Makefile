@@ -162,6 +162,24 @@ db-down: ## Derruba o Postgres local
 migrate-up: ## Aplica as migrações embutidas
 	cd $(API_DIR) && go run ./cmd/migrate up
 
+# O seed de desenvolvimento: um usuário **conhecido** com senha **forte**, gerada agora e guardada
+# num arquivo que o repositório ignora. O que ele resolve e "onde eu leio a senha depois" — e o que
+# ele **nao** faz e fixar senha fraca: `123` seria recusado pela propria API (12 caracteres), e um
+# usuario semeado nao sai do banco quando o ambiente muda.
+#
+# A guarda do ambiente nao e sobre codigo — e sobre **qual banco** o `.env` aponta: rodar isto
+# contra um banco de homologacao criaria um usuario de dev la.
+.PHONY: seed-dev
+seed-dev: ## Cria/renova o usuario de desenvolvimento (EMAIL=dev@dev.test) e guarda a senha em .dev-senha
+	@if [ "$$(sed -n 's/^ENVIRONMENT=//p' .env 2>/dev/null | tail -1)" != "development" ]; then \
+		echo "o seed de dev so roda com ENVIRONMENT=development no .env (ele escreve no banco apontado)"; exit 1; \
+	fi
+	@$(MAKE) --no-print-directory user-create EMAIL=$(or $(EMAIL),dev@dev.test) > /tmp/seed-dev.log 2>&1 \
+		|| $(MAKE) --no-print-directory user-reset EMAIL=$(or $(EMAIL),dev@dev.test) > /tmp/seed-dev.log 2>&1 \
+		|| { cat /tmp/seed-dev.log; exit 1; }
+	@grep 'senha temporária' /tmp/seed-dev.log | sed 's/.*: //' > .dev-senha
+	@echo "$(or $(EMAIL),dev@dev.test): senha temporaria em .dev-senha (o git ignora), troca obrigatoria no primeiro acesso"
+
 # O e-mail pode vir como variável (`make user-create EMAIL=ana@escola.test`) ou como argumento
 # (`make user-create ana@escola.test`). O argumento vira um **alvo** para o make, e sem uma regra
 # para ele o make pararia em "No rule to make target" — mensagem que não diz o que fazer.
