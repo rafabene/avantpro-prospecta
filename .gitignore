@@ -18,5 +18,3 @@ apps/api/internal/webui/dist/*
 
 # Código gerado é commitado: a CI compara com o contrato.
 # (não ignorar apps/api/internal/api/oapi.gen.go nem apps/web/src/api/schema.d.ts)
-# Senha do usuário de desenvolvimento, gerada por `make seed-dev`. Nunca versionada.
-.dev-senha

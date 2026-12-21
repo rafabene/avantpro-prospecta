@@ -40,7 +40,7 @@ setup: ## Instala dependências, cria .env e instala os hooks
 	@echo "Pronto. Próximo passo: make db-up && make dev"
 
 .PHONY: dev
-dev: seed-dev db-up migrate-up ## Banco migrado + API (recarrega ao salvar) + front
+dev: db-up migrate-up ## Banco migrado + API (recarrega ao salvar) + front
 	@echo "API em http://localhost:8080 — front em http://localhost:5173 (Ctrl-C encerra os dois)"
 	@trap '$(LIMPA_API)' INT TERM HUP EXIT; \
 		( cd $(API_DIR) && go run $(AIR) ) & \
@@ -161,45 +161,6 @@ db-down: ## Derruba o Postgres local
 .PHONY: migrate-up
 migrate-up: ## Aplica as migrações embutidas
 	cd $(API_DIR) && go run ./cmd/migrate up
-
-# O seed de desenvolvimento: um usuário **conhecido** com senha **forte**, gerada agora e guardada
-# num arquivo que o repositório ignora. O que ele resolve e "onde eu leio a senha depois" — e o que
-# ele **nao** faz e fixar senha fraca: `123` seria recusado pela propria API (12 caracteres), e um
-# usuario semeado nao sai do banco quando o ambiente muda.
-#
-# O arquivo so e escrito quando o alvo **aprende** uma senha (criacao, ou `SENHA_NOVA=1`), e sempre
-# por temporario + `mv`: um `>` que trunca quando o `grep` nao acha nada ja zerou o arquivo uma vez
-# — justamente numa execucao que nao criou usuario nenhum.
-#
-# A guarda do ambiente nao e sobre codigo — e sobre **qual banco** o `.env` aponta: rodar isto
-# contra um banco de homologacao criaria um usuario de dev la.
-.PHONY: seed-dev
-seed-dev: ## Cria o usuario de desenvolvimento (EMAIL=dev@dev.test) e escreve a senha em .dev-senha
-	@if [ "$$(sed -n 's/^ENVIRONMENT=//p' .env 2>/dev/null | tail -1)" != "development" ]; then \
-		echo "o seed de dev so roda com ENVIRONMENT=development no .env (ele escreve no banco apontado)"; exit 1; \
-	fi
-	@comando=user-create; [ -n "$(SENHA_NOVA)" ] && comando=user-reset; \
-	if $(MAKE) --no-print-directory $$comando EMAIL=$(or $(EMAIL),dev@dev.test) > /tmp/seed-dev.log 2>&1; then \
-		senha=$$(sed -n 's/.*senha temporária (aparece uma vez): //p' /tmp/seed-dev.log); \
-		if [ -n "$$senha" ]; then \
-			printf '%s\n' "$$senha" > .dev-senha.tmp && mv .dev-senha.tmp .dev-senha; \
-			echo "$(or $(EMAIL),dev@dev.test): senha em .dev-senha (o git ignora), troca obrigatoria no primeiro acesso"; \
-		else \
-			if [ -s .dev-senha ]; then \
-				echo "$(or $(EMAIL),dev@dev.test): ja existe — a senha em .dev-senha continua valendo; para renovar, 'make seed-dev SENHA_NOVA=1'"; \
-			else \
-				echo "$(or $(EMAIL),dev@dev.test): ja existe, e o .dev-senha esta **vazio** — renove com 'make seed-dev SENHA_NOVA=1'"; \
-			fi; \
-		fi; \
-	elif grep -q 'existe' /tmp/seed-dev.log; then \
-		if [ -s .dev-senha ]; then \
-			echo "$(or $(EMAIL),dev@dev.test): ja existe — a senha em .dev-senha continua valendo; para renovar, 'make seed-dev SENHA_NOVA=1'"; \
-		else \
-			echo "$(or $(EMAIL),dev@dev.test): ja existe, e o .dev-senha esta **vazio** — renove com 'make seed-dev SENHA_NOVA=1'"; \
-		fi; \
-	else \
-		cat /tmp/seed-dev.log; exit 1; \
-	fi
 
 # O e-mail pode vir como variável (`make user-create EMAIL=ana@escola.test`) ou como argumento
 # (`make user-create ana@escola.test`). O argumento vira um **alvo** para o make, e sem uma regra
