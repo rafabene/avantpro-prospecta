@@ -175,7 +175,7 @@ func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authen
 // rotaInexistente responde o 404 de rota de API no formato de erro. Existe para a API não
 // depender do fallback da SPA — e para o default-deny ter resposta legível.
 func rotaInexistente(c echo.Context) error {
-	return problem(c, http.StatusNotFound, "NOT_FOUND", "Não encontrado", "")
+	return problem(c, http.StatusNotFound, "NOT_FOUND", "")
 }
 
 // liveness responde só "estou vivo": nada de dependência, versão ou uptime, porque campo
@@ -214,7 +214,7 @@ func structuredLog(log *slog.Logger) echo.MiddlewareFunc {
 			// O erro só vira resposta depois que a pilha desenrola: sem isto, o 404 de
 			// rota de API entraria no log como 200.
 			if err != nil && status < http.StatusBadRequest {
-				status, _, _ = classificarErro(err)
+				status, _ = classificarErro(err)
 			}
 
 			nivel := slog.LevelInfo

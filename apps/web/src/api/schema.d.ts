@@ -312,16 +312,21 @@ export interface components {
             password: string;
         };
         ProblemError: {
+            /** @description campo do contrato a que o erro se refere */
             field?: string;
+            /** @description por que aquele campo falhou; serve a log, não à tela */
             code?: string;
+            /** @description mensagem para o usuário, mostrada junto do campo */
             message?: string;
         };
         Problem: {
             type: string;
+            /** @description categoria estável do código; a tela não a exibe */
             title: string;
             status: number;
             /** @description código estável do catálogo de erros */
             code: string;
+            /** @description mensagem para o usuário; é o que a tela mostra */
             detail?: string;
             instance?: string;
             errors?: components["schemas"]["ProblemError"][];

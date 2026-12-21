@@ -1,9 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { useLocation } from "react-router";
 import { quemSouEu, sair, trocarSenha } from "../api/client";
-import { Aviso, avisoDe } from "./Aviso";
+import { Mensagem, useAviso } from "./Mensagem";
 
 /**
  * A troca obrigatória do primeiro acesso. A guarda de rota não deixa **nada** mais aparecer
@@ -15,9 +14,8 @@ import { Aviso, avisoDe } from "./Aviso";
  */
 export default function TrocaDeSenha() {
   const navegar = useNavigate();
-  const local = useLocation();
   const cache = useQueryClient();
-  const aviso = avisoDe(local.state);
+  const { texto: aviso, severidade, limpar: limparAviso } = useAviso();
   const [atual, setAtual] = useState("");
   const [nova, setNova] = useState("");
   const [novaDeNovo, setNovaDeNovo] = useState("");
@@ -26,6 +24,7 @@ export default function TrocaDeSenha() {
 
   async function enviar(evento: FormEvent) {
     evento.preventDefault();
+    limparAviso();
     setErro("");
 
     // A confirmação é da **tela**, e não da API: as duas precisam bater antes de gastar a
@@ -40,20 +39,18 @@ export default function TrocaDeSenha() {
     setEnviando(false);
 
     if (!resultado.ok) {
-      setErro(textoDoErro(resultado.codigo));
+      setErro(resultado.mensagem);
       return;
     }
     await cache.fetchQuery({ queryKey: ["sessao"], queryFn: quemSouEu });
-    navegar("/", { replace: true, state: { aviso: "senha-trocada" } });
+    navegar("/", { replace: true, state: { aviso: "Senha atualizada.", severidade: "informacao" } });
   }
 
-  // A troca é obrigatória, mas não é uma armadilha: quem desiste encerra a sessão e volta ao
-  // login. Sem esta saída, a única saída era o endereço na barra do navegador.
+  // Sair encerra a sessão na hora, e o destino é o login — não há o que contar lá. A pergunta é
+  // refeita antes de navegar para a guarda não decidir com o valor antigo (que ainda diria
+  // "senha temporária").
   async function sairDaTela() {
     await sair();
-    // A troca **rotaciona** a sessão de quem trocou: a pessoa continua dentro, e o destino é a
-    // área autenticada — com o aviso de sucesso, e não o login. A pergunta é refeita antes de
-    // navegar para a guarda não decidir com o valor antigo (que ainda diria "senha temporária").
     await cache.fetchQuery({ queryKey: ["sessao"], queryFn: quemSouEu });
     navegar("/login", { replace: true });
   }
@@ -66,7 +63,10 @@ export default function TrocaDeSenha() {
         <p className="mt-1 text-sm text-neutral-400">
           Sua senha é temporária. Escolha uma nova para continuar.
         </p>
-        <Aviso texto={aviso} />
+        {/* O erro do formulário fica no **topo**, sob o título — a confirmação que falhou e a
+            recusa da API são sobre o conjunto, não sobre o campo logo acima do botão. */}
+        <Mensagem ancora="formulario" severidade="erro" texto={erro} />
+        <Mensagem ancora="tela" severidade={severidade} texto={aviso} />
 
         <label className="mt-4 block text-sm" htmlFor="atual">
           Senha atual
@@ -109,12 +109,6 @@ export default function TrocaDeSenha() {
           className="mt-1 w-full rounded border border-neutral-700 bg-neutral-900 px-3 py-2"
         />
 
-        {erro && (
-          <p role="alert" className="mt-3 text-sm text-red-400">
-            {erro}
-          </p>
-        )}
-
         <button
           type="submit"
           disabled={enviando}
@@ -133,19 +127,4 @@ export default function TrocaDeSenha() {
       </form>
     </main>
   );
-}
-
-function textoDoErro(codigo: string): string {
-  switch (codigo) {
-    case "VALIDATION_FAILED":
-      return "A senha nova precisa de 12 caracteres ou mais.";
-    case "INVALID_PASSWORD":
-      return "A senha atual não confere.";
-    case "UNAUTHENTICATED":
-      return "Sessão expirada. Entre de novo.";
-    case "INVALID_CSRF":
-      return "A sessão perdeu a validade. Entre de novo.";
-    default:
-      return "Não foi possível trocar a senha agora. Tente de novo.";
-  }
 }

@@ -30,6 +30,9 @@ const limiteDaEntrega = 1 << 20
 // Guardar o corpo cru para processar depois seria guardar conteúdo de mensagem em repouso, que
 // é dado pessoal sem base (ADR-019). O que **não** mora nesta rota é a reação: bot, IA e envio
 // amarram o aceite a terceiros.
+// As recusas **daqui não chegam a uma tela**: quem as lê é o provedor, no log. Por isso o
+// `detail` continua técnico de propósito — o texto para o usuário é o das telas
+// (`standards/frontend.md`, Redação).
 func (a *authenticator) receberWebhook(canal *Canal) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		ctx := c.Request().Context()
@@ -39,7 +42,7 @@ func (a *authenticator) receberWebhook(canal *Canal) echo.HandlerFunc {
 		corpo, err := io.ReadAll(http.MaxBytesReader(c.Response(), c.Request().Body, limiteDaEntrega))
 		if err != nil {
 			a.logger.WarnContext(ctx, "entrega do canal acima do limite ou ilegível", "error", err)
-			return problem(c, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Entrega acima do limite", "")
+			return problem(c, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Entrega acima do limite")
 		}
 
 		evento, err := canal.Recebedor.Receber(ctx, c.Request().Header, corpo)
@@ -51,7 +54,7 @@ func (a *authenticator) receberWebhook(canal *Canal) echo.HandlerFunc {
 				Acao: store.ActionWebhookSignatureInvalid,
 				Alvo: c.RealIP(),
 			})
-			return problem(c, http.StatusUnauthorized, "INVALID_SIGNATURE", "Assinatura inválida", "")
+			return problem(c, http.StatusUnauthorized, "INVALID_SIGNATURE", "Assinatura inválida")
 		case errors.Is(err, whatsapp.ErrEventoDesconhecido):
 			// Evento que o produto ainda não trata responde `200` com log, como manda o
 			// contrato: recusar evento novo faria o provedor repetir oito vezes o que não muda.
@@ -64,7 +67,7 @@ func (a *authenticator) receberWebhook(canal *Canal) echo.HandlerFunc {
 			return c.NoContent(http.StatusOK)
 		case err != nil:
 			a.logger.ErrorContext(ctx, "falha ao validar a entrega do canal", "error", err)
-			return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível validar a entrega", "")
+			return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível validar a entrega")
 		}
 
 		if err := canal.Processador.Processar(ctx, evento); err != nil {
@@ -72,7 +75,7 @@ func (a *authenticator) receberWebhook(canal *Canal) echo.HandlerFunc {
 			// `5xx` de propósito: o provedor repete (8 tentativas em cerca de 67 minutos), e é
 			// isso que impede perder evento. O que já foi gravado é deduplicado pela chave da
 			// entrega, então repetir não duplica efeito.
-			return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível processar a entrega", "")
+			return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível processar a entrega")
 		}
 
 		// O aviso de conta é operação, e não bastam a trilha e o relatório: ele aparece no log com

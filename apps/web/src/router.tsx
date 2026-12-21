@@ -1,4 +1,6 @@
 import { createBrowserRouter, Navigate, Outlet, RouterProvider } from "react-router";
+import { SEM_RESPOSTA } from "./api/client";
+import { Mensagem } from "./telas/Mensagem";
 import { useSessao } from "./sessao";
 import Login from "./telas/Login";
 import TrocaDeSenha from "./telas/TrocaDeSenha";
@@ -24,18 +26,19 @@ function Guarda() {
     return <TelaDeEspera />;
   }
   if (sessao.isError) {
+    // O texto vem da API quando houve resposta; `SEM_RESPOSTA` cobre a falha de transporte.
+    const mensagem = sessao.error instanceof Error ? sessao.error.message : SEM_RESPOSTA;
     return (
       <main className="flex min-h-screen items-center justify-center bg-neutral-950 p-8 text-neutral-100">
-        <p role="alert" className="text-red-400">
-          Não foi possível falar com a API. Tente de novo em instantes.
-        </p>
+        <Mensagem ancora="tela" severidade="erro" texto={mensagem} />
       </main>
     );
   }
   if (!sessao.data) {
     // Navegar com o motivo: cair no login sem explicação foi o que fez o aceite da #56 ("sessão
-    // expirada devolve ao login **dizendo por quê**") não ser cumprido até aqui.
-    return <Navigate to="/login" replace state={{ aviso: "sessao-expirada" }} />;
+    // expirada devolve ao login **dizendo por quê**") não ser cumprido até aqui. O aviso é
+    // **texto** — quem navega sabe o que aconteceu e escreve a frase.
+    return <Navigate to="/login" replace state={{ aviso: "Sua sessão expirou. Entre de novo.", severidade: "atencao" }} />;
   }
   if (sessao.data.must_change_password) {
     return <Navigate to="/troca-de-senha" replace />;

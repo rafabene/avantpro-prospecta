@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { useLocation, useNavigate } from "react-router";
-import { Aviso, avisoDe } from "./Aviso";
+import { useNavigate } from "react-router";
+import { Mensagem, useAviso } from "./Mensagem";
 import { useQueryClient } from "@tanstack/react-query";
 import { entrar, quemSouEu } from "../api/client";
 
@@ -11,9 +11,8 @@ import { entrar, quemSouEu } from "../api/client";
  */
 export default function Login() {
   const navegar = useNavigate();
-  const local = useLocation();
   const cache = useQueryClient();
-  const aviso = avisoDe(local.state);
+  const { texto: aviso, severidade, limpar: limparAviso } = useAviso();
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState("");
@@ -21,6 +20,7 @@ export default function Login() {
 
   async function enviar(evento: FormEvent) {
     evento.preventDefault();
+    limparAviso();
     setErro("");
     setEnviando(true);
 
@@ -28,7 +28,7 @@ export default function Login() {
     setEnviando(false);
 
     if (!resultado.ok) {
-      setErro(textoDoErro(resultado.codigo));
+      setErro(resultado.mensagem);
       return;
     }
     // A sessão mudou, e quem diz para onde ir é o `/me` — o login não tem corpo. Ele é buscado
@@ -44,7 +44,10 @@ export default function Login() {
         <p className="text-xs uppercase tracking-widest text-neutral-500">Prospecta</p>
         <h1 className="mt-1 text-xl font-semibold">Entrar</h1>
         <p className="mt-1 text-sm text-neutral-400">Entre com seu e-mail e senha.</p>
-        <Aviso texto={aviso} />
+        {/* O erro do formulário fica no **topo**, sob o título: logo abaixo do campo de senha ele
+            leria como "senha errada", e a mensagem é sobre a credencial inteira (ADR-018). */}
+        <Mensagem ancora="formulario" severidade="erro" texto={erro} />
+        <Mensagem ancora="tela" severidade={severidade} texto={aviso} />
 
         <label className="mt-4 block text-sm" htmlFor="email">
           E-mail
@@ -72,12 +75,6 @@ export default function Login() {
           className="mt-1 w-full rounded border border-neutral-700 bg-neutral-900 px-3 py-2"
         />
 
-        {erro && (
-          <p role="alert" className="mt-3 text-sm text-red-400">
-            {erro}
-          </p>
-        )}
-
         <button
           type="submit"
           disabled={enviando}
@@ -88,18 +85,4 @@ export default function Login() {
       </form>
     </main>
   );
-}
-
-/** textoDoErro traduz o `code` do catálogo. Credencial errada e e-mail inexistente caem no mesmo texto. */
-function textoDoErro(codigo: string): string {
-  switch (codigo) {
-    case "UNAUTHENTICATED":
-      return "E-mail ou senha inválidos.";
-    case "TOO_MANY_ATTEMPTS":
-      return "Muitas tentativas. Espere um pouco e tente de novo.";
-    case "VALIDATION_FAILED":
-      return "Confira o e-mail e a senha (a senha tem no mínimo 12 caracteres).";
-    default:
-      return "Não foi possível entrar agora. Tente de novo.";
-  }
 }

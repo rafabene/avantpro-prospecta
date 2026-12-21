@@ -385,18 +385,18 @@ components:
     ProblemError:
       type: object
       properties:
-        field: { type: string }
-        code: { type: string }
-        message: { type: string }
+        field: { type: string, description: "campo do contrato a que o erro se refere" }
+        code: { type: string, description: "por que aquele campo falhou; serve a log, não à tela" }
+        message: { type: string, description: "mensagem para o usuário, mostrada junto do campo" }
     Problem:
       type: object
       required: [type, title, status, code]
       properties:
         type: { type: string }
-        title: { type: string }
+        title: { type: string, description: "categoria estável do código; a tela não a exibe" }
         status: { type: integer }
         code: { type: string, description: "código estável do catálogo de erros" }
-        detail: { type: string }
+        detail: { type: string, description: "mensagem para o usuário; é o que a tela mostra" }
         instance: { type: string }
         errors:
           type: array
