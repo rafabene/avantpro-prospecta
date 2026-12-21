@@ -70,7 +70,7 @@ resultado — a CI falha se contrato e código gerado divergirem.
 ```bash
 make test               # unitário (API e front)
 make test-integration   # Postgres em container descartável (testcontainers)
-make test-e2e           # Playwright com o browser visível (requer Docker)
+make test-e2e           # Playwright UI: fica aberto para rodar e inspecionar (requer Docker)
 make test-e2e-headless  # o mesmo, sem browser: é o que a CI roda
 make migrate-up         # aplica migrações embutidas
 make migrate-down       # reverte a última

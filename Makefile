@@ -20,6 +20,10 @@ AIR := github.com/air-verse/air@v1.68.0
 # não o alcança: o órfão segura a porta. A limpeza derruba o grupo e o binário.
 LIMPA_API := kill 0 2>/dev/null || true; pkill -f "$(API_DIR)/tmp/api" 2>/dev/null || true
 
+# O UI do Playwright nao roda o globalTeardown no SIGINT: sem isto, o Ctrl-C deixa o container
+# do e2e de pe e a porta 5433 presa para a proxima rodada.
+LIMPA_E2E := ids=$$(docker ps -aq --filter label=prospecta.e2e=1); [ -z "$$ids" ] || docker rm -f $$ids >/dev/null 2>&1
+
 .DEFAULT_GOAL := help
 
 .PHONY: help
@@ -97,8 +101,8 @@ test-integration: ## Testes de integração (Docker/testcontainers)
 	cd $(API_DIR) && TESTCONTAINERS_RYUK_DISABLED=true go test -tags=integration ./...
 
 .PHONY: test-e2e
-test-e2e: ## Jornada no navegador, com o browser visível (Playwright, requer Docker)
-	cd $(WEB_DIR) && TESTCONTAINERS_RYUK_DISABLED=true npx playwright test --headed
+test-e2e: ## Jornada no navegador, no Playwright UI: fica aberto até você encerrar (requer Docker)
+	@trap '$(LIMPA_E2E)' INT TERM HUP EXIT; cd $(WEB_DIR) && TESTCONTAINERS_RYUK_DISABLED=true npx playwright test --ui
 
 .PHONY: test-e2e-headless
 test-e2e-headless: ## Jornada no navegador, headless — é o que a CI roda (requer Docker)

@@ -71,7 +71,7 @@ os requisitos da máquina; esta tabela explica **quando** usar cada alvo.
 | `lint` | API, front e contrato, sem escrever; é o que a CI roda |
 | `test` | unitário de todos os apps; sem Docker, sem rede |
 | `test-integration` | testcontainers, requer Docker rodando |
-| `test-e2e` | jornada no navegador com o browser **visível**, banco em container próprio (testcontainers): depurar o que a tela faz |
+| `test-e2e` | jornada no navegador no **Playwright UI**: abre e fica esperando você rodar e inspecionar; banco em container próprio (testcontainers) |
 | `test-e2e-headless` | o mesmo, sem browser: é o que a CI roda |
 | `run` / `web` | só a API (com recarga) ou só o front, para depurar um lado |
 | `db-up` / `db-down` | Postgres local |
@@ -171,8 +171,9 @@ do unitário, e vice-versa.
 - `make test-e2e` sobe a stack inteira: o `globalSetup` sobe o Postgres em **container próprio**
   (testcontainers, porta fixa 5433) e roda `make migrate-up` nele; depois o Playwright inicia
   API e Vite. O banco do `make dev` não é tocado.
-- São dois alvos: `test-e2e` roda **com o browser visível** (depurar a tela) e
-  `test-e2e-headless` sem — e é o que a CI roda. Os dois põem o
+- São dois alvos: `test-e2e` abre o **Playwright UI** — fica aberto esperando você escolher,
+  rodar e inspecionar — e `test-e2e-headless` roda sem browser, que é o que a CI executa.
+  Encerrar o UI é `Ctrl-C`, e o teardown derruba o container. Os dois põem o
   `TESTCONTAINERS_RYUK_DISABLED=true` de que o `npx playwright test` cru precisa no Podman
   (sem ele, o container não sobe).
 - O teste **falha** se qualquer peça faltar — era o defeito do smoke anterior, que passava

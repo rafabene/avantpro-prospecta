@@ -52,6 +52,9 @@ export default async function globalSetup() {
     .withUsername("prospecta")
     .withPassword("prospecta")
     .withExposedPorts({ container: 5432, host: 5433 })
+    // O label é o que permite o alvo tirar este container no Ctrl-C: o `globalTeardown` não roda
+    // num SIGINT, e sem isso o UI deixaria o Postgres de pé e a porta 5433 presa.
+    .withLabels({ "prospecta.e2e": "1" })
     .start();
   writeFileSync(arquivoDoContainer, container.getId());
 
