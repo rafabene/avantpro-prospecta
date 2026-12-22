@@ -142,6 +142,67 @@ export async function sair(): Promise<void> {
   await api.DELETE("/api/v1/logout");
 }
 
+/** Um usuário do sistema, como a administração o lê (nunca hash de senha nem token). */
+export type Usuario = components["schemas"]["UserSummary"];
+/** Uma linha da trilha de auditoria. */
+export type EventoDaTrilha = components["schemas"]["AuditEntry"];
+/** Os três papéis fixos (ADR-018). */
+export type Papel = components["schemas"]["Role"];
+
+/** Cambaleia a leitura do corpo para um `throw` com o texto da API, ou o genérico de transporte. */
+async function ler<T>(chamada: () => Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
+  const resposta = await pedir(chamada);
+  if (!resposta) {
+    throw new Error(SEM_RESPOSTA);
+  }
+  if (!resposta.response.ok || resposta.data === undefined) {
+    throw new Error(falhaDe(resposta.error).mensagem || SEM_RESPOSTA);
+  }
+  return resposta.data;
+}
+
+/** listarUsuarios lê a lista da administração, com filtro opcional por papel e situação. */
+export async function listarUsuarios(filtro: { role?: Papel; ativo?: boolean } = {}): Promise<Usuario[]> {
+  const corpo = await ler(() => api.GET("/api/v1/users", { params: { query: filtro } }));
+  return corpo.data;
+}
+
+/**
+ * criarUsuario devolve a senha temporária **uma vez**: ela não é recuperável depois, e a tela
+ * precisa mostrá-la antes de deixar o admin seguir.
+ */
+export async function criarUsuario(email: string, role: Papel): Promise<{ ok: true; senhaTemporaria: string } | Falha> {
+  const resposta = await pedir(() => api.POST("/api/v1/users", { body: { email, role } }));
+  if (!resposta) {
+    return falhaSemResposta();
+  }
+  if (!resposta.response.ok || !resposta.data) {
+    return falhaDe(resposta.error);
+  }
+  return { ok: true as const, senhaTemporaria: resposta.data.temporary_password };
+}
+
+/** atualizarUsuario muda papel e/ou situação. Desativar revoga as sessões do usuário. */
+export async function atualizarUsuario(
+  id: string,
+  mudanca: { role?: Papel; active?: boolean },
+): Promise<{ ok: true; usuario: Usuario } | Falha> {
+  const resposta = await pedir(() => api.PATCH("/api/v1/users/{id}", { params: { path: { id } }, body: mudanca }));
+  if (!resposta) {
+    return falhaSemResposta();
+  }
+  if (!resposta.response.ok || !resposta.data) {
+    return falhaDe(resposta.error);
+  }
+  return { ok: true as const, usuario: resposta.data };
+}
+
+/** listarAuditoria lê a trilha, do mais recente ao mais antigo, com filtro por ator e ação. */
+export async function listarAuditoria(filtro: { ator_id?: string; acao?: string } = {}): Promise<EventoDaTrilha[]> {
+  const corpo = await ler(() => api.GET("/api/v1/auditoria", { params: { query: filtro } }));
+  return corpo.data;
+}
+
 /** trocarSenha devolve a falha com o texto do corpo, como o login. */
 export async function trocarSenha(
   current_password: string,

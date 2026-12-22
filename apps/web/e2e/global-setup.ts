@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
-import { EMAIL_DE_TESTE, guardarSenhaTemporaria } from "./usuario";
 
 // apps/web/e2e → raiz do monorepo
 const raiz = fileURLToPath(new URL("../../..", import.meta.url));
@@ -24,9 +23,8 @@ export const DSN_DO_E2E = "postgres://prospecta:prospecta@localhost:5433/prospec
 export const arquivoDoContainer = join(tmpdir(), "prospecta-e2e-container");
 
 /**
- * O DSN vai por **ambiente**: `make migrate-up` e `make user-create` leem o `.env`, e o
- * `godotenv` não sobrescreve o que já está no ambiente — então o container ganha, sem que a
- * configuração local precise mudar.
+ * O DSN vai por **ambiente**: `make migrate-up` lê o `.env`, e o `godotenv` não sobrescreve o que
+ * já está no ambiente — então o container ganha, sem que a configuração local precise mudar.
  */
 function rodar(comando: string, args: string[]) {
   execFileSync(comando, args, {
@@ -36,6 +34,12 @@ function rodar(comando: string, args: string[]) {
   });
 }
 
+/**
+ * O setup deixa o banco **vazio e migrado**, e nada mais: cada teste cria o próprio usuário pelo
+ * comando de operação (`e2e/usuario.ts`). Antes havia um usuário de bootstrap só para a suíte
+ * inteira, e era ele que amarrava todos os casos num teste em ordem — a senha temporária deixa de
+ * valer no primeiro acesso, então um caso dependia do que o anterior tinha feito.
+ */
 export default async function globalSetup() {
   try {
     execFileSync("docker", ["version"], { stdio: "ignore" });
@@ -59,15 +63,4 @@ export default async function globalSetup() {
   writeFileSync(arquivoDoContainer, container.getId());
 
   rodar("make", ["migrate-up"]);
-
-  const saida = execFileSync("make", ["user-create", `EMAIL=${EMAIL_DE_TESTE}`], {
-    cwd: raiz,
-    encoding: "utf8",
-    env: { ...process.env, DATABASE_URL: DSN_DO_E2E },
-  });
-  const senha = saida.match(/senha temporária \(aparece uma vez\): (\S+)/)?.[1];
-  if (!senha) {
-    throw new Error(`o bootstrap não devolveu a senha temporária:\n${saida}`);
-  }
-  guardarSenhaTemporaria(senha);
 }

@@ -125,12 +125,24 @@ func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authen
 		},
 
 		{
+			metodo: http.MethodGet, caminho: "/api/v1/users", handler: authn.listUsers,
+			acesso: acessoPorPapel, papeis: []role{roleAdmin}, // a lista de usuários é operação do admin (ADR-018)
+		},
+		{
 			metodo: http.MethodPost, caminho: "/api/v1/users", handler: authn.createUser,
 			acesso: acessoPorPapel, papeis: []role{roleAdmin}, // gerenciar usuário é do admin (ADR-018)
 		},
 		{
+			metodo: http.MethodPatch, caminho: "/api/v1/users/:id", handler: authn.updateUser,
+			acesso: acessoPorPapel, papeis: []role{roleAdmin}, // mudar papel e desativar é gerenciar usuário: só admin (ADR-018)
+		},
+		{
 			metodo: http.MethodPost, caminho: "/api/v1/users/:id/password", handler: authn.resetUserPassword,
 			acesso: acessoPorPapel, papeis: []role{roleAdmin}, // resetar a senha de outra pessoa é gerenciar usuário: só admin (ADR-018)
+		},
+		{
+			metodo: http.MethodGet, caminho: "/api/v1/auditoria", handler: authn.listAudit,
+			acesso: acessoPorPapel, papeis: []role{roleAdmin}, // a auditoria é leitura do admin (ADR-018)
 		},
 	}
 

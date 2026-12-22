@@ -20,6 +20,8 @@ O que **esta** tabela decide: o `code`, o status HTTP e se vale tentar de novo. 
 | `INVALID_ORIGIN` | 403 | não | mutação vinda de origem fora da allowlist | — |
 | `TOO_MANY_ATTEMPTS` | 429 | sim, após espera | limite de login atingido | — |
 | `EMAIL_EM_USO` | 409 | não | criar usuário com e-mail já cadastrado | — |
+| `AUTO_DESATIVACAO` | 422 | não | admin tentando desativar a própria conta | — |
+| `ULTIMO_ADMIN` | 409 | não | a mudança deixaria o sistema sem nenhum admin ativo | — |
 
 ## Conversa e atendimento
 

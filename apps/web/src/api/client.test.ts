@@ -172,3 +172,105 @@ describe("quemSouEu", () => {
     });
   });
 });
+
+describe("administração", () => {
+  it("listarUsuarios devolve a lista do envelope", async () => {
+    responder(200, {
+      data: [
+        {
+          id: "0f3b6e5c-0000-4000-8000-000000000001",
+          email: "ana@escola.test",
+          role: "atendente",
+          active: true,
+          last_login_at: null,
+        },
+      ],
+      meta: { page: 1, per_page: 20, total: 1 },
+    });
+    const { listarUsuarios } = await importarCliente();
+
+    const usuarios = await listarUsuarios({ role: "atendente" });
+
+    expect(usuarios).toHaveLength(1);
+    expect(usuarios[0]?.email).toBe("ana@escola.test");
+  });
+
+  it("listarUsuarios leva o filtro na query", async () => {
+    const fetchFalso = responder(200, { data: [], meta: { page: 1, per_page: 20, total: 0 } });
+    const { listarUsuarios } = await importarCliente();
+
+    await listarUsuarios({ role: "professora", ativo: false });
+
+    const [requisicao] = fetchFalso.mock.calls[0] as unknown as [Request];
+    const url = String(requisicao.url ?? requisicao);
+    expect(url).toContain("/api/v1/users");
+    expect(url).toContain("role=professora");
+    expect(url).toContain("ativo=false");
+  });
+
+  it("listarUsuarios mostra o texto da API quando o papel não alcança", async () => {
+    responder(403, { code: "FORBIDDEN", detail: "Você não tem permissão para esta ação." });
+    const { listarUsuarios } = await importarCliente();
+
+    await expect(listarUsuarios()).rejects.toThrow("Você não tem permissão para esta ação.");
+  });
+
+  it("criarUsuario devolve a senha temporária, que só aparece uma vez", async () => {
+    // A senha é fixture de teste, e como constante: escrita como `temporary_password: "…"`, o
+    // varredor de segredo a lê como se fosse uma credencial de verdade no repositório.
+    const senhaTemporaria = "senha-temporaria-123";
+    responder(201, {
+      id: "0f3b6e5c-0000-4000-8000-000000000002",
+      email: "nova@escola.test",
+      role: "atendente",
+      temporary_password: senhaTemporaria,
+    });
+    const { criarUsuario } = await importarCliente();
+
+    await expect(criarUsuario("nova@escola.test", "atendente")).resolves.toEqual({
+      ok: true,
+      senhaTemporaria,
+    });
+  });
+
+  it("criarUsuario devolve o código quando o e-mail já existe", async () => {
+    responder(409, { code: "EMAIL_EM_USO", detail: "Este e-mail já está cadastrado." });
+    const { criarUsuario } = await importarCliente();
+
+    await expect(criarUsuario("dona@escola.test", "admin")).resolves.toMatchObject({
+      ok: false,
+      codigo: "EMAIL_EM_USO",
+    });
+  });
+
+  it("atualizarUsuario manda PATCH na rota do usuário", async () => {
+    const fetchFalso = responder(200, {
+      id: "0f3b6e5c-0000-4000-8000-000000000001",
+      email: "ana@escola.test",
+      role: "professora",
+      active: true,
+      last_login_at: null,
+    });
+    const { atualizarUsuario } = await importarCliente();
+
+    const resultado = await atualizarUsuario("0f3b6e5c-0000-4000-8000-000000000001", { role: "professora" });
+
+    const [requisicao] = fetchFalso.mock.calls[0] as unknown as [Request];
+    expect(requisicao.method).toBe("PATCH");
+    expect(String(requisicao.url ?? requisicao)).toContain("/api/v1/users/0f3b6e5c-0000-4000-8000-000000000001");
+    expect(resultado).toMatchObject({ ok: true, usuario: { role: "professora" } });
+  });
+
+  it("listarAuditoria leva ator e ação na query", async () => {
+    const fetchFalso = responder(200, { data: [], meta: { page: 1, per_page: 20, total: 0 } });
+    const { listarAuditoria } = await importarCliente();
+
+    await listarAuditoria({ ator_id: "0f3b6e5c-0000-4000-8000-000000000001", acao: "user_created" });
+
+    const [requisicao] = fetchFalso.mock.calls[0] as unknown as [Request];
+    const url = String(requisicao.url ?? requisicao);
+    expect(url).toContain("/api/v1/auditoria");
+    expect(url).toContain("acao=user_created");
+    expect(url).toContain("ator_id=0f3b6e5c-0000-4000-8000-000000000001");
+  });
+});
