@@ -35,3 +35,43 @@ test("quem não é admin não vê o item no menu nem alcança as telas de admini
     await expect(page.getByRole("status")).toContainText("A sua conta não alcança");
   }
 });
+
+test("a API recusa quem não é admin, e a tela não é a barreira", async ({ page }) => {
+  const email = "atendente-api@escola.test";
+  const temporaria = criarUsuarioDeOperacao(email, "atendente");
+
+  await entrar(page, email, temporaria);
+  await preencherTroca(page, temporaria, SENHA_DEFINITIVA);
+  await trocarSenha(page);
+  await expect(page.getByRole("status")).toHaveText("Senha atualizada.");
+
+  // A tela esconde, mas quem decide é o servidor: a leitura da lista responde 403, com o código do
+  // catálogo. É a prova que o teste de handler dá in-process, agora na stack de pé.
+  const leitura = await page.evaluate(async () => {
+    const resposta = await fetch("/api/v1/users", { headers: { Accept: "application/json" } });
+    return { status: resposta.status, code: (await resposta.json()).code as string };
+  });
+  expect(leitura.status).toBe(403);
+  expect(leitura.code).toBe("FORBIDDEN");
+
+  // A escrita exige o token de CSRF, que o front lê do cookie que a API escreveu para isso. O
+  // código tem de ser `FORBIDDEN` (papel), e não `INVALID_CSRF`: um token faltando esconderia a
+  // recusa que este teste quer provar.
+  const escrita = await page.evaluate(async () => {
+    const csrf = document.cookie
+      .split("; ")
+      .find((parte) => parte.startsWith("__Host-csrf="))
+      ?.slice("__Host-csrf=".length);
+    const resposta = await fetch("/api/v1/users/00000000-0000-4000-8000-0000000000ff", {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRF-Token": csrf ? decodeURIComponent(csrf) : "",
+      },
+      body: JSON.stringify({ active: false }),
+    });
+    return { status: resposta.status, code: (await resposta.json()).code as string };
+  });
+  expect(escrita.status).toBe(403);
+  expect(escrita.code).toBe("FORBIDDEN");
+});
