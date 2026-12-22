@@ -4,9 +4,12 @@ import { Mensagem } from "./telas/Mensagem";
 import { useSessao } from "./sessao";
 import Login from "./telas/Login";
 import TrocaDeSenha from "./telas/TrocaDeSenha";
+import AreaAutenticada from "./telas/AreaAutenticada";
 import Entrada from "./telas/Entrada";
 import Usuarios from "./telas/Usuarios";
 import Auditoria from "./telas/Auditoria";
+import { SoPapel } from "./telas/SoPapel";
+import { SECOES } from "./telas/navegacao";
 
 /**
  * A guarda lê **estado**, e não o resultado de uma requisição que falhou:
@@ -63,10 +66,32 @@ const rotas = createBrowserRouter([
     path: "/",
     element: <Guarda />,
     children: [
-      { index: true, element: <Entrada /> },
-      // As telas se recusam a quem não é admin; as rotas existem para o admin alcançá-las.
-      { path: "usuarios", element: <Usuarios /> },
-      { path: "auditoria", element: <Auditoria /> },
+      // A casca é uma rota sem caminho: tudo abaixo dela entra na área autenticada, com o mesmo
+      // cabeçalho, o mesmo menu e o mesmo "Sair" — e a casa é o índice.
+      {
+        element: <AreaAutenticada />,
+        children: [
+          { index: true, element: <Entrada /> },
+          // Cada rota declara a **seção** de onde a porteira e o menu tiram o papel: um lugar só
+          // para o caminho, o rótulo e quem alcança.
+          {
+            path: SECOES.usuarios.caminho,
+            element: (
+              <SoPapel secao={SECOES.usuarios}>
+                <Usuarios />
+              </SoPapel>
+            ),
+          },
+          {
+            path: SECOES.auditoria.caminho,
+            element: (
+              <SoPapel secao={SECOES.auditoria}>
+                <Auditoria />
+              </SoPapel>
+            ),
+          },
+        ],
+      },
     ],
   },
 ]);

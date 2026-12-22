@@ -4,11 +4,11 @@ import { SENHA_DEFINITIVA, criarUsuarioDeOperacao, entrar, preencherTroca, troca
 /**
  * O papel decide o que a pessoa alcança, e quem não é admin não alcança a administração.
  *
- * A UI **esconde** o que já é proibido (ADR-018), mas a decisão de verdade é do servidor: a tela
- * não é a barreira, e forçar a rota não passa por ela.
+ * A UI **esconde** o que já é proibido (ADR-018) — o item não aparece no menu —, mas a decisão de
+ * verdade é do servidor: forçar a rota não passa por ele, e o que a pessoa vê é a recusa, não erro.
  */
 
-test("quem não é admin não vê o menu nem alcança as telas de administração", async ({ page }) => {
+test("quem não é admin não vê o item no menu nem alcança as telas de administração", async ({ page }) => {
   const email = "atendente-comum@escola.test";
   const temporaria = criarUsuarioDeOperacao(email, "atendente");
 
@@ -17,12 +17,14 @@ test("quem não é admin não vê o menu nem alcança as telas de administraçã
   await trocarSenha(page);
   await expect(page.getByRole("status")).toHaveText("Senha atualizada.");
 
-  // O menu não oferece o que o papel não alcança.
-  await expect(page.getByRole("link", { name: "Usuários", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Auditoria" })).toHaveCount(0);
+  // O menu traz o que o papel alcança — e só: a casa aparece, as telas de administração não.
+  const menu = page.getByRole("navigation", { name: "Área autenticada" });
+  await expect(menu.getByText("Início")).toBeVisible();
+  await expect(menu.getByRole("link", { name: "Usuários", exact: true })).toHaveCount(0);
+  await expect(menu.getByRole("link", { name: "Auditoria" })).toHaveCount(0);
 
-  // Forçar a rota explica o papel necessário, e o que a pessoa vê **não é erro**: é o papel
-  // fazendo o seu trabalho — erro seria culpar quem não fez nada de errado.
+  // Forçar a rota explica o papel necessário, e o que a pessoa vê **não é erro**: é o papel fazendo
+  // o seu trabalho — erro seria culpar quem não fez nada de errado.
   const telas = [
     ["/usuarios", "Usuários"],
     ["/auditoria", "Auditoria"],
@@ -30,6 +32,6 @@ test("quem não é admin não vê o menu nem alcança as telas de administraçã
   for (const [rota, titulo] of telas) {
     await page.goto(rota);
     await expect(page.getByRole("heading", { name: titulo, exact: true })).toBeVisible();
-    await expect(page.getByRole("status")).toContainText("Esta área é do administrador.");
+    await expect(page.getByRole("status")).toContainText("A sua conta não alcança");
   }
 });
