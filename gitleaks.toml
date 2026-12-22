@@ -1,0 +1,22 @@
+# Configuração do gitleaks.
+#
+# Existe por **um** motivo: `apps/api/internal/api/oapi.gen.go` embute a própria especificação
+# OpenAPI em base64 — é a fonte da verdade do contrato dentro do binário, e base64 de spec é alta
+# entropia por natureza. Sem esta lista, o varredor lê a spec como se fosse credencial, e o achado
+# aparece e desaparece conforme o conteúdo do contrato muda (foi o que aconteceu ao adicionar a
+# auditoria).
+#
+# O nome é `gitleaks.toml` (sem ponto) porque é o que a action da CI detecta sozinha; o CLI aceita
+# os dois. A lista é do **arquivo gerado**: ele sai da spec versionada em
+# `packages/contracts/openapi.yaml`, que continua sendo varrida — um segredo que chegasse ao
+# gerado teria de passar por lá primeiro, e seria achado lá.
+#
+# Segredo de verdade continua sendo achado em qualquer outro lugar, inclusive nos diretórios ao
+# lado.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Especificação OpenAPI embutida no código gerado (base64, não segredo)"
+paths = ['''apps/api/internal/api/oapi\.gen\.go''']
