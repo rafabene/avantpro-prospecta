@@ -103,6 +103,40 @@ func TestListUsersSemPapelAdminResponde403(t *testing.T) {
 	assertProblemCode(t, rec, "FORBIDDEN")
 }
 
+// A leitura sem admin já tem teste; a **escrita** é a que muda o estado de alguém, e a prova que
+// faltava: é a operação que desativa uma conta ou troca um papel.
+func TestUpdateUserSemPapelAdminResponde403(t *testing.T) {
+	alvo := "00000000-0000-4000-8000-0000000000a1"
+
+	casos := map[string]struct {
+		papel string
+		corpo string
+	}{
+		"atendente desativando outro": {"atendente", `{"active":false}`},
+		"professora trocando papel":   {"professora", `{"role":"admin"}`},
+	}
+
+	for nome, caso := range casos {
+		bank := bankWithRole(t, caso.papel)
+		bank.byID = map[string]store.User{
+			alvo: {ID: alvo, Email: "ana@escola.test", Role: "atendente", Active: true},
+		}
+		h := routerForTest(t, nil, sessionConfig(), bank)
+		login := loginAs(t, h, "dona@escola.test", testPassword)
+
+		rec := login.enviar(h, http.MethodPatch, "/api/v1/users/"+alvo, caso.corpo)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("%s: esperava 403, veio %d (%s)", nome, rec.Code, rec.Body.String())
+		}
+		assertProblemCode(t, rec, "FORBIDDEN")
+
+		// E o alvo fica como estava: a negativa não pode ter efeito pela metade.
+		if !bank.byID[alvo].Active || bank.byID[alvo].Role != "atendente" {
+			t.Fatalf("%s: quem não é admin não pode ter mudado o alvo: %+v", nome, bank.byID[alvo])
+		}
+	}
+}
+
 func TestUpdateUserDesativaRevogaSessoesEAudita(t *testing.T) {
 	bank := bankWithRole(t, "admin")
 	alvo := "00000000-0000-4000-8000-0000000000a1"

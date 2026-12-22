@@ -4,17 +4,19 @@ import { atualizarUsuario, criarUsuario, listarUsuarios, type Papel, type Usuari
 import { useSessao } from "../sessao";
 import { PAPEIS, ROTULO_DO_PAPEL, quando } from "./dicionario";
 import { Mensagem, type Severidade } from "./Mensagem";
-import { SoAdmin } from "./soAdmin";
 
 /**
  * A tela de Usuários (F0.1): criar com senha temporária, conceder papel e desativar em vez de
  * apagar. Antes dela, isso só se fazia por `curl`.
+ *
+ * A casca e a porteira do papel não estão aqui: são da área autenticada, e valem para toda tela.
  */
 export default function Usuarios() {
   return (
-    <SoAdmin titulo="Usuários">
+    <>
+      <h1 className="text-2xl font-semibold">Usuários</h1>
       <ControleDeUsuarios />
-    </SoAdmin>
+    </>
   );
 }
 

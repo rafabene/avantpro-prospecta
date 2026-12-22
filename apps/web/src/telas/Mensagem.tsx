@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 
 /**
@@ -82,6 +82,8 @@ export function useAviso() {
   const navegar = useNavigate();
   const [aviso, setAviso] = useState<AvisoDoEstado>(() => avisoDe(local.state));
   const consumido = useRef(false);
+  // A rota onde a pessoa **chegou**: a mensagem é daquela tela, e sair dela termina a mensagem.
+  const rotaDaChegada = useRef(local.pathname);
 
   useEffect(() => {
     if (consumido.current) {
@@ -91,9 +93,16 @@ export function useAviso() {
     navegar(`${local.pathname}${local.search}`, { replace: true, state: null });
   }, [local.pathname, local.search, navegar]);
 
-  return {
-    texto: aviso.texto,
-    severidade: aviso.severidade,
-    limpar: () => setAviso({ texto: "", severidade: "informacao" }),
-  };
+  const limpar = useCallback(() => setAviso({ texto: "", severidade: "informacao" }), []);
+
+  // Sem isto, a mensagem fica no topo da área pelo resto da sessão: quem trocou a senha continua
+  // lendo "Senha atualizada." depois de navegar para outra tela. Ela morre ao sair da tela onde a
+  // pessoa chegou — e `limpar` é estável para o efeito não rodar a cada render.
+  useEffect(() => {
+    if (local.pathname !== rotaDaChegada.current) {
+      limpar();
+    }
+  }, [local.pathname, limpar]);
+
+  return { texto: aviso.texto, severidade: aviso.severidade, limpar };
 }

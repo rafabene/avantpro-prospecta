@@ -3,17 +3,19 @@ import { useQuery } from "@tanstack/react-query";
 import { listarAuditoria, listarUsuarios, type EventoDaTrilha } from "../api/client";
 import { ACOES_ORDENADAS, quando, rotuloDaAcao, rotuloDoAlvo, rotuloDoDetalhe } from "./dicionario";
 import { Mensagem } from "./Mensagem";
-import { SoAdmin } from "./soAdmin";
 
 /**
  * A tela de Auditoria (F0.1): a trilha append-only da ADR-018, só para leitura. Antes dela,
  * ver o que foi feito só se fazia por `curl` — e a prova existia sem leitor.
+ *
+ * A casca e a porteira do papel não estão aqui: são da área autenticada, e valem para toda tela.
  */
 export default function Auditoria() {
   return (
-    <SoAdmin titulo="Auditoria">
+    <>
+      <h1 className="text-2xl font-semibold">Auditoria</h1>
       <Trilha />
-    </SoAdmin>
+    </>
   );
 }
 

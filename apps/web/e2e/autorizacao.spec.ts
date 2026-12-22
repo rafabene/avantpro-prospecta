@@ -4,11 +4,11 @@ import { SENHA_DEFINITIVA, criarUsuarioDeOperacao, entrar, preencherTroca, troca
 /**
  * O papel decide o que a pessoa alcança, e quem não é admin não alcança a administração.
  *
- * A UI **esconde** o que já é proibido (ADR-018), mas a decisão de verdade é do servidor: a tela
- * não é a barreira, e forçar a rota não passa por ela.
+ * A UI **esconde** o que já é proibido (ADR-018) — o item não aparece no menu —, mas a decisão de
+ * verdade é do servidor: forçar a rota não passa por ele, e o que a pessoa vê é a recusa, não erro.
  */
 
-test("quem não é admin não vê o menu nem alcança as telas de administração", async ({ page }) => {
+test("quem não é admin não vê o item no menu nem alcança as telas de administração", async ({ page }) => {
   const email = "atendente-comum@escola.test";
   const temporaria = criarUsuarioDeOperacao(email, "atendente");
 
@@ -17,12 +17,14 @@ test("quem não é admin não vê o menu nem alcança as telas de administraçã
   await trocarSenha(page);
   await expect(page.getByRole("status")).toHaveText("Senha atualizada.");
 
-  // O menu não oferece o que o papel não alcança.
-  await expect(page.getByRole("link", { name: "Usuários", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Auditoria" })).toHaveCount(0);
+  // O menu traz o que o papel alcança — e só: a casa aparece, as telas de administração não.
+  const menu = page.getByRole("navigation", { name: "Área autenticada" });
+  await expect(menu.getByText("Início")).toBeVisible();
+  await expect(menu.getByRole("link", { name: "Usuários", exact: true })).toHaveCount(0);
+  await expect(menu.getByRole("link", { name: "Auditoria" })).toHaveCount(0);
 
-  // Forçar a rota explica o papel necessário, e o que a pessoa vê **não é erro**: é o papel
-  // fazendo o seu trabalho — erro seria culpar quem não fez nada de errado.
+  // Forçar a rota explica o papel necessário, e o que a pessoa vê **não é erro**: é o papel fazendo
+  // o seu trabalho — erro seria culpar quem não fez nada de errado.
   const telas = [
     ["/usuarios", "Usuários"],
     ["/auditoria", "Auditoria"],
@@ -30,6 +32,46 @@ test("quem não é admin não vê o menu nem alcança as telas de administraçã
   for (const [rota, titulo] of telas) {
     await page.goto(rota);
     await expect(page.getByRole("heading", { name: titulo, exact: true })).toBeVisible();
-    await expect(page.getByRole("status")).toContainText("Esta área é do administrador.");
+    await expect(page.getByRole("status")).toContainText("A sua conta não alcança");
   }
+});
+
+test("a API recusa quem não é admin, e a tela não é a barreira", async ({ page }) => {
+  const email = "atendente-api@escola.test";
+  const temporaria = criarUsuarioDeOperacao(email, "atendente");
+
+  await entrar(page, email, temporaria);
+  await preencherTroca(page, temporaria, SENHA_DEFINITIVA);
+  await trocarSenha(page);
+  await expect(page.getByRole("status")).toHaveText("Senha atualizada.");
+
+  // A tela esconde, mas quem decide é o servidor: a leitura da lista responde 403, com o código do
+  // catálogo. É a prova que o teste de handler dá in-process, agora na stack de pé.
+  const leitura = await page.evaluate(async () => {
+    const resposta = await fetch("/api/v1/users", { headers: { Accept: "application/json" } });
+    return { status: resposta.status, code: (await resposta.json()).code as string };
+  });
+  expect(leitura.status).toBe(403);
+  expect(leitura.code).toBe("FORBIDDEN");
+
+  // A escrita exige o token de CSRF, que o front lê do cookie que a API escreveu para isso. O
+  // código tem de ser `FORBIDDEN` (papel), e não `INVALID_CSRF`: um token faltando esconderia a
+  // recusa que este teste quer provar.
+  const escrita = await page.evaluate(async () => {
+    const csrf = document.cookie
+      .split("; ")
+      .find((parte) => parte.startsWith("__Host-csrf="))
+      ?.slice("__Host-csrf=".length);
+    const resposta = await fetch("/api/v1/users/00000000-0000-4000-8000-0000000000ff", {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRF-Token": csrf ? decodeURIComponent(csrf) : "",
+      },
+      body: JSON.stringify({ active: false }),
+    });
+    return { status: resposta.status, code: (await resposta.json()).code as string };
+  });
+  expect(escrita.status).toBe(403);
+  expect(escrita.code).toBe("FORBIDDEN");
 });
