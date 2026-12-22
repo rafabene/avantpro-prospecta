@@ -6,17 +6,22 @@
 # aparece e desaparece conforme o conteúdo do contrato muda (foi o que aconteceu ao adicionar a
 # auditoria).
 #
-# O nome é `gitleaks.toml` (sem ponto) porque é o que a action da CI detecta sozinha; o CLI aceita
-# os dois. A lista é do **arquivo gerado**: ele sai da spec versionada em
-# `packages/contracts/openapi.yaml`, que continua sendo varrida — um segredo que chegasse ao
-# gerado teria de passar por lá primeiro, e seria achado lá.
+# A chave é `[allowlist]`, no **singular**: a action da CI baixa o gitleaks 8.24.3, que só entende
+# esta forma — `[[allowlists]]` chegou nas versões seguintes, e a 8.24.3 ignora em silêncio o que
+# não conhece (o sintoma foi o PR reprovar com a configuração no lugar e sem efeito). O singular é
+# lido pelas duas, e é ele que fica; se a action subir de versão, não troque sem conferir.
 #
-# Segredo de verdade continua sendo achado em qualquer outro lugar, inclusive nos diretórios ao
-# lado.
+# O nome do arquivo é `gitleaks.toml` (sem ponto), e o caminho vai explícito na action e no hook: a
+# auto-detecção não pega o arquivo em todo modo de varredura.
+#
+# A lista é do **arquivo gerado**: ele sai da spec versionada em `packages/contracts/openapi.yaml`,
+# que continua sendo varrida — um segredo que chegasse ao gerado teria de passar por lá primeiro, e
+# seria achado lá. Segredo de verdade continua sendo achado em qualquer outro lugar, inclusive nos
+# diretórios ao lado.
 
 [extend]
 useDefault = true
 
-[[allowlists]]
+[allowlist]
 description = "Especificação OpenAPI embutida no código gerado (base64, não segredo)"
 paths = ['''apps/api/internal/api/oapi\.gen\.go''']
