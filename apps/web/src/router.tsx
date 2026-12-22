@@ -5,6 +5,8 @@ import { useSessao } from "./sessao";
 import Login from "./telas/Login";
 import TrocaDeSenha from "./telas/TrocaDeSenha";
 import Entrada from "./telas/Entrada";
+import Usuarios from "./telas/Usuarios";
+import Auditoria from "./telas/Auditoria";
 
 /**
  * A guarda lê **estado**, e não o resultado de uma requisição que falhou:
@@ -60,7 +62,12 @@ const rotas = createBrowserRouter([
   {
     path: "/",
     element: <Guarda />,
-    children: [{ index: true, element: <Entrada /> }],
+    children: [
+      { index: true, element: <Entrada /> },
+      // As telas se recusam a quem não é admin; as rotas existem para o admin alcançá-las.
+      { path: "usuarios", element: <Usuarios /> },
+      { path: "auditoria", element: <Auditoria /> },
+    ],
   },
 ]);
 

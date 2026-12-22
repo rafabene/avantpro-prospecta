@@ -18,7 +18,10 @@ pre-commit:
     segredo:
       run: |
         if command -v gitleaks >/dev/null 2>&1; then
-          gitleaks protect --staged --redact
+          # O caminho vai explícito: a auto-detecção do gitleaks não pega o `gitleaks.toml` em todo
+          # modo de varredura, e um arquivo de configuração que às vezes não é lido é pior que
+          # nenhum — o hook passaria a acusar o `oapi.gen.go` gerado de novo, de forma intermitente.
+          gitleaks protect --staged --redact --config gitleaks.toml
         else
           echo "gitleaks ausente; pulando secret scan local (o job secrets da CI cobre)"
         fi

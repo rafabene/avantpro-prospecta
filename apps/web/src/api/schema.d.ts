@@ -145,7 +145,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Lista usuários
+         * @description Só `admin`. Lista paginada, sem hash de senha nem token. Filtra por papel (`role`) e por situação (`ativo`). É o que a tela de Usuários e auditoria lê.
+         */
+        get: operations["listUsers"];
         put?: never;
         /**
          * Cria usuário com senha temporária
@@ -172,6 +176,46 @@ export interface paths {
          * @description Só `admin`. Marca troca obrigatória no próximo acesso e revoga todas as sessões do usuário. Sem e-mail transacional: a senha volta na resposta para o admin repassar.
          */
         post: operations["resetUserPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Muda o papel ou (des)ativa o usuário
+         * @description Só `admin`. Atualização parcial: só o que vem no corpo muda. Desativar revoga as sessões na hora e nunca apaga a conta — o autor precisa continuar resolvível na auditoria. O admin não desativa a si mesmo, e a mudança não pode deixar o sistema sem nenhum admin ativo.
+         */
+        patch: operations["updateUser"];
+        trace?: never;
+    };
+    "/api/v1/auditoria": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lê a trilha de auditoria
+         * @description Só `admin`. Do mais recente ao mais antigo. Filtra por ator (`ator_id`) e por ação (`acao`). A trilha guarda ator, ação, alvo e motivo; nunca conteúdo de conversa, telefone ou e-mail de contato.
+         */
+        get: operations["listAudit"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -281,6 +325,37 @@ export interface components {
          * @enum {string}
          */
         Role: "admin" | "atendente" | "professora";
+        /** @description Um usuário do sistema, na leitura da administração. Nunca carrega hash de senha nem token. */
+        UserSummary: {
+            /** Format: uuid */
+            id: string;
+            /** Format: email */
+            email: string;
+            role: components["schemas"]["Role"];
+            active: boolean;
+            /** Format: date-time */
+            last_login_at?: string | null;
+        };
+        /** @description Atualização parcial: só os campos presentes mudam, e pelo menos um é obrigatório. Desativar (`active: false`) revoga as sessões do usuário. */
+        UpdateUserBody: {
+            role?: components["schemas"]["Role"];
+            active?: boolean;
+        };
+        /** @description Uma linha da trilha de auditoria (ADR-018). Ator, ação, alvo e motivo; nunca conteúdo de conversa, telefone ou e-mail de contato. */
+        AuditEntry: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            ator_id?: string | null;
+            ator_email?: string | null;
+            /** @description e-mail do usuário alvo, quando o alvo é um usuário; nulo nos demais (caminho pedido, número ou mensagem), que ficam em `target` */
+            alvo_email?: string | null;
+            action: string;
+            target: string;
+            reason: string;
+            /** Format: date-time */
+            created_at: string;
+        };
         CreateUserBody: {
             /** @description validado pelo servidor com VALIDATION_FAILED */
             email: string;
@@ -523,6 +598,36 @@ export interface operations {
             403: components["responses"]["Problem"];
         };
     };
+    listUsers: {
+        parameters: {
+            query?: {
+                role?: components["schemas"]["Role"];
+                ativo?: boolean;
+                page?: number;
+                per_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lista paginada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["UserSummary"][];
+                        meta: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+        };
+    };
     createUser: {
         parameters: {
             query?: never;
@@ -574,6 +679,71 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+        };
+    };
+    updateUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateUserBody"];
+            };
+        };
+        responses: {
+            /** @description Usuário atualizado */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSummary"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    listAudit: {
+        parameters: {
+            query?: {
+                /** @description id do usuário que praticou a ação */
+                ator_id?: string;
+                /** @description código estável da ação, como `user_created` */
+                acao?: string;
+                page?: number;
+                per_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lista paginada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["AuditEntry"][];
+                        meta: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
         };
     };
     listConversations: {

@@ -1,0 +1,136 @@
+import type { Papel } from "../api/client";
+
+/**
+ * O fuso do negócio (padrão de tempo e fuso): data de tela é a data da escola, não a do
+ * navegador de quem lê. Vira configuração do front quando o produto expuser o fuso; aqui ele
+ * é a constante do único cliente do piloto.
+ */
+export const FUSO_DA_ESCOLA = "America/Sao_Paulo";
+
+/** Rótulo de cada papel (ADR-018). Nunca exibir o valor cru (`atendente`). */
+export const ROTULO_DO_PAPEL: Record<Papel, string> = {
+  admin: "Administrador",
+  atendente: "Atendente",
+  professora: "Professora",
+};
+
+export const PAPEIS: Papel[] = ["admin", "atendente", "professora"];
+
+/**
+ * Rótulo de cada ação da trilha. O valor cru (`user_created`) nunca vai à tela: rótulo de enum
+ * vem do dicionário de interface.
+ */
+export const ROTULO_DA_ACAO: Record<string, string> = {
+  user_created: "Usuário criado",
+  // Sem "pelo admin" no rótulo: a reemissão também vem do comando de operação, e quem fez é o
+  // que a coluna Ator diz.
+  user_password_reset: "Senha redefinida",
+  user_role_changed: "Papel alterado",
+  user_deactivated: "Usuário desativado",
+  user_reactivated: "Usuário reativado",
+  password_changed: "Senha trocada",
+  first_access_password_changed: "Senha do primeiro acesso trocada",
+  login_succeeded: "Acesso",
+  login_failed: "Falha de acesso",
+  forbidden: "Acesso negado",
+  forbidden_csrf: "Acesso negado (sessão)",
+  forbidden_origin: "Acesso negado (origem)",
+  forbidden_password_change_pending: "Acesso negado (senha temporária)",
+  webhook_signature_invalid: "Webhook com assinatura inválida",
+  channel_disconnected: "Número desconectado",
+  channel_connected: "Número conectado",
+  channel_account_update: "Número atualizado pelo provedor",
+  message_edited: "Mensagem editada pelo contato",
+  message_revoked: "Mensagem apagada pelo contato",
+  message_reacted: "Reação do contato",
+};
+
+/** As ações do filtro, em ordem alfabética do rótulo. */
+export const ACOES_ORDENADAS = Object.entries(ROTULO_DA_ACAO).sort((a, b) => a[1].localeCompare(b[1], "pt-BR"));
+
+/** Ação desconhecida cai no próprio código: a trilha é da ADR-018 e cresce com as fases. */
+export function rotuloDaAcao(codigo: string): string {
+  return ROTULO_DA_ACAO[codigo] ?? codigo;
+}
+
+/**
+ * A natureza do alvo, pela ação. O alvo que é **usuário** vem resolvido no e-mail
+ * (`alvo_email`); os demais são referência técnica — um caminho pedido, o número da escola ou
+ * a mensagem —, e o prefixo diz qual, para o id não aparecer solto.
+ */
+const TIPO_DO_ALVO: Record<string, "caminho" | "numero" | "mensagem" | "conta"> = {
+  forbidden: "caminho",
+  forbidden_csrf: "caminho",
+  forbidden_origin: "caminho",
+  forbidden_password_change_pending: "caminho",
+  channel_disconnected: "numero",
+  channel_connected: "numero",
+  channel_account_update: "numero",
+  message_edited: "mensagem",
+  message_revoked: "mensagem",
+  message_reacted: "mensagem",
+  login_failed: "conta",
+};
+
+const PREFIXO_DO_ALVO: Record<string, string> = {
+  caminho: "caminho",
+  numero: "número",
+  mensagem: "mensagem",
+  conta: "conta",
+};
+
+/** rotuloDoAlvo diz **sobre o que** o ato foi: o e-mail do usuário, ou a referência rotulada. */
+export function rotuloDoAlvo(acao: string, alvoEmail: string | null | undefined, alvo: string): string {
+  if (alvoEmail) {
+    return alvoEmail;
+  }
+  if (!alvo) {
+    return "—";
+  }
+  const tipo = TIPO_DO_ALVO[acao];
+  return tipo ? `${PREFIXO_DO_ALVO[tipo]} ${alvo}` : alvo;
+}
+
+/**
+ * Os detalhes que são código nosso e ganham palavra na tela. O registro guarda o código estável,
+ * e a tradução é da interface — assim a linha antiga também fica legível.
+ */
+const ROTULO_DO_DETALHE: Record<string, string> = {
+  reaction: "Reação adicionada",
+  reaction_removed: "Reação removida",
+  // O comando de operação cria o primeiro usuário e reemite senha **sem ator**: sem este rótulo, a
+  // coluna mostraria a palavra "bootstrap", que ninguém lê como "não passou pela API".
+  bootstrap: "pelo comando de operação",
+  operacao: "pelo comando de operação",
+};
+
+/**
+ * rotuloDoDetalhe é o "Detalhe" da trilha: o que a linha não diz sozinha. Três formas chegam
+ * aqui — código nosso (a reação), a troca de papel (`papel → papel`) e o evento do provedor
+ * (vocabulário dele, que fica como veio). O vazio é travessão: não há detalhe, e não é falha.
+ */
+export function rotuloDoDetalhe(detalhe: string): string {
+  if (!detalhe) {
+    return "—";
+  }
+  if (ROTULO_DO_DETALHE[detalhe]) {
+    return ROTULO_DO_DETALHE[detalhe];
+  }
+  const [de, para] = detalhe.split(" → ");
+  if (para && PAPEIS.includes(de as Papel) && PAPEIS.includes(para as Papel)) {
+    return `${ROTULO_DO_PAPEL[de as Papel]} → ${ROTULO_DO_PAPEL[para as Papel]}`;
+  }
+  return detalhe;
+}
+
+/** quando formata a data no fuso da escola; vazio vira travessão, que é "nunca aconteceu". */
+export function quando(iso: string | null | undefined): string {
+  if (!iso) {
+    return "—";
+  }
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone: FUSO_DA_ESCOLA,
+    dateStyle: "short",
+    timeStyle: "short",
+  }).format(new Date(iso));
+}

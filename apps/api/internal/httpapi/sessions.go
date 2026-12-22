@@ -45,11 +45,15 @@ type Users interface {
 	UpdatePassword(ctx context.Context, userID, passwordHash string, mustChangePassword bool, auditoria *store.AuditEvent) error
 	ChangePassword(ctx context.Context, userID, passwordHash string, mustChangePassword bool, auditoria *store.AuditEvent) error
 	UpdateLastLogin(ctx context.Context, userID string, quando time.Time) error
+	ListUsers(ctx context.Context, filtro store.UserFiltro) ([]store.User, int, error)
+	UpdateUser(ctx context.Context, id string, alt store.AlteracaoDeUsuario, autor store.AuditEvent) (store.User, error)
 }
 
-// Auditoria é o que a API grava para prova: ato, alvo e motivo, sem PII.
+// Auditoria é o que a API grava para prova — ato, alvo e motivo, sem PII — e o que lê na
+// tela da administração.
 type Auditoria interface {
 	RecordAudit(ctx context.Context, e store.AuditEvent) error
+	ListAudit(ctx context.Context, filtro store.AuditFiltro) ([]store.AuditEntry, int, error)
 }
 
 type authenticator struct {

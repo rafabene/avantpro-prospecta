@@ -1,4 +1,4 @@
-import { useNavigate } from "react-router";
+import { useNavigate, Link } from "react-router";
 import { Mensagem, useAviso } from "./Mensagem";
 import { useQueryClient } from "@tanstack/react-query";
 import { quemSouEu, sair } from "../api/client";
@@ -31,6 +31,18 @@ export default function Entrada() {
       <p className="mt-1 text-sm text-neutral-500">
         A inbox entra na F0.4 — esta tela é a porta, por enquanto.
       </p>
+      {/* Os itens só aparecem para quem alcança as telas: esconder o que já é proibido é o que a
+          ADR-018 pede da UI. O servidor decide de novo, de qualquer forma. */}
+      {sessao.data?.role === "admin" && (
+        <nav aria-label="Administração" className="mt-4 flex gap-4 text-sm">
+          <Link to="/usuarios" className="text-emerald-400 underline">
+            Usuários
+          </Link>
+          <Link to="/auditoria" className="text-emerald-400 underline">
+            Auditoria
+          </Link>
+        </nav>
+      )}
       <Mensagem ancora="tela" severidade={severidade} texto={aviso} />
       <button
         onClick={encerrar}

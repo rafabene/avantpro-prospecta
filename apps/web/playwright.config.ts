@@ -21,6 +21,10 @@ export default defineConfig({
   timeout: 30_000,
   expect: { timeout: 10_000 },
   retries: CI ? 1 : 0,
+  // A suíte compartilha **um** banco, e cada teste cria o próprio usuário pelo comando de operação
+  // (que compila o binário em Go). Rodar em paralelo compraria pouco e custaria estabilidade: a
+  // ordem não é o problema, o excesso de concorrência sobre o mesmo banco seria.
+  workers: 1,
   reporter: CI ? [["list"], ["html", { open: "never" }]] : "list",
   use: {
     // O front do e2e também tem porta própria (5174): reusar o Vite do `make dev` faria o teste

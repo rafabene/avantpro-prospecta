@@ -157,8 +157,14 @@ vive em `apps/api/internal/config/spec.go`.
 - `make test-integration` sobe **Postgres em container descartável** (testcontainers) e prova
   `up` → `down` → tabela sumiu, com migração de fixture — a ferramenta é testada sem
   inventar tabela de negócio.
+- O container é **um para o pacote** (`TestMain`), e cada teste ganha um banco **novo e vazio**
+  dentro dele, criado do nome do teste: o isolamento passa a ser por banco, e o container deixa de
+  ser subido uma vez por teste (a suíte do `store` caiu de ~30 s para ~5 s; todo teste levava ~1,1 s
+  qualquer que fosse o corpo). Banco novo é o mesmo que container novo para quem escreve o teste:
+  ele recebe um banco vazio e aplica as migrações nele.
 - O alvo desabilita o reaper do testcontainers (`TESTCONTAINERS_RYUK_DISABLED=true`): Ryuk
-  não funciona no Podman deste ambiente, e o teste termina o container por conta própria.
+  não funciona no Podman deste ambiente, e o teste termina o container por conta própria — é o
+  `TestMain`, com terminação explícita.
 
 ## Testes
 
@@ -178,10 +184,16 @@ do unitário, e vice-versa.
   (sem ele, o container não sobe).
 - O teste **falha** se qualquer peça faltar — era o defeito do smoke anterior, que passava
   com a API desligada.
-- Banco recriado a cada execução: e2e não depende de dado que sobrou da rodada anterior.
+- Banco recriado a cada execução (container novo e `make migrate-up`), e o setup **não cria
+  usuário**: cada teste cria a própria massa.
+- **Como cada teste é independente**: o usuário nasce pelo caminho de operação
+  (`make user-create`, com o DSN do e2e — veja `e2e/usuario.ts`), com e-mail próprio, e a sessão de
+  admin sai daí. Sem isso, um usuário compartilhado amarraria a suíte à ordem: a senha temporária
+  deixa de valer no primeiro acesso, e um caso dependeria do que o anterior fez.
+- A suíte roda com `workers: 1`. Um banco só, e cada teste compila o binário do comando de
+  operação — a ordem não é o problema aqui, o excesso de concorrência sobre o mesmo banco seria.
 - Falha publica `playwright-report/` e `test-results/` (trace, screenshot, vídeo) como
   artifact na CI. Sem isso, e2e vermelho vira adivinhação.
-- Massa de teste por cenário entra com F0.4, quando existir tabela para semear.
 
 ## Fluxo
 

@@ -1,0 +1,137 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { listarAuditoria, listarUsuarios, type EventoDaTrilha } from "../api/client";
+import { ACOES_ORDENADAS, quando, rotuloDaAcao, rotuloDoAlvo, rotuloDoDetalhe } from "./dicionario";
+import { Mensagem } from "./Mensagem";
+import { SoAdmin } from "./soAdmin";
+
+/**
+ * A tela de Auditoria (F0.1): a trilha append-only da ADR-018, só para leitura. Antes dela,
+ * ver o que foi feito só se fazia por `curl` — e a prova existia sem leitor.
+ */
+export default function Auditoria() {
+  return (
+    <SoAdmin titulo="Auditoria">
+      <Trilha />
+    </SoAdmin>
+  );
+}
+
+function Trilha() {
+  const [atorId, setAtorId] = useState("");
+  const [acao, setAcao] = useState("");
+
+  // A lista de usuários alimenta o filtro por ator; é a mesma consulta da tela de Usuários, e
+  // aqui ela é sempre "todos": a trilha tem eventos de quem já foi desativado.
+  const usuarios = useQuery({ queryKey: ["usuarios", {}], queryFn: () => listarUsuarios({}) });
+  const trilha = useQuery({
+    queryKey: ["auditoria", atorId, acao],
+    queryFn: () => listarAuditoria({ ator_id: atorId || undefined, acao: acao || undefined }),
+  });
+
+  return (
+    <>
+      <p className="mt-1 text-sm text-neutral-400">
+        Quem fez (ator), o que fez (ação), sobre o que foi (alvo) e o que mudou (detalhe). O alvo é
+        um usuário, um caminho pedido, o número da escola ou uma mensagem; o detalhe é o que a
+        linha não diz sozinha — a troca de papel, a reação do contato e, no número, o evento do
+        provedor. A trilha não carrega conteúdo de conversa nem dado de contato, e não pode ser
+        editada nem apagada.
+      </p>
+
+      <div className="mt-4 flex flex-wrap items-end gap-3">
+        <div className="flex flex-col">
+          <label className="text-sm" htmlFor="filtro-ator">
+            Ator
+          </label>
+          <select
+            id="filtro-ator"
+            value={atorId}
+            onChange={(e) => setAtorId(e.target.value)}
+            className="mt-1 rounded border border-neutral-700 bg-neutral-900 px-3 py-2"
+          >
+            <option value="">Todos</option>
+            {(usuarios.data ?? []).map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.email}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex flex-col">
+          <label className="text-sm" htmlFor="filtro-acao">
+            Ação
+          </label>
+          <select
+            id="filtro-acao"
+            value={acao}
+            onChange={(e) => setAcao(e.target.value)}
+            className="mt-1 rounded border border-neutral-700 bg-neutral-900 px-3 py-2"
+          >
+            <option value="">Todas</option>
+            {ACOES_ORDENADAS.map(([codigo, rotulo]) => (
+              <option key={codigo} value={codigo}>
+                {rotulo}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <TabelaDaTrilha
+        eventos={trilha.data}
+        carregando={trilha.isPending || trilha.isFetching}
+        erro={trilha.isError ? (trilha.error as Error).message : ""}
+      />
+    </>
+  );
+}
+
+function TabelaDaTrilha({
+  eventos,
+  carregando,
+  erro,
+}: {
+  eventos: EventoDaTrilha[] | undefined;
+  carregando: boolean;
+  erro: string;
+}) {
+  if (erro) {
+    return <Mensagem ancora="area" severidade="erro" texto={erro} />;
+  }
+  if (carregando) {
+    return <Mensagem ancora="area" severidade="informacao" texto="Carregando a trilha…" />;
+  }
+  if (!eventos || eventos.length === 0) {
+    return <Mensagem ancora="area" severidade="informacao" texto="Nada registrado para este filtro." />;
+  }
+
+  return (
+    <table className="mt-3 w-full border-collapse text-sm">
+      <thead>
+        <tr className="text-left text-neutral-400">
+          <th className="border-b border-neutral-800 py-2">Quando</th>
+          <th className="border-b border-neutral-800 py-2">Ator</th>
+          <th className="border-b border-neutral-800 py-2">Ação</th>
+          <th className="border-b border-neutral-800 py-2">Alvo</th>
+          <th className="border-b border-neutral-800 py-2">Detalhe</th>
+        </tr>
+      </thead>
+      <tbody>
+        {eventos.map((e) => (
+          <tr key={e.id}>
+            <td className="border-b border-neutral-900 py-2 whitespace-nowrap">{quando(e.created_at)}</td>
+            {/* Falha de login não tem ator: quem falhou não chegou a ser ninguém. */}
+            <td className="border-b border-neutral-900 py-2">{e.ator_email ?? "—"}</td>
+            <td className="border-b border-neutral-900 py-2">{rotuloDaAcao(e.action)}</td>
+            {/* O alvo é sobre quem o ato foi: o e-mail do usuário, ou a referência rotulada. */}
+            <td className="border-b border-neutral-900 py-2">{rotuloDoAlvo(e.action, e.alvo_email, e.target)}</td>
+            {/* O detalhe é o que a linha não diz sozinha: a troca de papel, a reação do contato,
+                e — no número — o evento do próprio provedor, que vem no vocabulário dele. */}
+            <td className="border-b border-neutral-900 py-2">{rotuloDoDetalhe(e.reason)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

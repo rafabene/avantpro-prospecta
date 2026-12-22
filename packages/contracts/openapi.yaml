@@ -144,6 +144,42 @@ paths:
         "403":
           $ref: "#/components/responses/Problem"
   /api/v1/users:
+    get:
+      operationId: listUsers
+      summary: Lista usuários
+      description: >-
+        Só `admin`. Lista paginada, sem hash de senha nem token. Filtra por papel (`role`) e
+        por situação (`ativo`). É o que a tela de Usuários e auditoria lê.
+      parameters:
+        - name: role
+          in: query
+          schema: { $ref: "#/components/schemas/Role" }
+        - name: ativo
+          in: query
+          schema: { type: boolean }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: per_page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: Lista paginada
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/UserSummary" }
+                  meta: { $ref: "#/components/schemas/Pagination" }
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
     post:
       operationId: createUser
       summary: Cria usuário com senha temporária
@@ -192,6 +228,85 @@ paths:
         "403":
           $ref: "#/components/responses/Problem"
         "404":
+          $ref: "#/components/responses/Problem"
+  /api/v1/users/{id}:
+    patch:
+      operationId: updateUser
+      summary: Muda o papel ou (des)ativa o usuário
+      description: >-
+        Só `admin`. Atualização parcial: só o que vem no corpo muda. Desativar revoga as
+        sessões na hora e nunca apaga a conta — o autor precisa continuar resolvível na
+        auditoria. O admin não desativa a si mesmo, e a mudança não pode deixar o sistema
+        sem nenhum admin ativo.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateUserBody" }
+      responses:
+        "200":
+          description: Usuário atualizado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserSummary" }
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+  /api/v1/auditoria:
+    get:
+      operationId: listAudit
+      summary: Lê a trilha de auditoria
+      description: >-
+        Só `admin`. Do mais recente ao mais antigo. Filtra por ator (`ator_id`) e por ação
+        (`acao`). A trilha guarda ator, ação, alvo e motivo; nunca conteúdo de conversa,
+        telefone ou e-mail de contato.
+      parameters:
+        - name: ator_id
+          in: query
+          description: id do usuário que praticou a ação
+          schema: { type: string }
+        - name: acao
+          in: query
+          description: "código estável da ação, como `user_created`"
+          schema: { type: string }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: per_page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: Lista paginada
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/AuditEntry" }
+                  meta: { $ref: "#/components/schemas/Pagination" }
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
           $ref: "#/components/responses/Problem"
   /api/v1/conversas:
     get:
@@ -347,6 +462,45 @@ components:
       type: string
       description: Papel fixo do usuário (ADR-018)
       enum: [admin, atendente, professora]
+    UserSummary:
+      type: object
+      description: >-
+        Um usuário do sistema, na leitura da administração. Nunca carrega hash de senha nem
+        token.
+      required: [id, email, role, active]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        role: { $ref: "#/components/schemas/Role" }
+        active: { type: boolean }
+        last_login_at: { type: [string, "null"], format: date-time }
+    UpdateUserBody:
+      type: object
+      description: >-
+        Atualização parcial: só os campos presentes mudam, e pelo menos um é obrigatório.
+        Desativar (`active: false`) revoga as sessões do usuário.
+      properties:
+        role: { $ref: "#/components/schemas/Role" }
+        active: { type: boolean }
+    AuditEntry:
+      type: object
+      description: >-
+        Uma linha da trilha de auditoria (ADR-018). Ator, ação, alvo e motivo; nunca conteúdo
+        de conversa, telefone ou e-mail de contato.
+      required: [id, action, target, reason, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        ator_id: { type: [string, "null"], format: uuid }
+        ator_email: { type: [string, "null"] }
+        alvo_email:
+          type: [string, "null"]
+          description: >-
+            e-mail do usuário alvo, quando o alvo é um usuário; nulo nos demais (caminho pedido,
+            número ou mensagem), que ficam em `target`
+        action: { type: string }
+        target: { type: string }
+        reason: { type: string }
+        created_at: { type: string, format: date-time }
     CreateUserBody:
       type: object
       required: [email, role]

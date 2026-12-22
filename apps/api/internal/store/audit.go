@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -40,6 +41,12 @@ const (
 	ActionMessageEdited  = "message_edited"
 	ActionMessageRevoked = "message_revoked"
 	ActionMessageReacted = "message_reacted"
+	// Mudar o papel e (des)ativar uma conta são atos de administração distintos: o rebaixamento
+	// tira poder sem tirar o acesso, a desativação tira o acesso. A reativação fecha o ciclo, e
+	// sem ela a trilha contaria metade da história.
+	ActionUserRoleChanged = "user_role_changed"
+	ActionUserDeactivated = "user_deactivated"
+	ActionUserReactivated = "user_reactivated"
 )
 
 // AuditEvent é o que a auditoria guarda: ato, alvo e motivo (ADR-018, ADR-019). Não cabe
@@ -80,6 +87,80 @@ func registrarAuditoria(ctx context.Context, q pgxExecutor, e AuditEvent) error 
 // negado e não há transação a acompanhar.
 func (p *Postgres) RecordAudit(ctx context.Context, e AuditEvent) error {
 	return registrarAuditoria(ctx, p.Pool, e)
+}
+
+// AuditEntry é uma linha da trilha na leitura da administração. Ator e alvo vêm resolvidos
+// para o e-mail quando são usuários — a trilha guarda o id, e quem lê precisa saber de quem
+// se trata; não há PII de contato aqui.
+type AuditEntry struct {
+	ID        string
+	AtorID    *string
+	AtorEmail *string
+	AlvoEmail *string
+	Acao      string
+	Alvo      string
+	Motivo    string
+	CriadoEm  time.Time
+}
+
+// AuditFiltro recorta a leitura. Campo vazio não filtra.
+type AuditFiltro struct {
+	AtorID string
+	Acao   string
+	Limit  int
+	Offset int
+}
+
+// ListAudit devolve a página e o total do filtro, do mais recente ao mais antigo. A leitura
+// é da trilha inteira: não há filtro por ator que esconda a falha de login sem ator.
+func (p *Postgres) ListAudit(ctx context.Context, f AuditFiltro) ([]AuditEntry, int, error) {
+	onde := "where true"
+	var args []any
+	if f.AtorID != "" {
+		args = append(args, f.AtorID)
+		onde += fmt.Sprintf(" and a.actor_id = $%d", len(args))
+	}
+	if f.Acao != "" {
+		args = append(args, f.Acao)
+		onde += fmt.Sprintf(" and a.action = $%d", len(args))
+	}
+
+	var total int
+	if err := p.Pool.QueryRow(ctx, `select count(*) from audit_log a `+onde, args...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("contar auditoria: %w", err)
+	}
+
+	// O id desempata: dois eventos no mesmo milissegundo mantêm ordem estável entre páginas.
+	// O alvo pode ser um id de usuário (criar, desativar, reativar, trocar papel) ou um valor
+	// técnico (caminho, número, wamid); o join resolve o primeiro caso e deixa o resto nulo.
+	consulta := fmt.Sprintf(`
+		select a.id, a.actor_id, u.email, alvo.email, a.action, a.target, a.reason, a.created_at
+		from audit_log a
+		left join app_user u on u.id = a.actor_id
+		left join app_user alvo on alvo.id::text = a.target
+		%s
+		order by a.created_at desc, a.id desc
+		limit $%d offset $%d`, onde, len(args)+1, len(args)+2)
+	args = append(args, f.Limit, f.Offset)
+
+	rows, err := p.Pool.Query(ctx, consulta, args...)
+	if err != nil {
+		return nil, 0, fmt.Errorf("listar auditoria: %w", err)
+	}
+	defer rows.Close()
+
+	eventos := make([]AuditEntry, 0, f.Limit)
+	for rows.Next() {
+		var e AuditEntry
+		if err := rows.Scan(&e.ID, &e.AtorID, &e.AtorEmail, &e.AlvoEmail, &e.Acao, &e.Alvo, &e.Motivo, &e.CriadoEm); err != nil {
+			return nil, 0, fmt.Errorf("ler auditoria: %w", err)
+		}
+		eventos = append(eventos, e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("listar auditoria: %w", err)
+	}
+	return eventos, total, nil
 }
 
 // pgxExecutor é o que o pool e a transação têm em comum: o registro de auditoria não

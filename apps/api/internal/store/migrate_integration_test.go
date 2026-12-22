@@ -5,8 +5,12 @@ package store
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"io/fs"
+	"net/url"
+	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -16,13 +20,32 @@ import (
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 )
 
-// startPostgres dá a cada teste de integração seu próprio container PostgreSQL descartável.
-func startPostgres(t *testing.T) string {
-	t.Helper()
+// O banco dos testes de integração é **um container para o pacote**, e um banco novo por teste.
+//
+// Antes, cada teste subia o próprio container: isolamento perfeito, e ~1 s de container por teste —
+// a suíte do `store` levava 30 s em que o custo era o banco, e não o que o teste veio provar (todo
+// teste levava ~1,1 s, qualquer que fosse o corpo). O que era isolamento por container passa a ser
+// isolamento por banco: cada teste recebe um banco **vazio** e aplica as migrações nele, sem herdar
+// linha nem esquema de ninguém. Isolamento igual, e o container deixa de ser contado uma vez por
+// teste.
+var (
+	// dsnDoPacote é o DSN do container, apontando para o banco padrão. Quem cria e derruba os
+	// bancos dos testes é `startPostgres`.
+	dsnDoPacote    string
+	sequenciaBanco atomic.Int64
+)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	t.Cleanup(cancel)
+// TestMain é quem tem o container: o teste não pode ser dono dele se o container é do pacote.
+func TestMain(m *testing.M) {
+	os.Exit(comContainerDoPacote(m))
+}
 
+func comContainerDoPacote(m *testing.M) int {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+
+	// A mesma imagem do `docker-compose.yml`: o teste de integração exercita o banco que o produto
+	// usa, e só quem monta o container é descartável.
 	container, err := tcpostgres.Run(ctx, "postgres:17-alpine",
 		tcpostgres.WithDatabase("prospecta"),
 		tcpostgres.WithUsername("prospecta"),
@@ -30,15 +53,86 @@ func startPostgres(t *testing.T) string {
 		tcpostgres.BasicWaitStrategies(),
 	)
 	if err != nil {
-		t.Fatalf("start container: %v", err)
+		fmt.Fprintf(os.Stderr, "subir o container do banco: %v\n", err)
+		return 1
 	}
-	testcontainers.CleanupContainer(t, container)
+	// Sem reaper (`TESTCONTAINERS_RYUK_DISABLED=true` no alvo): quem termina o container é este
+	// processo, e é por isso que a terminação é explícita e não um `t.Cleanup`.
+	defer func() { _ = testcontainers.TerminateContainer(container) }()
 
-	dsn, err := container.ConnectionString(ctx, "sslmode=disable")
+	dsnDoPacote, err = container.ConnectionString(ctx, "sslmode=disable")
 	if err != nil {
-		t.Fatalf("connection string: %v", err)
+		fmt.Fprintf(os.Stderr, "montar a string de conexão do banco: %v\n", err)
+		return 1
 	}
-	return dsn
+	return m.Run()
+}
+
+// startPostgres devolve o DSN de um banco **novo e vazio** dentro do container do pacote — a
+// assinatura é a mesma de antes, e é o que mantém os testes alheios ao harness.
+func startPostgres(t *testing.T) string {
+	t.Helper()
+
+	nome := nomeDoBancoDeTeste(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+
+	administrativo, err := sql.Open("pgx", dsnDoPacote)
+	if err != nil {
+		t.Fatalf("abrir a conexão administrativa: %v", err)
+	}
+	defer administrativo.Close()
+
+	// `CREATE DATABASE` não aceita parâmetro no nome nem roda dentro de transação: por isso o nome
+	// é gerado por nós a partir do nome do teste, e nunca vem de fora.
+	if _, err := administrativo.ExecContext(ctx, "create database "+nome); err != nil {
+		t.Fatalf("criar o banco do teste: %v", err)
+	}
+
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+
+		administrativo, err := sql.Open("pgx", dsnDoPacote)
+		if err != nil {
+			return
+		}
+		defer administrativo.Close()
+		// O pool do teste costuma continuar aberto: `with (force)` derruba as conexões dele em vez
+		// de o `drop` falhar.
+		_, _ = administrativo.ExecContext(ctx, "drop database if exists "+nome+" with (force)")
+	})
+
+	return comBanco(dsnDoPacote, nome)
+}
+
+// nomeDoBancoDeTeste deriva o nome do banco do nome do teste, com o que não é letra ou dígito
+// virando `_` (um subteste traz `/`). O contador entra junto porque o mesmo teste pode rodar mais
+// de uma vez (`-count=2`), e dois bancos com o mesmo nome colidem.
+func nomeDoBancoDeTeste(t *testing.T) string {
+	t.Helper()
+
+	limpo := strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			return r
+		}
+		return '_'
+	}, strings.ToLower(t.Name()))
+	// O identificador do PostgreSQL tem teto de 63 bytes, e o prefixo e o contador comem parte.
+	if len(limpo) > 40 {
+		limpo = limpo[:40]
+	}
+	return fmt.Sprintf("teste_%s_%d", limpo, sequenciaBanco.Add(1))
+}
+
+// comBanco troca o banco do DSN pelo nome dado, preservando host, porta e credenciais.
+func comBanco(dsn, nome string) string {
+	alvo, err := url.Parse(dsn)
+	if err != nil {
+		return dsn
+	}
+	alvo.Path = "/" + nome
+	return alvo.String()
 }
 
 // Migrações de fixture provam o fluxo up -> up repetido -> down sem acoplar o teste do

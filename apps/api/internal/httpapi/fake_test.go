@@ -2,8 +2,11 @@ package httpapi
 
 import (
 	"context"
+	"sort"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/auth"
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/store"
@@ -242,6 +245,172 @@ func (f *fakeBanco) sessionHashes() []string {
 		hashes = append(hashes, hash)
 	}
 	return hashes
+}
+
+// usuarios reúne o usuário da sessão e os do mapa, sem repetir. A lista real não distingue
+// "quem entrou" de "quem está cadastrado", e o fake também não pode.
+func (f *fakeBanco) usuarios() []store.User {
+	vistos := map[string]bool{}
+	out := make([]store.User, 0, len(f.byID)+1)
+	if f.user.ID != "" {
+		out = append(out, f.user)
+		vistos[f.user.ID] = true
+	}
+	for _, u := range f.byID {
+		if !vistos[u.ID] {
+			out = append(out, u)
+			vistos[u.ID] = true
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Email < out[j].Email })
+	return out
+}
+
+func (f *fakeBanco) ListUsers(_ context.Context, filtro store.UserFiltro) ([]store.User, int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	filtrados := make([]store.User, 0)
+	for _, u := range f.usuarios() {
+		if filtro.Role != "" && u.Role != filtro.Role {
+			continue
+		}
+		if filtro.Ativo != nil && u.Active != *filtro.Ativo {
+			continue
+		}
+		filtrados = append(filtrados, u)
+	}
+	total := len(filtrados)
+
+	// A paginação real não devolve índice fora da lista; o fake devolve lista vazia.
+	if filtro.Offset >= len(filtrados) {
+		return []store.User{}, total, nil
+	}
+	fim := filtro.Offset + filtro.Limit
+	if filtro.Limit <= 0 || fim > len(filtrados) {
+		fim = len(filtrados)
+	}
+	return filtrados[filtro.Offset:fim], total, nil
+}
+
+func (f *fakeBanco) UpdateUser(_ context.Context, id string, alt store.AlteracaoDeUsuario, autor store.AuditEvent) (store.User, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	var atual store.User
+	encontrado := false
+	if f.user.ID == id {
+		atual, encontrado = f.user, true
+	} else if u, ok := f.byID[id]; ok {
+		atual, encontrado = u, true
+	}
+	if !encontrado {
+		return store.User{}, store.ErrNotFound
+	}
+
+	papelAnterior, ativoAnterior := atual.Role, atual.Active
+	novoPapel := papelAnterior
+	if alt.Role != nil {
+		novoPapel = *alt.Role
+	}
+	novoAtivo := ativoAnterior
+	if alt.Active != nil {
+		novoAtivo = *alt.Active
+	}
+	if papelAnterior == "admin" && ativoAnterior && (novoPapel != "admin" || !novoAtivo) {
+		admins := 0
+		for _, u := range f.usuarios() {
+			if u.Role == "admin" && u.Active {
+				admins++
+			}
+		}
+		if admins <= 1 {
+			return store.User{}, store.ErrUltimoAdmin
+		}
+	}
+
+	atual.Role, atual.Active = novoPapel, novoAtivo
+	if f.user.ID == id {
+		f.user = atual
+	} else {
+		f.byID[id] = atual
+	}
+
+	// Desativar derruba as sessões do usuário, como a transação real.
+	if ativoAnterior && !novoAtivo {
+		for hash, s := range f.sessions {
+			if s.UserID == id {
+				delete(f.sessions, hash)
+			}
+		}
+	}
+
+	// Um evento por mudança de fato: trocar papel e desativar no mesmo pedido são dois atos.
+	if alt.Role != nil && novoPapel != papelAnterior {
+		f.auditoria = append(f.auditoria, store.AuditEvent{
+			AtorID: autor.AtorID, Acao: store.ActionUserRoleChanged, Alvo: id,
+			Motivo: papelAnterior + " → " + novoPapel, RequestID: autor.RequestID,
+		})
+	}
+	if alt.Active != nil && novoAtivo != ativoAnterior {
+		acao := store.ActionUserDeactivated
+		if novoAtivo {
+			acao = store.ActionUserReactivated
+		}
+		f.auditoria = append(f.auditoria, store.AuditEvent{AtorID: autor.AtorID, Acao: acao, Alvo: id, RequestID: autor.RequestID})
+	}
+	return atual, nil
+}
+
+func (f *fakeBanco) ListAudit(_ context.Context, filtro store.AuditFiltro) ([]store.AuditEntry, int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	// emailDoUsuario resolve id → e-mail: o mesmo join que a consulta real faz para o ator e
+	// para o alvo quando eles são usuários.
+	emailDoUsuario := func(id string) *string {
+		for _, u := range f.usuarios() {
+			if u.ID == id {
+				e := u.Email
+				return &e
+			}
+		}
+		return nil
+	}
+
+	// Do mais recente ao mais antigo, como a consulta real.
+	eventos := make([]store.AuditEntry, 0, len(f.auditoria))
+	for i := len(f.auditoria) - 1; i >= 0; i-- {
+		e := f.auditoria[i]
+		if filtro.AtorID != "" && e.AtorID != filtro.AtorID {
+			continue
+		}
+		if filtro.Acao != "" && e.Acao != filtro.Acao {
+			continue
+		}
+		entrada := store.AuditEntry{
+			ID: uuid.NewString(), Acao: e.Acao, Alvo: e.Alvo, Motivo: e.Motivo, CriadoEm: time.Now(),
+		}
+		// O alvo é resolvido para o e-mail quando é um usuário, como o join da consulta real.
+		if email := emailDoUsuario(e.Alvo); email != nil {
+			entrada.AlvoEmail = email
+		}
+		if e.AtorID != "" {
+			id := e.AtorID
+			entrada.AtorID = &id
+			entrada.AtorEmail = emailDoUsuario(e.AtorID)
+		}
+		eventos = append(eventos, entrada)
+	}
+	total := len(eventos)
+	if filtro.Offset >= len(eventos) {
+		return []store.AuditEntry{}, total, nil
+	}
+	fim := filtro.Offset + filtro.Limit
+	if filtro.Limit <= 0 || fim > len(eventos) {
+		fim = len(eventos)
+	}
+	return eventos[filtro.Offset:fim], total, nil
 }
 
 var _ Banco = (*fakeBanco)(nil)
