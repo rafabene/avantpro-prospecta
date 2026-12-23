@@ -192,7 +192,7 @@ func (p *Pilot) Templates(ctx context.Context) ([]whatsapp.Template, error) {
 			ID:         t.ID,
 			Nome:       t.Name,
 			Categoria:  t.Category,
-			Corpo:      t.Body,
+			Corpo:      textoDoTemplate(t.Body),
 			Variaveis:  t.Variables,
 			Origem:     t.Source,
 			StatusMeta: t.MetaStatus,
@@ -547,6 +547,36 @@ type respostaTemplate struct {
 	MetaStatus   string   `json:"metaStatus"`
 	MetaLanguage string   `json:"metaLanguage"`
 	Sendable     bool     `json:"sendable"`
+}
+
+// corpoDoTemplate é o template guardado no provedor, que vem como JSON dentro de `body`. Só os
+// textos interessam: botão e mídia de cabeçalho não entram na thread.
+type corpoDoTemplate struct {
+	Header struct {
+		Text string `json:"text"`
+	} `json:"header"`
+	Body struct {
+		Text string `json:"text"`
+	} `json:"body"`
+	Footer struct {
+		Text string `json:"text"`
+	} `json:"footer"`
+}
+
+// textoDoTemplate junta cabeçalho, corpo e rodapé do template, com as variáveis em `{{nome}}`.
+// O `body` que não é JSON fica como veio: é texto puro, que o provedor também aceita.
+func textoDoTemplate(body string) string {
+	var corpo corpoDoTemplate
+	if err := json.Unmarshal([]byte(body), &corpo); err != nil {
+		return body
+	}
+	partes := make([]string, 0, 3)
+	for _, texto := range []string{corpo.Header.Text, corpo.Body.Text, corpo.Footer.Text} {
+		if strings.TrimSpace(texto) != "" {
+			partes = append(partes, texto)
+		}
+	}
+	return strings.Join(partes, "\n\n")
 }
 
 // respostaErro é a recusa do provedor: `code` quando ele tem um, `reason` no 429 de cota.

@@ -65,10 +65,12 @@ type authenticator struct {
 	// janela é a consulta ao canal; nula sem canal ligado, e aí vale a regra local.
 	janela ConsultaDeJanela
 	// envio é a porta de envio do canal; nula sem canal ligado, e aí o envio responde `503`.
-	envio    EnvioDoCanal
-	throttle *auth.LoginThrottle
-	duration time.Duration
-	logger   *slog.Logger
+	envio EnvioDoCanal
+	// templates é o catálogo do canal; nulo sem canal ligado, e aí o catálogo responde `503`.
+	templates CatalogoDoCanal
+	throttle  *auth.LoginThrottle
+	duration  time.Duration
+	logger    *slog.Logger
 	// origemPermitida é a allowlist de um valor só: a origem do front (ADR-018).
 	origemPermitida string
 }

@@ -394,7 +394,7 @@ func TestJanelaComRecusaNossaNaoUsaFallback(t *testing.T) {
 func TestTemplates(t *testing.T) {
 	_, endereco := novoProvedorFalso(t, resposta{
 		status: http.StatusOK,
-		corpo: `[{"id":"tpl_1","name":"boas_vindas","category":"UTILITY","body":"{\"text\":\"Olá\"}",` +
+		corpo: `[{"id":"tpl_1","name":"boas_vindas","category":"UTILITY","body":"{\"header\":{\"format\":\"TEXT\",\"text\":\"Oi\"},\"body\":{\"text\":\"Olá {{nome}}\"},\"footer\":{\"text\":\"Escola\"}}",` +
 			`"variables":["nome"],"source":"META","metaStatus":"APPROVED","metaLanguage":"pt_BR","sendable":true}]`,
 	})
 	adaptador := novoPilot(t, endereco)
@@ -409,6 +409,9 @@ func TestTemplates(t *testing.T) {
 	primeiro := templates[0]
 	if primeiro.ID != "tpl_1" || primeiro.Nome != "boas_vindas" || primeiro.StatusMeta != "APPROVED" || !primeiro.Enviavel {
 		t.Fatalf("template: %+v", primeiro)
+	}
+	if primeiro.Corpo != "Oi\n\nOlá {{nome}}\n\nEscola" {
+		t.Fatalf("o texto aprovado é cabeçalho, corpo e rodapé: %q", primeiro.Corpo)
 	}
 	if len(primeiro.Variaveis) != 1 || primeiro.Variaveis[0] != "nome" {
 		t.Fatalf("variáveis: %v", primeiro.Variaveis)
@@ -548,5 +551,11 @@ func TestNewRecusaConfigIncompleta(t *testing.T) {
 				t.Fatal("configuração incompleta deveria falhar na montagem")
 			}
 		})
+	}
+}
+
+func TestTextoDoTemplateEmTextoPuro(t *testing.T) {
+	if got := textoDoTemplate("Olá {{nome}}"); got != "Olá {{nome}}" {
+		t.Fatalf("o body que não é JSON fica como veio: %q", got)
 	}
 }

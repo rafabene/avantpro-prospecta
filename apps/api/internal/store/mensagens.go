@@ -32,6 +32,9 @@ type Mensagem struct {
 	// ReacaoEmoji é nulo sem reação e quando o contato a tirou.
 	ReacaoEmoji *string
 	ReacaoEm    *time.Time
+	// TemplateNome e TemplateCategoria são do envio de template; nulos no resto.
+	TemplateNome      *string
+	TemplateCategoria *string
 }
 
 // PosicaoNaThread é a chave da ordem: o instante da mensagem e o id, que desempata as do mesmo
@@ -46,7 +49,8 @@ type PosicaoNaThread struct {
 const consultaDaMensagem = `
 	select m.id, m.direcao, m.origem, m.autor_id, u.email, m.tipo, m.corpo, m.midia_tipo,
 	       m.midia_nome, m.midia_legenda, m.status, citada.id, m.ocorrida_em, m.edited_at,
-	       m.deleted_at, r.emoji, case when r.emoji is not null then r.reacted_at end
+	       m.deleted_at, r.emoji, case when r.emoji is not null then r.reacted_at end,
+	       m.template_nome, m.template_categoria
 	from mensagem m
 	left join app_user u on u.id = m.autor_id
 	left join mensagem citada on citada.wamid = m.responde_wamid
@@ -56,7 +60,7 @@ func lerMensagem(row pgx.Row) (Mensagem, error) {
 	var m Mensagem
 	err := row.Scan(&m.ID, &m.Direcao, &m.Origem, &m.AutorID, &m.AutorEmail, &m.Tipo, &m.Corpo,
 		&m.MidiaTipo, &m.MidiaNome, &m.MidiaLegenda, &m.Status, &m.RespondeA, &m.OcorridaEm,
-		&m.EditadaEm, &m.ApagadaEm, &m.ReacaoEmoji, &m.ReacaoEm)
+		&m.EditadaEm, &m.ApagadaEm, &m.ReacaoEmoji, &m.ReacaoEm, &m.TemplateNome, &m.TemplateCategoria)
 	return m, err
 }
 

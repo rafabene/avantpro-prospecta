@@ -57,7 +57,7 @@ type fakeBanco struct {
 	// O envio: a trava e a gravação são do banco (integração). O fake confere a posse pelo
 	// erro que o teste pôs, chama o despacho com a conversa e guarda o aceito pela chave.
 	envioErr       error
-	pedidosDeEnvio []store.EnvioDeTexto
+	pedidosDeEnvio []store.EnvioDaInbox
 	enviadas       map[string]store.Mensagem
 }
 
@@ -467,7 +467,7 @@ func (f *fakeBanco) ListarConversas(_ context.Context, filtro store.ConversaFilt
 	return f.fila, len(f.fila), f.conversaErr
 }
 
-func (f *fakeBanco) EnviarTexto(ctx context.Context, envio store.EnvioDeTexto, despachar store.Despacho) (store.Mensagem, bool, error) {
+func (f *fakeBanco) EnviarPelaInbox(ctx context.Context, envio store.EnvioDaInbox, despachar store.Despacho) (store.Mensagem, bool, error) {
 	f.pedidosDeEnvio = append(f.pedidosDeEnvio, envio)
 	if m, ok := f.enviadas[envio.Chave]; ok {
 		return m, true, nil
@@ -483,6 +483,9 @@ func (f *fakeBanco) EnviarTexto(ctx context.Context, envio store.EnvioDeTexto, d
 	m := store.Mensagem{
 		ID: uuid.NewString(), Direcao: "saida", Origem: ptr("api"), AutorID: &envio.AutorID, AutorEmail: &email,
 		Tipo: "text", Corpo: &envio.Texto, OcorridaEm: comprovante.AceitoEm,
+	}
+	if envio.Template != nil {
+		m.Tipo, m.TemplateNome, m.TemplateCategoria = "template", &envio.Template.Nome, &envio.Template.Categoria
 	}
 	if f.enviadas == nil {
 		f.enviadas = map[string]store.Mensagem{}

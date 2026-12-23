@@ -29,7 +29,7 @@ type Conversas interface {
 	AssumirConversa(ctx context.Context, id string, ttl time.Duration, autor store.AuditEvent) (store.Conversa, error)
 	RenovarPosse(ctx context.Context, id, atorID string, ttl time.Duration) (store.Conversa, error)
 	LiberarConversa(ctx context.Context, id string, autor store.AuditEvent) (store.Conversa, error)
-	EnviarTexto(ctx context.Context, envio store.EnvioDeTexto, despachar store.Despacho) (store.Mensagem, bool, error)
+	EnviarPelaInbox(ctx context.Context, envio store.EnvioDaInbox, despachar store.Despacho) (store.Mensagem, bool, error)
 }
 
 // ConsultaDeJanela é o que a inbox pergunta ao canal sobre a janela de mensagem livre. O

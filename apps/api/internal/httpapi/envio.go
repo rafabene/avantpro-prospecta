@@ -14,10 +14,11 @@ import (
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/whatsapp"
 )
 
-// EnvioDoCanal é a porta de envio de mensagem livre; o adaptador é montado na raiz de
-// composição (ADR-017).
+// EnvioDoCanal é a porta de envio de mensagem livre e de template; o adaptador é montado na raiz
+// de composição (ADR-017).
 type EnvioDoCanal interface {
 	Enviar(ctx context.Context, envio whatsapp.Envio) (whatsapp.Comprovante, error)
+	EnviarTemplate(ctx context.Context, envio whatsapp.EnvioTemplate) (whatsapp.Comprovante, error)
 }
 
 // Os limites do texto e da chave. O texto é o teto da mensagem de texto do WhatsApp.
@@ -44,9 +45,12 @@ var (
 	recusasDeNumero = map[string]bool{
 		"WHATSAPP_INSTANCE_NOT_CONNECTED": true, "NUMBER_NOT_FOUND_REMOVED": true,
 	}
+	// O catálogo é lido antes do envio, mas o template pode perder a aprovação no meio.
+	recusasDeTemplate = map[string]bool{"META_TEMPLATE_NOT_APPROVED": true, "TEMPLATE_NOT_FOUND": true}
 )
 
-// sendConversationMessage atende POST /api/v1/conversas/{id}/mensagens: o dono envia texto livre.
+// sendConversationMessage atende POST /api/v1/conversas/{id}/mensagens: o dono envia texto livre
+// ou template.
 func (a *authenticator) sendConversationMessage(c echo.Context) error {
 	id, ok := idDaConversa(c)
 	if !ok {
@@ -60,12 +64,23 @@ func (a *authenticator) sendConversationMessage(c echo.Context) error {
 	if err := c.Bind(&body); err != nil {
 		return problem(c, http.StatusBadRequest, "VALIDATION_FAILED", "Não foi possível ler os dados enviados.")
 	}
-	if utf8.RuneCountInString(body.Texto) > maxTextoDoEnvio {
+	if body.Texto != nil && body.Template != nil {
+		return problem(c, http.StatusBadRequest, "VALIDATION_FAILED", "Envie texto ou template, não os dois.")
+	}
+	if body.Template != nil {
+		return a.enviarTemplate(c, id, chave, *body.Template)
+	}
+
+	texto := ""
+	if body.Texto != nil {
+		texto = *body.Texto
+	}
+	if utf8.RuneCountInString(texto) > maxTextoDoEnvio {
 		return problemFields(c, "VALIDATION_FAILED", []erroDeCampo{
 			{Campo: "texto", Codigo: "TOO_LONG", Mensagem: "A mensagem passa de 4096 caracteres"},
 		})
 	}
-	if strings.TrimSpace(body.Texto) == "" {
+	if strings.TrimSpace(texto) == "" {
 		return problem(c, http.StatusUnprocessableEntity, "REQUIRED_FIELD", "Escreva a mensagem antes de enviar.")
 	}
 
@@ -73,13 +88,50 @@ func (a *authenticator) sendConversationMessage(c echo.Context) error {
 	if a.envio == nil {
 		return problem(c, http.StatusServiceUnavailable, "CHANNEL_UNAVAILABLE", "O canal de mensagens não está ligado.")
 	}
-	envio := store.EnvioDeTexto{ConversaID: id, AutorID: atorDaSessao(c), Texto: body.Texto, Chave: chave}
-	mensagem, _, err := a.conversas.EnviarTexto(ctx, envio, func(ctx context.Context, conversa store.Conversa) (whatsapp.Comprovante, error) {
+	envio := store.EnvioDaInbox{ConversaID: id, AutorID: atorDaSessao(c), Texto: texto, Chave: chave}
+	mensagem, _, err := a.conversas.EnviarPelaInbox(ctx, envio, func(ctx context.Context, conversa store.Conversa) (whatsapp.Comprovante, error) {
 		if !a.janelaDa(ctx, conversa).Aberta {
 			return whatsapp.Comprovante{}, errJanelaFechada
 		}
 		comprovante, err := a.envio.Enviar(ctx, whatsapp.Envio{
-			Destino: destinoDa(conversa), ChaveDeIdempotencia: envio.ChaveNoCanal(), Texto: body.Texto,
+			Destino: destinoDa(conversa), ChaveDeIdempotencia: envio.ChaveNoCanal(), Texto: texto,
+		})
+		if err != nil {
+			return whatsapp.Comprovante{}, &falhaDoCanal{err: err}
+		}
+		return comprovante, nil
+	})
+	if err != nil {
+		return a.recusaDoEnvio(c, id, err)
+	}
+	return c.JSON(http.StatusCreated, recursoDaMensagem(mensagem))
+}
+
+// enviarTemplate manda o template do catálogo. Não olha a janela: é o template que fala com o
+// contato depois das 24h (ADR-001). O texto que fica na thread é o aprovado, preenchido.
+func (a *authenticator) enviarTemplate(c echo.Context, id, chave string, pedido api.EnvioDeTemplate) error {
+	ctx := c.Request().Context()
+	if a.envio == nil || a.templates == nil {
+		return problem(c, http.StatusServiceUnavailable, "CHANNEL_UNAVAILABLE", "O canal de mensagens não está ligado.")
+	}
+	catalogo, err := a.templates.Templates(ctx)
+	if err != nil {
+		a.logger.WarnContext(ctx, "o canal não entregou o catálogo de templates", "error", err, "conversa", id)
+		return problemCanalIndisponivel(c)
+	}
+	template, variaveis, recusa := templateDoEnvio(catalogo, pedido)
+	if recusa != nil {
+		return recusa.responder(c)
+	}
+
+	envio := store.EnvioDaInbox{
+		ConversaID: id, AutorID: atorDaSessao(c), Texto: template.Preencher(variaveis), Chave: chave,
+		Template: &store.TemplateDoEnvio{Nome: template.Nome, Categoria: template.Categoria, Variaveis: variaveis},
+	}
+	mensagem, _, err := a.conversas.EnviarPelaInbox(ctx, envio, func(ctx context.Context, conversa store.Conversa) (whatsapp.Comprovante, error) {
+		comprovante, err := a.envio.EnviarTemplate(ctx, whatsapp.EnvioTemplate{
+			Destino: destinoDa(conversa), ChaveDeIdempotencia: envio.ChaveNoCanal(),
+			Template: template.ID, Variaveis: variaveis,
 		})
 		if err != nil {
 			return whatsapp.Comprovante{}, &falhaDoCanal{err: err}
@@ -108,13 +160,16 @@ func (a *authenticator) recusaDoEnvio(c echo.Context, conversa string, err error
 	case errors.Is(err, store.ErrConversaEncerrada):
 		return problem(c, http.StatusConflict, "CONVERSA_ENCERRADA", "Esta conversa já foi encerrada.")
 	case errors.Is(err, store.ErrConflitoDeIdempotencia):
-		return problem(c, http.StatusConflict, "IDEMPOTENCY_CONFLICT", "Esta chave de envio já foi usada com outro texto.")
+		return problem(c, http.StatusConflict, "IDEMPOTENCY_CONFLICT", "Esta chave de envio já foi usada com outra mensagem.")
 	case errors.Is(err, errJanelaFechada):
 		return problemJanelaFechada(c)
 	case errors.As(err, &doCanal):
 		switch {
 		case recusasDeJanela[doCanal.Codigo]:
 			return problemJanelaFechada(c)
+		case recusasDeTemplate[doCanal.Codigo]:
+			a.logger.WarnContext(ctx, "o canal recusou o template do catálogo", "error", err, "conversa", conversa)
+			return problem(c, http.StatusUnprocessableEntity, "TEMPLATE_NAO_APROVADO", "Este template não está aprovado para envio.")
 		case recusasDeNumero[doCanal.Codigo]:
 			a.logger.ErrorContext(ctx, "o canal recusou o envio: número desconectado", "error", err, "conversa", conversa)
 			return problem(c, http.StatusServiceUnavailable, "CHANNEL_UNAVAILABLE", "O número de WhatsApp está desconectado. Nada foi enviado.")

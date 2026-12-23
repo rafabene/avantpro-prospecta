@@ -58,7 +58,7 @@ func TestEnvioGravaAutorEOWamidChegaComAEntrega(t *testing.T) {
 	conversa, ana := conversaDoDono(t, ctx, db)
 	canal := &canalDoTeste{id: "msg_abc"}
 
-	enviada, repetida, err := db.EnviarTexto(ctx, EnvioDeTexto{ConversaID: conversa, AutorID: ana, Texto: "sexta às 18h", Chave: "k1"}, canal.despachar)
+	enviada, repetida, err := db.EnviarPelaInbox(ctx, EnvioDaInbox{ConversaID: conversa, AutorID: ana, Texto: "sexta às 18h", Chave: "k1"}, canal.despachar)
 	if err != nil || repetida {
 		t.Fatalf("enviar: %v (repetida %v)", err, repetida)
 	}
@@ -114,13 +114,13 @@ func TestEnvioIdempotentePelaChave(t *testing.T) {
 	db, ctx := bancoMigrado(t)
 	conversa, ana := conversaDoDono(t, ctx, db)
 	canal := &canalDoTeste{id: "msg_1"}
-	envio := EnvioDeTexto{ConversaID: conversa, AutorID: ana, Texto: "oi", Chave: "k1"}
+	envio := EnvioDaInbox{ConversaID: conversa, AutorID: ana, Texto: "oi", Chave: "k1"}
 
-	primeira, _, err := db.EnviarTexto(ctx, envio, canal.despachar)
+	primeira, _, err := db.EnviarPelaInbox(ctx, envio, canal.despachar)
 	if err != nil {
 		t.Fatalf("enviar: %v", err)
 	}
-	segunda, repetida, err := db.EnviarTexto(ctx, envio, canal.despachar)
+	segunda, repetida, err := db.EnviarPelaInbox(ctx, envio, canal.despachar)
 	if err != nil || !repetida || segunda.ID != primeira.ID {
 		t.Fatalf("a repetição devolve a mesma: %v %v %s × %s", err, repetida, segunda.ID, primeira.ID)
 	}
@@ -129,14 +129,14 @@ func TestEnvioIdempotentePelaChave(t *testing.T) {
 	}
 	outroTexto := envio
 	outroTexto.Texto = "olá"
-	if _, _, err := db.EnviarTexto(ctx, outroTexto, canal.despachar); !errors.Is(err, ErrConflitoDeIdempotencia) {
+	if _, _, err := db.EnviarPelaInbox(ctx, outroTexto, canal.despachar); !errors.Is(err, ErrConflitoDeIdempotencia) {
 		t.Fatalf("a mesma chave com outro texto: esperava ErrConflitoDeIdempotencia, veio %v", err)
 	}
 
 	// O duplo clique de verdade: os dois pedidos chegam enquanto o canal ainda responde.
 	aquecerPool(t, ctx, db, 4)
 	lento := &canalDoTeste{id: "msg_2", espera: 300 * time.Millisecond}
-	duplo := EnvioDeTexto{ConversaID: conversa, AutorID: ana, Texto: "segunda", Chave: "k2"}
+	duplo := EnvioDaInbox{ConversaID: conversa, AutorID: ana, Texto: "segunda", Chave: "k2"}
 	var wg sync.WaitGroup
 	ids := make([]string, 2)
 	erros := make([]error, 2)
@@ -144,7 +144,7 @@ func TestEnvioIdempotentePelaChave(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			m, _, err := db.EnviarTexto(ctx, duplo, lento.despachar)
+			m, _, err := db.EnviarPelaInbox(ctx, duplo, lento.despachar)
 			ids[i], erros[i] = m.ID, err
 		}()
 	}
@@ -166,9 +166,9 @@ func TestFalhaDoCanalNaoGravaELiberaAChave(t *testing.T) {
 	conversa, ana := conversaDoDono(t, ctx, db)
 	recusa := &whatsapp.ProviderError{Status: 502, Transient: true}
 	canal := &canalDoTeste{id: "msg_1", err: recusa}
-	envio := EnvioDeTexto{ConversaID: conversa, AutorID: ana, Texto: "oi", Chave: "k1"}
+	envio := EnvioDaInbox{ConversaID: conversa, AutorID: ana, Texto: "oi", Chave: "k1"}
 
-	if _, _, err := db.EnviarTexto(ctx, envio, canal.despachar); !errors.Is(err, recusa) {
+	if _, _, err := db.EnviarPelaInbox(ctx, envio, canal.despachar); !errors.Is(err, recusa) {
 		t.Fatalf("a recusa do canal volta como veio: %v", err)
 	}
 	if n := mensagensDaConversa(t, ctx, db, conversa); n != 1 {
@@ -176,7 +176,7 @@ func TestFalhaDoCanalNaoGravaELiberaAChave(t *testing.T) {
 	}
 
 	canal.err = nil
-	if _, repetida, err := db.EnviarTexto(ctx, envio, canal.despachar); err != nil || repetida {
+	if _, repetida, err := db.EnviarPelaInbox(ctx, envio, canal.despachar); err != nil || repetida {
 		t.Fatalf("a mesma chave envia de novo: %v %v", err, repetida)
 	}
 	if canal.chamadas.Load() != 2 || mensagensDaConversa(t, ctx, db, conversa) != 2 {
@@ -191,7 +191,7 @@ func TestSoODonoEnvia(t *testing.T) {
 	bia := inserirUsuario(t, db, "bia@escola.test", "atendente", true)
 	canal := &canalDoTeste{id: "msg_1"}
 	enviar := func(autor string) error {
-		_, _, err := db.EnviarTexto(ctx, EnvioDeTexto{ConversaID: conversa, AutorID: autor, Texto: "oi", Chave: autor}, canal.despachar)
+		_, _, err := db.EnviarPelaInbox(ctx, EnvioDaInbox{ConversaID: conversa, AutorID: autor, Texto: "oi", Chave: autor}, canal.despachar)
 		return err
 	}
 	mudar := func(sql string) {
@@ -221,7 +221,7 @@ func TestSoODonoEnvia(t *testing.T) {
 	if err := enviar(ana); !errors.Is(err, ErrConversaEncerrada) {
 		t.Fatalf("conversa encerrada: esperava ErrConversaEncerrada, veio %v", err)
 	}
-	if _, _, err := db.EnviarTexto(ctx, EnvioDeTexto{ConversaID: "0190a000-0000-7000-8000-0000000000aa", AutorID: ana, Texto: "oi", Chave: "k"}, canal.despachar); !errors.Is(err, ErrNotFound) {
+	if _, _, err := db.EnviarPelaInbox(ctx, EnvioDaInbox{ConversaID: "0190a000-0000-7000-8000-0000000000aa", AutorID: ana, Texto: "oi", Chave: "k"}, canal.despachar); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("conversa inexistente: esperava ErrNotFound, veio %v", err)
 	}
 	if canal.chamadas.Load() != 0 || mensagensDaConversa(t, ctx, db, conversa) != 1 {
@@ -242,5 +242,54 @@ func TestBancoExigeWamidForaDoEnvio(t *testing.T) {
 		insert into mensagem (id, conversa_id, direcao, origem, tipo, ocorrida_em)
 		values ('0190a000-0000-7000-8000-0000000000b2', $1, 'saida', 'app', 'text', now())`, conversa); err == nil {
 		t.Fatal("eco do app sem wamid deveria ser recusado")
+	}
+}
+
+// O template grava o nome e a categoria, que medem o custo, e o texto preenchido; a repetição
+// compara nome e variáveis, e a mesma chave com outro template ou com texto livre é conflito.
+func TestEnvioDeTemplateGravaTemplateECategoria(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+	conversa, ana := conversaDoDono(t, ctx, db)
+	canal := &canalDoTeste{id: "msg_tpl"}
+	envio := EnvioDaInbox{
+		ConversaID: conversa, AutorID: ana, Texto: "Olá Ana, a visita de sexta continua de pé?", Chave: "k1",
+		Template: &TemplateDoEnvio{Nome: "retomar_visita", Categoria: "UTILITY", Variaveis: map[string]string{"nome": "Ana", "dia": "sexta"}},
+	}
+
+	enviada, _, err := db.EnviarPelaInbox(ctx, envio, canal.despachar)
+	if err != nil {
+		t.Fatalf("enviar: %v", err)
+	}
+	if enviada.Tipo != "template" || enviada.TemplateNome == nil || *enviada.TemplateNome != "retomar_visita" ||
+		enviada.TemplateCategoria == nil || *enviada.TemplateCategoria != "UTILITY" ||
+		enviada.Corpo == nil || *enviada.Corpo != envio.Texto || enviada.AutorID == nil || *enviada.AutorID != ana {
+		t.Fatalf("autor, template, categoria e texto: %+v", enviada)
+	}
+
+	// As variáveis em outra ordem são o mesmo pedido.
+	mesmo := envio
+	mesmo.Template = &TemplateDoEnvio{Nome: "retomar_visita", Categoria: "UTILITY", Variaveis: map[string]string{"dia": "sexta", "nome": "Ana"}}
+	if segunda, repetida, err := db.EnviarPelaInbox(ctx, mesmo, canal.despachar); err != nil || !repetida || segunda.ID != enviada.ID {
+		t.Fatalf("a repetição devolve a mesma: %v %v", err, repetida)
+	}
+	outraVariavel := envio
+	outraVariavel.Template = &TemplateDoEnvio{Nome: "retomar_visita", Categoria: "UTILITY", Variaveis: map[string]string{"nome": "Bia", "dia": "sexta"}}
+	if _, _, err := db.EnviarPelaInbox(ctx, outraVariavel, canal.despachar); !errors.Is(err, ErrConflitoDeIdempotencia) {
+		t.Fatalf("a mesma chave com outra variável: esperava conflito, veio %v", err)
+	}
+	comoTexto := EnvioDaInbox{ConversaID: conversa, AutorID: ana, Texto: envio.Texto, Chave: "k1"}
+	if _, _, err := db.EnviarPelaInbox(ctx, comoTexto, canal.despachar); !errors.Is(err, ErrConflitoDeIdempotencia) {
+		t.Fatalf("a mesma chave com texto livre: esperava conflito, veio %v", err)
+	}
+	if canal.chamadas.Load() != 1 {
+		t.Fatalf("o canal é chamado uma vez: %d", canal.chamadas.Load())
+	}
+
+	// O esquema não deixa template sem categoria nem template na entrada.
+	if _, err := db.Pool.Exec(ctx, `update mensagem set template_categoria = null where id = $1`, enviada.ID); err == nil {
+		t.Fatalf("template sem categoria deveria ser recusado")
+	}
+	if _, err := db.Pool.Exec(ctx, `update mensagem set template_nome = 'x', template_categoria = 'UTILITY' where direcao = 'entrada'`); err == nil {
+		t.Fatalf("template na entrada deveria ser recusado")
 	}
 }

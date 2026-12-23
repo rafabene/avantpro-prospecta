@@ -90,14 +90,19 @@ func problem(c echo.Context, status int, code, detail string) error {
 // problemFields responde 400 com **todos** os erros de campo de uma vez. Devolver um por
 // vez obrigaria o cliente a reenviar só para descobrir o próximo.
 func problemFields(c echo.Context, code string, campos []erroDeCampo) error {
-	p := newProblem(c, http.StatusBadRequest, code, tituloDe(code))
+	return problemFieldsCom(c, http.StatusBadRequest, code, campos)
+}
+
+// problemFieldsCom é o problema com `errors[]` e outro status: o `422` da regra que aponta campos.
+func problemFieldsCom(c echo.Context, status int, code string, campos []erroDeCampo) error {
+	p := newProblem(c, status, code, tituloDe(code))
 	erros := make([]api.ProblemError, 0, len(campos))
 	for _, campo := range campos {
 		nome, codigo, mensagem := campo.Campo, campo.Codigo, campo.Mensagem
 		erros = append(erros, api.ProblemError{Field: &nome, Code: &codigo, Message: &mensagem})
 	}
 	p.Errors = &erros
-	return writeProblem(c, http.StatusBadRequest, p)
+	return writeProblem(c, status, p)
 }
 
 func newProblem(c echo.Context, status int, code, title string) api.Problem {

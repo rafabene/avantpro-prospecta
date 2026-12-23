@@ -101,6 +101,7 @@ var tiposDaMensagem = map[string]api.MensagemTipo{
 	"interactive": api.MensagemTipoEscolha,
 	"button":      api.MensagemTipoEscolha,
 	"unsupported": api.MensagemTipoNaoSuportado,
+	"template":    api.MensagemTipoTemplate,
 }
 
 var tiposDaMidia = map[string]api.MidiaDaMensagemTipo{
@@ -162,6 +163,9 @@ func recursoDaMensagem(m store.Mensagem) api.Mensagem {
 			tipoDaMidia = api.MidiaDaMensagemTipoOutro
 		}
 		recurso.Midia = &api.MidiaDaMensagem{Tipo: tipoDaMidia, Nome: m.MidiaNome, Legenda: m.MidiaLegenda}
+	}
+	if m.TemplateNome != nil && m.TemplateCategoria != nil {
+		recurso.Template = &api.TemplateDaMensagem{Nome: *m.TemplateNome, Categoria: categoriaDoTemplate(*m.TemplateCategoria)}
 	}
 	if m.ReacaoEmoji != nil && m.ReacaoEm != nil {
 		recurso.Reacao = &api.ReacaoDaMensagem{Emoji: *m.ReacaoEmoji, Em: *m.ReacaoEm}

@@ -31,7 +31,7 @@ O que **esta** tabela decide: o `code`, o status HTTP e se vale tentar de novo. 
 | `SEM_POSSE` | 409 | não | liberar, renovar ou enviar em conversa que ninguém tem — a posse expirou ou não foi assumida | — |
 | `CONVERSA_ENCERRADA` | 409 | não | assumir ou enviar em conversa encerrada | — |
 | `JANELA_FECHADA` | 409 | não | fora da janela de 24h — é preciso usar template | `META_OUTSIDE_24H_WINDOW`, `FLOW_WINDOW_CLOSED`, `SERVICE_WINDOW_CLOSED` |
-| `TEMPLATE_NAO_APROVADO` | 422 | não | template sem aprovação do provedor | `META_TEMPLATE_NOT_APPROVED` |
+| `TEMPLATE_NAO_APROVADO` | 422 | não | template fora do catálogo enviável, ou sem aprovação do provedor | `META_TEMPLATE_NOT_APPROVED`, `TEMPLATE_NOT_FOUND` |
 | `OPT_OUT_ATIVO` | 409 | não | contato pediu para não receber | — |
 | `CLIENTE_SEM_OPT_IN` | 422 | não | marketing sem evidência de consentimento | — |
 
