@@ -282,9 +282,19 @@ func conversaAberta(ctx context.Context, tx pgx.Tx, contatoID, estado string, de
 // atualizarStatus move o estado de entrega de uma mensagem nossa — só para frente. A entrega
 // chega fora de ordem, e "lido" depois de "entregue" não pode voltar para "enviado".
 //
+// A mensagem enviada pela inbox nasce sem `wamid`, só com o id do aceite: a entrega casa por um
+// ou pelo outro, e a primeira que traz o id do aceite grava o `wamid` dela.
+//
 // `failed` é aceito antes de `delivered`, porque depois disso a mensagem chegou; zero linhas
 // afetadas significa mensagem que não é nossa, ou estado que não caminha.
 func atualizarStatus(ctx context.Context, tx pgx.Tx, status whatsapp.StatusDeEnvio) error {
+	if status.InternalID != "" {
+		if _, err := tx.Exec(ctx, `
+			update mensagem set wamid = $2
+			where provedor_id = $1 and wamid is null`, status.InternalID, status.ID); err != nil {
+			return fmt.Errorf("gravar o wamid do envio: %w", err)
+		}
+	}
 	_, err := tx.Exec(ctx, `
 		update mensagem
 		set status = $2

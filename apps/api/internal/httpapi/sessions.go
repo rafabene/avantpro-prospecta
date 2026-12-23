@@ -63,7 +63,9 @@ type authenticator struct {
 	// conversas é a posse da conversa na inbox (ADR-005).
 	conversas Conversas
 	// janela é a consulta ao canal; nula sem canal ligado, e aí vale a regra local.
-	janela   ConsultaDeJanela
+	janela ConsultaDeJanela
+	// envio é a porta de envio do canal; nula sem canal ligado, e aí o envio responde `503`.
+	envio    EnvioDoCanal
 	throttle *auth.LoginThrottle
 	duration time.Duration
 	logger   *slog.Logger

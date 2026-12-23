@@ -53,6 +53,12 @@ type fakeBanco struct {
 	mensagemAnterior *store.PosicaoNaThread
 	filtroDaThread   *store.MensagemFiltro
 	conversaDaThread string
+
+	// O envio: a trava e a gravação são do banco (integração). O fake confere a posse pelo
+	// erro que o teste pôs, chama o despacho com a conversa e guarda o aceito pela chave.
+	envioErr       error
+	pedidosDeEnvio []store.EnvioDeTexto
+	enviadas       map[string]store.Mensagem
 }
 
 // chamadaDePosse é o que o handler pediu ao banco: a ação, a conversa, o ator e o prazo.
@@ -459,6 +465,30 @@ func (f *fakeBanco) Conversa(_ context.Context, id string) (store.Conversa, erro
 func (f *fakeBanco) ListarConversas(_ context.Context, filtro store.ConversaFiltro) ([]store.Conversa, int, error) {
 	f.filtroDaFila = &filtro
 	return f.fila, len(f.fila), f.conversaErr
+}
+
+func (f *fakeBanco) EnviarTexto(ctx context.Context, envio store.EnvioDeTexto, despachar store.Despacho) (store.Mensagem, bool, error) {
+	f.pedidosDeEnvio = append(f.pedidosDeEnvio, envio)
+	if m, ok := f.enviadas[envio.Chave]; ok {
+		return m, true, nil
+	}
+	if f.envioErr != nil {
+		return store.Mensagem{}, false, f.envioErr
+	}
+	comprovante, err := despachar(ctx, f.conversa)
+	if err != nil {
+		return store.Mensagem{}, false, err
+	}
+	email := f.user.Email
+	m := store.Mensagem{
+		ID: uuid.NewString(), Direcao: "saida", Origem: ptr("api"), AutorID: &envio.AutorID, AutorEmail: &email,
+		Tipo: "text", Corpo: &envio.Texto, OcorridaEm: comprovante.AceitoEm,
+	}
+	if f.enviadas == nil {
+		f.enviadas = map[string]store.Mensagem{}
+	}
+	f.enviadas[envio.Chave] = m
+	return m, false, nil
 }
 
 func (f *fakeBanco) ListarMensagens(_ context.Context, conversaID string, filtro store.MensagemFiltro) ([]store.Mensagem, *store.PosicaoNaThread, error) {

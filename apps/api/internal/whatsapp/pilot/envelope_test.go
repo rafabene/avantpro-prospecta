@@ -100,6 +100,10 @@ func TestInterpretarEnvelope(t *testing.T) {
 				if status.Destino != "+5511999999999" {
 					t.Fatalf("destino: %q", status.Destino)
 				}
+				// O id do aceite do envio volta em cada status: é o que casa antes do wamid.
+				if status.InternalID != "msg_abc" {
+					t.Fatalf("id do aceite: %q", status.InternalID)
+				}
 			},
 		},
 		{
@@ -114,6 +118,10 @@ func TestInterpretarEnvelope(t *testing.T) {
 				}
 				if status.ErroMensagem != "Message undeliverable" {
 					t.Fatalf("mensagem do erro: %q", status.ErroMensagem)
+				}
+				// Sem o campo — envio de antes do provedor mandá-lo —, casa só pelo wamid.
+				if status.InternalID != "" {
+					t.Fatalf("sem o campo, sem id do aceite: %q", status.InternalID)
 				}
 			},
 		},

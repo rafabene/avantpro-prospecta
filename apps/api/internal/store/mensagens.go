@@ -4,18 +4,23 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // Mensagem é uma linha da thread, com o que a altera: a edição e a exclusão são colunas dela, e a
 // reação vem junto. O que é do provedor (o `wamid`, o id e o hash da mídia) fica no banco.
 type Mensagem struct {
-	ID        string
-	Direcao   string
-	Origem    *string
-	Tipo      string
-	Corpo     *string
-	MidiaTipo *string
-	MidiaNome *string
+	ID      string
+	Direcao string
+	Origem  *string
+	// AutorID e AutorEmail são de quem da equipe enviou pela inbox; nulos no resto.
+	AutorID    *string
+	AutorEmail *string
+	Tipo       string
+	Corpo      *string
+	MidiaTipo  *string
+	MidiaNome  *string
 	// MidiaLegenda é a legenda do anexo.
 	MidiaLegenda *string
 	Status       *string
@@ -34,6 +39,25 @@ type Mensagem struct {
 type PosicaoNaThread struct {
 	OcorridaEm time.Time
 	ID         string
+}
+
+// consultaDaMensagem é a linha da thread com o que a completa: o autor, a citada pelo id nosso e
+// a reação, que só aparece enquanto o contato não a tira.
+const consultaDaMensagem = `
+	select m.id, m.direcao, m.origem, m.autor_id, u.email, m.tipo, m.corpo, m.midia_tipo,
+	       m.midia_nome, m.midia_legenda, m.status, citada.id, m.ocorrida_em, m.edited_at,
+	       m.deleted_at, r.emoji, case when r.emoji is not null then r.reacted_at end
+	from mensagem m
+	left join app_user u on u.id = m.autor_id
+	left join mensagem citada on citada.wamid = m.responde_wamid
+	left join reaction r on r.mensagem_id = m.id`
+
+func lerMensagem(row pgx.Row) (Mensagem, error) {
+	var m Mensagem
+	err := row.Scan(&m.ID, &m.Direcao, &m.Origem, &m.AutorID, &m.AutorEmail, &m.Tipo, &m.Corpo,
+		&m.MidiaTipo, &m.MidiaNome, &m.MidiaLegenda, &m.Status, &m.RespondeA, &m.OcorridaEm,
+		&m.EditadaEm, &m.ApagadaEm, &m.ReacaoEmoji, &m.ReacaoEm)
+	return m, err
 }
 
 // MensagemFiltro pede uma página da thread: as `Limit` mensagens anteriores a `Antes`, ou as mais
@@ -60,13 +84,7 @@ func (p *Postgres) ListarMensagens(ctx context.Context, conversaID string, f Men
 		antesEm, antesID = &f.Antes.OcorridaEm, &f.Antes.ID
 	}
 	// Uma a mais que a página diz se há anterior, sem contar a thread inteira.
-	rows, err := p.Pool.Query(ctx, `
-		select m.id, m.direcao, m.origem, m.tipo, m.corpo, m.midia_tipo, m.midia_nome,
-		       m.midia_legenda, m.status, citada.id, m.ocorrida_em, m.edited_at, m.deleted_at,
-		       r.emoji, case when r.emoji is not null then r.reacted_at end
-		from mensagem m
-		left join mensagem citada on citada.wamid = m.responde_wamid
-		left join reaction r on r.mensagem_id = m.id
+	rows, err := p.Pool.Query(ctx, consultaDaMensagem+`
 		where m.conversa_id = $1
 		  and ($2::timestamptz is null or (m.ocorrida_em, m.id) < ($2, $3::uuid))
 		order by m.ocorrida_em desc, m.id desc
@@ -78,10 +96,8 @@ func (p *Postgres) ListarMensagens(ctx context.Context, conversaID string, f Men
 
 	mensagens := make([]Mensagem, 0, f.Limit+1)
 	for rows.Next() {
-		var m Mensagem
-		if err := rows.Scan(&m.ID, &m.Direcao, &m.Origem, &m.Tipo, &m.Corpo, &m.MidiaTipo, &m.MidiaNome,
-			&m.MidiaLegenda, &m.Status, &m.RespondeA, &m.OcorridaEm, &m.EditadaEm, &m.ApagadaEm,
-			&m.ReacaoEmoji, &m.ReacaoEm); err != nil {
+		m, err := lerMensagem(rows)
+		if err != nil {
 			return nil, nil, fmt.Errorf("ler mensagem: %w", err)
 		}
 		mensagens = append(mensagens, m)

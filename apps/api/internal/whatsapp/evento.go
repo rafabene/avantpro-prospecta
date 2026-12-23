@@ -174,10 +174,13 @@ const (
 // StatusDeEnvio é a mudança de estado de uma mensagem **nossa**.
 type StatusDeEnvio struct {
 	// ID é o `wamid` da mensagem nossa.
-	ID      string
-	Status  string
-	Destino string
-	Quando  time.Time
+	ID string
+	// InternalID é o id que o canal devolveu no aceite do envio, quando a entrega o traz: é o
+	// que casa a entrega com a mensagem antes de o `wamid` ser conhecido.
+	InternalID string
+	Status     string
+	Destino    string
+	Quando     time.Time
 	// Código e mensagem do erro, quando o estado é `failed` — é o que a tradução do catálogo usa.
 	ErroCodigo   string
 	ErroMensagem string
