@@ -39,6 +39,11 @@ describe("rotuloDoAlvo", () => {
     expect(rotuloDoAlvo("login_failed", null, "alguem@escola.test")).toBe("conta alguem@escola.test");
   });
 
+  it("rotula a conversa das ações de posse", () => {
+    expect(rotuloDoAlvo("conversation_claimed", null, "0190a000")).toBe("conversa 0190a000");
+    expect(rotuloDoAlvo("conversation_claim_expired", null, "0190a000")).toBe("conversa 0190a000");
+  });
+
   it("sem alvo vira travessão", () => {
     expect(rotuloDoAlvo("login_succeeded", null, "")).toBe("—");
   });

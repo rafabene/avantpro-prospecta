@@ -37,6 +37,18 @@ type fakeBanco struct {
 
 	mu       sync.Mutex
 	sessions map[string]auth.Session
+
+	// A posse é decisão do banco (a linha travada); aqui o fake devolve o resultado que o teste
+	// pede e guarda a chamada, para o handler ser testado na tradução para HTTP.
+	conversa     store.Conversa
+	conversaErr  error
+	chamadaPosse chamadaDePosse
+}
+
+// chamadaDePosse é o que o handler pediu ao banco: a ação, a conversa, o ator e o prazo.
+type chamadaDePosse struct {
+	acao, id, ator string
+	ttl            time.Duration
 }
 
 func (f *fakeBanco) Ping(context.Context) error { return f.pingErr }
@@ -411,6 +423,21 @@ func (f *fakeBanco) ListAudit(_ context.Context, filtro store.AuditFiltro) ([]st
 		fim = len(eventos)
 	}
 	return eventos[filtro.Offset:fim], total, nil
+}
+
+func (f *fakeBanco) AssumirConversa(_ context.Context, id string, ttl time.Duration, autor store.AuditEvent) (store.Conversa, error) {
+	f.chamadaPosse = chamadaDePosse{acao: "assumir", id: id, ator: autor.AtorID, ttl: ttl}
+	return f.conversa, f.conversaErr
+}
+
+func (f *fakeBanco) RenovarPosse(_ context.Context, id, atorID string, ttl time.Duration) (store.Conversa, error) {
+	f.chamadaPosse = chamadaDePosse{acao: "renovar", id: id, ator: atorID, ttl: ttl}
+	return f.conversa, f.conversaErr
+}
+
+func (f *fakeBanco) LiberarConversa(_ context.Context, id string, autor store.AuditEvent) (store.Conversa, error) {
+	f.chamadaPosse = chamadaDePosse{acao: "liberar", id: id, ator: autor.AtorID}
+	return f.conversa, f.conversaErr
 }
 
 var _ Banco = (*fakeBanco)(nil)

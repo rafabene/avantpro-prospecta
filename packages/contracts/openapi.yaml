@@ -343,24 +343,85 @@ paths:
     post:
       operationId: claimConversation
       summary: Atendente assume a conversa (atômico)
+      description: >-
+        Um dono por vez (ADR-005). Assume a conversa da fila (`aguardando_humano`) ou a que foi
+        respondida pelo app sem dono na inbox; dois pedidos ao mesmo tempo dão um `200` e um
+        `409`. A posse vale `posse_expira_em` e é renovada pelo heartbeat; quem já é o dono
+        recebe `200` e a posse renovada.
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/ConversaId"
       responses:
         "200":
           description: Posse adquirida
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Conversa" }
-        "409":
-          description: Outro atendente já assumiu
-          content:
-            application/problem+json:
-              schema: { $ref: "#/components/schemas/Problem" }
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
         "404":
           $ref: "#/components/responses/Problem"
+        "409":
+          description: >-
+            `POSSE_DE_OUTRO` (outro atendente assumiu, ou a conversa está com o bot) ou
+            `CONVERSA_ENCERRADA`
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/PosseDeOutro" }
+  /api/v1/conversas/{id}/liberar:
+    post:
+      operationId: releaseConversation
+      summary: O dono devolve a conversa à fila
+      description: >-
+        Só o dono libera. A conversa volta a `aguardando_humano` com o início da espera que
+        tinha: a fila é por tempo de espera, e assumir e soltar não move ninguém para o fim.
+      parameters:
+        - $ref: "#/components/parameters/ConversaId"
+      responses:
+        "200":
+          description: Conversa de volta à fila
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Conversa" }
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          description: "`POSSE_DE_OUTRO` (a posse é de outro) ou `SEM_POSSE` (ninguém tem a posse)"
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/PosseDeOutro" }
+  /api/v1/conversas/{id}/heartbeat:
+    post:
+      operationId: renewConversationClaim
+      summary: A tela aberta renova a posse
+      description: >-
+        Enquanto a conversa está aberta, a tela manda este aviso a cada 30 segundos, e cada um
+        estende a posse por 2 minutos. Sem aviso até `posse_expira_em`, a conversa volta à fila
+        sozinha. O `409` diz à tela que ela perdeu a posse.
+      parameters:
+        - $ref: "#/components/parameters/ConversaId"
+      responses:
+        "200":
+          description: Posse renovada
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Conversa" }
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          description: "`POSSE_DE_OUTRO` (a posse é de outro) ou `SEM_POSSE` (a posse expirou)"
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/PosseDeOutro" }
   /webhooks/whatsapp:
     get:
       operationId: verifyWebhook
@@ -410,6 +471,12 @@ components:
       type: apiKey
       in: cookie
       name: __Host-session
+  parameters:
+    ConversaId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
   responses:
     Problem:
       description: Erro no formato RFC 9457
@@ -448,9 +515,31 @@ components:
         estado:
           type: string
           enum: [bot, aguardando_humano, humano, encerrada]
-        dono_id: { type: [string, "null"], format: uuid }
+        dono_id:
+          type: [string, "null"]
+          format: uuid
+          description: >-
+            quem tem a posse na inbox; nulo na fila e na conversa respondida pelo app, que é
+            posse humana sem dono conhecido (ADR-005)
+        posse_expira_em:
+          type: [string, "null"]
+          format: date-time
+          description: até quando a posse vale sem heartbeat; nulo quando não há dono
         ultima_mensagem_em: { type: [string, "null"], format: date-time }
         aguardando_desde: { type: [string, "null"], format: date-time }
+    PosseDeOutro:
+      description: >-
+        O `409` das ações de posse: o Problem, com quem tem a posse quando é alguém da inbox.
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          properties:
+            dono:
+              type: [object, "null"]
+              required: [id, email]
+              properties:
+                id: { type: string, format: uuid }
+                email: { type: string, format: email }
     Pagination:
       type: object
       required: [page, per_page, total]

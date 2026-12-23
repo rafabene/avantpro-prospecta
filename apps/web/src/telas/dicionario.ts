@@ -43,6 +43,10 @@ export const ROTULO_DA_ACAO: Record<string, string> = {
   message_edited: "Mensagem editada pelo contato",
   message_revoked: "Mensagem apagada pelo contato",
   message_reacted: "Reação do contato",
+  conversation_claimed: "Conversa assumida",
+  conversation_released: "Conversa liberada",
+  // Sem ator: quem devolve à fila é a varredura, e o detalhe diz de quem era a posse.
+  conversation_claim_expired: "Posse da conversa expirada",
 };
 
 /** As ações do filtro, em ordem alfabética do rótulo. */
@@ -58,7 +62,7 @@ export function rotuloDaAcao(codigo: string): string {
  * (`alvo_email`); os demais são referência técnica — um caminho pedido, o número da escola ou
  * a mensagem —, e o prefixo diz qual, para o id não aparecer solto.
  */
-const TIPO_DO_ALVO: Record<string, "caminho" | "numero" | "mensagem" | "conta"> = {
+const TIPO_DO_ALVO: Record<string, "caminho" | "numero" | "mensagem" | "conta" | "conversa"> = {
   forbidden: "caminho",
   forbidden_csrf: "caminho",
   forbidden_origin: "caminho",
@@ -70,6 +74,9 @@ const TIPO_DO_ALVO: Record<string, "caminho" | "numero" | "mensagem" | "conta"> 
   message_revoked: "mensagem",
   message_reacted: "mensagem",
   login_failed: "conta",
+  conversation_claimed: "conversa",
+  conversation_released: "conversa",
+  conversation_claim_expired: "conversa",
 };
 
 const PREFIXO_DO_ALVO: Record<string, string> = {
@@ -77,6 +84,7 @@ const PREFIXO_DO_ALVO: Record<string, string> = {
   numero: "número",
   mensagem: "mensagem",
   conta: "conta",
+  conversa: "conversa",
 };
 
 /** rotuloDoAlvo diz **sobre o que** o ato foi: o e-mail do usuário, ou a referência rotulada. */

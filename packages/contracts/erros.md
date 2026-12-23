@@ -27,8 +27,9 @@ O que **esta** tabela decide: o `code`, o status HTTP e se vale tentar de novo. 
 
 | Código | HTTP | Retry | Quando | Do provedor |
 | --- | --- | --- | --- | --- |
-| `POSSE_DE_OUTRO` | 409 | não | outro atendente assumiu a conversa | — |
-| `CONVERSA_ENCERRADA` | 409 | não | envio em conversa encerrada | — |
+| `POSSE_DE_OUTRO` | 409 | não | outro atendente assumiu a conversa, ou ela está com o bot | — |
+| `SEM_POSSE` | 409 | não | liberar ou renovar a posse de conversa que ninguém tem — a posse expirou | — |
+| `CONVERSA_ENCERRADA` | 409 | não | assumir ou enviar em conversa encerrada | — |
 | `JANELA_FECHADA` | 409 | não | fora da janela de 24h — é preciso usar template | `META_OUTSIDE_24H_WINDOW`, `FLOW_WINDOW_CLOSED`, `SERVICE_WINDOW_CLOSED` |
 | `TEMPLATE_NAO_APROVADO` | 422 | não | template sem aprovação do provedor | `META_TEMPLATE_NOT_APPROVED` |
 | `OPT_OUT_ATIVO` | 409 | não | contato pediu para não receber | — |

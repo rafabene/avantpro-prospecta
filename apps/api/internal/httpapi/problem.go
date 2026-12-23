@@ -51,6 +51,7 @@ var titulos = map[string]string{
 	"IDEMPOTENCY_CONFLICT":       "Conflito",
 	"JOB_ALREADY_RUN":            "Conflito",
 	"POSSE_DE_OUTRO":             "Conflito",
+	"SEM_POSSE":                  "Conflito",
 	"CONVERSA_ENCERRADA":         "Conflito",
 	"JANELA_FECHADA":             "Conflito",
 	"OPT_OUT_ATIVO":              "Conflito",
