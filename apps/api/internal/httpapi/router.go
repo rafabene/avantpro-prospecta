@@ -48,7 +48,7 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db Banco, canal *Canal) *ec
 	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
 		AllowOrigins:     []string{cfg.CORSOrigin},
 		AllowMethods:     []string{http.MethodGet, http.MethodPost, http.MethodPatch, http.MethodPut, http.MethodDelete},
-		AllowHeaders:     []string{"Content-Type", "X-CSRF-Token", "X-Request-Id"},
+		AllowHeaders:     []string{"Content-Type", "X-CSRF-Token", "X-Request-Id", "Idempotency-Key"},
 		ExposeHeaders:    []string{"Retry-After"},
 		AllowCredentials: true,
 	}))
@@ -67,6 +67,9 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db Banco, canal *Canal) *ec
 
 	if canal != nil && canal.Janela != nil {
 		authn.janela = canal.Janela
+	}
+	if canal != nil && canal.Envio != nil {
+		authn.envio = canal.Envio
 	}
 
 	registrarRotas(e, authn, cfg, tabelaDeRotas(cfg, log, db, authn, canal))
@@ -162,6 +165,10 @@ func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authen
 		{
 			metodo: http.MethodGet, caminho: "/api/v1/conversas/:id/mensagens", handler: authn.listConversationMessages,
 			acesso: acessoPorPapel, papeis: []role{roleAdmin, roleAtendente}, // a thread é de quem atende (ADR-018)
+		},
+		{
+			metodo: http.MethodPost, caminho: "/api/v1/conversas/:id/mensagens", handler: authn.sendConversationMessage,
+			acesso: acessoPorPapel, papeis: []role{roleAdmin, roleAtendente}, // só o dono envia, e dono é quem pode assumir (ADR-018)
 		},
 		{
 			metodo: http.MethodPost, caminho: "/api/v1/conversas/:id/assumir", handler: authn.claimConversation,

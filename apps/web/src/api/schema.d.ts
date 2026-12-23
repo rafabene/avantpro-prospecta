@@ -275,7 +275,11 @@ export interface paths {
          */
         get: operations["listConversationMessages"];
         put?: never;
-        post?: never;
+        /**
+         * O dono da conversa envia texto livre
+         * @description Só o dono atual envia (ADR-005), e só com a janela de 24h aberta: fora dela, a recusa vem antes de chamar o canal. A mensagem sai com `origem = api`, o autor é quem enviou e o status é `pendente` até a primeira entrega. Repetir com a mesma `Idempotency-Key` devolve a mesma mensagem, sem enviar de novo; enquanto o primeiro pedido espera o canal, o segundo espera com ele. Se o canal recusa, nada fica na thread, e a mesma chave pode ser usada de novo.
+         */
+        post: operations["sendConversationMessage"];
         delete?: never;
         options?: never;
         head?: never;
@@ -486,8 +490,14 @@ export interface components {
          * @enum {string}
          */
         OrigemDaMensagem: "app" | "api";
-        /** @enum {string} */
-        StatusDaMensagem: "enviada" | "entregue" | "lida" | "falhou" | "cancelada";
+        /**
+         * @description `pendente` é o envio nosso aceito pelo canal, antes da primeira entrega
+         * @enum {string}
+         */
+        StatusDaMensagem: "pendente" | "enviada" | "entregue" | "lida" | "falhou" | "cancelada";
+        EnvioDeMensagem: {
+            texto: string;
+        };
         Mensagem: {
             /** Format: uuid */
             id: string;
@@ -1040,6 +1050,58 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+        };
+    };
+    sendConversationMessage: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description gerada pela tela a cada mensagem composta; o duplo clique repete a mesma */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: components["parameters"]["ConversaId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnvioDeMensagem"];
+            };
+        };
+        responses: {
+            /** @description Aceita pelo canal; também a resposta da repetição com a mesma chave */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Mensagem"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            /** @description `POSSE_DE_OUTRO` (com o `dono`), `SEM_POSSE`, `CONVERSA_ENCERRADA`, `JANELA_FECHADA` ou `IDEMPOTENCY_CONFLICT` (a mesma chave com outro texto) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PosseDeOutro"];
+                };
+            };
+            422: components["responses"]["Problem"];
+            /** @description `CHANNEL_UNAVAILABLE` ou `PROVIDER_UNAVAILABLE`: nada foi enviado */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     claimConversation: {

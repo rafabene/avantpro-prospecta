@@ -28,7 +28,7 @@ O que **esta** tabela decide: o `code`, o status HTTP e se vale tentar de novo. 
 | Código | HTTP | Retry | Quando | Do provedor |
 | --- | --- | --- | --- | --- |
 | `POSSE_DE_OUTRO` | 409 | não | outro atendente assumiu a conversa, ou ela está com o bot | — |
-| `SEM_POSSE` | 409 | não | liberar ou renovar a posse de conversa que ninguém tem — a posse expirou | — |
+| `SEM_POSSE` | 409 | não | liberar, renovar ou enviar em conversa que ninguém tem — a posse expirou ou não foi assumida | — |
 | `CONVERSA_ENCERRADA` | 409 | não | assumir ou enviar em conversa encerrada | — |
 | `JANELA_FECHADA` | 409 | não | fora da janela de 24h — é preciso usar template | `META_OUTSIDE_24H_WINDOW`, `FLOW_WINDOW_CLOSED`, `SERVICE_WINDOW_CLOSED` |
 | `TEMPLATE_NAO_APROVADO` | 422 | não | template sem aprovação do provedor | `META_TEMPLATE_NOT_APPROVED` |
@@ -58,8 +58,8 @@ O que **esta** tabela decide: o `code`, o status HTTP e se vale tentar de novo. 
 
 | Código | HTTP | Retry | Quando | Do provedor |
 | --- | --- | --- | --- | --- |
-| `CHANNEL_UNAVAILABLE` | 503 | sim | número desconectado | `number.disconnected` |
-| `PROVIDER_UNAVAILABLE` | 503 | sim | timeout ou 5xx do provedor | `timeout`, `5xx` |
+| `CHANNEL_UNAVAILABLE` | 503 | sim | número desconectado, ou canal não ligado | `number.disconnected`, `WHATSAPP_INSTANCE_NOT_CONNECTED`, `NUMBER_NOT_FOUND_REMOVED` |
+| `PROVIDER_UNAVAILABLE` | 503 | sim | timeout ou 5xx do provedor; também a recusa definitiva sem tradução, que vai para o log | `timeout`, `5xx` |
 | `INVALID_SIGNATURE` | 401 | não | assinatura do webhook não confere | — |
 | `MEDIA_UNREACHABLE` | 422 | não | download falhou ou o tipo não é permitido | — |
 

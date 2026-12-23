@@ -408,6 +408,56 @@ paths:
           $ref: "#/components/responses/Problem"
         "404":
           $ref: "#/components/responses/Problem"
+    post:
+      operationId: sendConversationMessage
+      summary: O dono da conversa envia texto livre
+      description: >-
+        Só o dono atual envia (ADR-005), e só com a janela de 24h aberta: fora dela, a recusa vem
+        antes de chamar o canal. A mensagem sai com `origem = api`, o autor é quem enviou e o
+        status é `pendente` até a primeira entrega. Repetir com a mesma `Idempotency-Key` devolve
+        a mesma mensagem, sem enviar de novo; enquanto o primeiro pedido espera o canal, o
+        segundo espera com ele. Se o canal recusa, nada fica na thread, e a mesma chave pode ser
+        usada de novo.
+      parameters:
+        - $ref: "#/components/parameters/ConversaId"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: gerada pela tela a cada mensagem composta; o duplo clique repete a mesma
+          schema: { type: string, minLength: 1, maxLength: 255 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EnvioDeMensagem" }
+      responses:
+        "201":
+          description: Aceita pelo canal; também a resposta da repetição com a mesma chave
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Mensagem" }
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          description: >-
+            `POSSE_DE_OUTRO` (com o `dono`), `SEM_POSSE`, `CONVERSA_ENCERRADA`, `JANELA_FECHADA`
+            ou `IDEMPOTENCY_CONFLICT` (a mesma chave com outro texto)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/PosseDeOutro" }
+        "422":
+          $ref: "#/components/responses/Problem"
+        "503":
+          description: "`CHANNEL_UNAVAILABLE` ou `PROVIDER_UNAVAILABLE`: nada foi enviado"
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
   /api/v1/conversas/{id}/assumir:
     post:
       operationId: claimConversation
@@ -693,7 +743,14 @@ components:
         `app` é o atendente no WhatsApp Business app; `api` é o envio pela inbox ou pelo bot (ADR-005)
     StatusDaMensagem:
       type: string
-      enum: [enviada, entregue, lida, falhou, cancelada]
+      enum: [pendente, enviada, entregue, lida, falhou, cancelada]
+      description: "`pendente` é o envio nosso aceito pelo canal, antes da primeira entrega"
+    EnvioDeMensagem:
+      type: object
+      required: [texto]
+      additionalProperties: false
+      properties:
+        texto: { type: string, minLength: 1, maxLength: 4096 }
     Mensagem:
       type: object
       required:

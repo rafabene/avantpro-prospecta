@@ -153,7 +153,10 @@ type statusDaMeta struct {
 	Status      string `json:"status"`
 	Timestamp   string `json:"timestamp"`
 	RecipientID string `json:"recipient_id"`
-	Errors      []struct {
+	// BizOpaqueCallbackData é o `id` do aceite do envio, que o provedor manda à Meta e ela
+	// devolve em cada status.
+	BizOpaqueCallbackData string `json:"biz_opaque_callback_data"`
+	Errors                []struct {
 		Code  int    `json:"code"`
 		Title string `json:"title"`
 	} `json:"errors"`
@@ -435,10 +438,11 @@ func escolhaDoContato(conteudo conteudoDaMeta) *whatsapp.Escolha {
 
 func statusDeEnvio(bruto statusDaMeta, recebidoEm time.Time) whatsapp.StatusDeEnvio {
 	status := whatsapp.StatusDeEnvio{
-		ID:      bruto.ID,
-		Status:  bruto.Status,
-		Destino: e164(bruto.RecipientID),
-		Quando:  instanteDaMeta(bruto.Timestamp, recebidoEm),
+		ID:         bruto.ID,
+		InternalID: bruto.BizOpaqueCallbackData,
+		Status:     bruto.Status,
+		Destino:    e164(bruto.RecipientID),
+		Quando:     instanteDaMeta(bruto.Timestamp, recebidoEm),
 	}
 	if len(bruto.Errors) > 0 {
 		status.ErroCodigo = strconv.Itoa(bruto.Errors[0].Code)

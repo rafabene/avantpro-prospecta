@@ -29,6 +29,7 @@ type Conversas interface {
 	AssumirConversa(ctx context.Context, id string, ttl time.Duration, autor store.AuditEvent) (store.Conversa, error)
 	RenovarPosse(ctx context.Context, id, atorID string, ttl time.Duration) (store.Conversa, error)
 	LiberarConversa(ctx context.Context, id string, autor store.AuditEvent) (store.Conversa, error)
+	EnviarTexto(ctx context.Context, envio store.EnvioDeTexto, despachar store.Despacho) (store.Mensagem, bool, error)
 }
 
 // ConsultaDeJanela é o que a inbox pergunta ao canal sobre a janela de mensagem livre. O
@@ -114,14 +115,7 @@ func (a *authenticator) janelaDa(ctx context.Context, conversa store.Conversa) w
 	if err == nil && !capacidades.Janela {
 		return whatsapp.Janela{Aberta: true}
 	}
-	destino := whatsapp.Destino{}
-	if conversa.Contato.Telefone != nil {
-		destino.Telefone = *conversa.Contato.Telefone
-	}
-	if conversa.Contato.BSUID != nil {
-		destino.BSUID = *conversa.Contato.BSUID
-	}
-	janela, err := a.janela.JanelaAberta(ctx, destino, ultimaEntrada)
+	janela, err := a.janela.JanelaAberta(ctx, destinoDa(conversa), ultimaEntrada)
 	if err != nil {
 		// A queda do provedor o adaptador já resolve com a regra local; o que chega aqui é recusa
 		// nossa (credencial, destino), que não pode passar em silêncio.

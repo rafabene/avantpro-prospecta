@@ -13,6 +13,7 @@
           "status": "delivered",
           "timestamp": "1792756900",
           "recipient_id": "5511999999999",
+          "biz_opaque_callback_data": "msg_abc",
           "conversation": { "id": "conv_1", "expiration_timestamp": "1792843200" }
         }]
       }

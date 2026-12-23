@@ -19,6 +19,8 @@ type Canal struct {
 	Processador whatsapp.Processador
 	// Janela responde se a conversa aceita texto livre agora (ADR-017).
 	Janela ConsultaDeJanela
+	// Envio manda a mensagem que o atendente escreveu na inbox.
+	Envio EnvioDoCanal
 }
 
 // limiteDaEntrega é o teto do corpo desta rota. Ela é pública, então o teto é defesa: corpo

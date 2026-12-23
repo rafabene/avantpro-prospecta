@@ -13,6 +13,7 @@ import (
 
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/api"
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/store"
+	"github.com/rafabene/avantpro-prospecta/apps/api/internal/whatsapp"
 )
 
 type paginaDeMensagens struct {
@@ -140,6 +141,15 @@ func recursoDaMensagem(m store.Mensagem) api.Mensagem {
 	if m.Status != nil {
 		if status, ok := statusDaMensagem[*m.Status]; ok {
 			recurso.Status = &status
+		}
+	} else if m.Direcao == "saida" && m.Origem != nil && *m.Origem == whatsapp.OrigemAPI {
+		// O envio nosso aceito pelo canal, antes da primeira entrega.
+		pendente := api.Pendente
+		recurso.Status = &pendente
+	}
+	if m.AutorID != nil && m.AutorEmail != nil {
+		recurso.Autor = &api.UsuarioDaMensagem{
+			Id: openapi_types.UUID(uuid.MustParse(*m.AutorID)), Email: openapi_types.Email(*m.AutorEmail),
 		}
 	}
 	if m.RespondeA != nil {
