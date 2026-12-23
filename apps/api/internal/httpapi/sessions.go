@@ -68,9 +68,12 @@ type authenticator struct {
 	envio EnvioDoCanal
 	// templates é o catálogo do canal; nulo sem canal ligado, e aí o catálogo responde `503`.
 	templates CatalogoDoCanal
-	throttle  *auth.LoginThrottle
-	duration  time.Duration
-	logger    *slog.Logger
+	// eventos é o que o SSE lê; avisos acorda os streams (nil: o stream confere só no pulso).
+	eventos  Eventos
+	avisos   *Avisos
+	throttle *auth.LoginThrottle
+	duration time.Duration
+	logger   *slog.Logger
 	// origemPermitida é a allowlist de um valor só: a origem do front (ADR-018).
 	origemPermitida string
 }

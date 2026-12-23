@@ -249,3 +249,29 @@ func TestRevokeAndRevokeAllForUser(t *testing.T) {
 		t.Fatalf("other user's session must remain: %v", err)
 	}
 }
+
+// Check confere sem renovar: a conexão aberta não é atividade, e a sessão ociosa expira mesmo
+// com o SSE conferindo a cada pulso.
+func TestCheckNaoRenovaAOciosidade(t *testing.T) {
+	repo := newMemoryRepo()
+	now, clock := fakeClock(time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
+	service := NewSessionService(repo, 30*time.Minute, 168*time.Hour, clock)
+
+	token, _, err := service.Create(context.Background(), "usuario-1", "atendente", false)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	*now = now.Add(20 * time.Minute)
+	session, err := service.Check(context.Background(), token)
+	if err != nil || session.Role != "atendente" {
+		t.Fatalf("20 min ainda vale: %+v %v", session, err)
+	}
+
+	*now = now.Add(20 * time.Minute)
+	if _, err := service.Check(context.Background(), token); !errors.Is(err, ErrExpiredSession) {
+		t.Fatalf("40 min sem atividade expira, mesmo conferida aos 20: %v", err)
+	}
+	if _, err := service.Check(context.Background(), "outro"); !errors.Is(err, ErrInvalidSession) {
+		t.Fatalf("token desconhecido: %v", err)
+	}
+}

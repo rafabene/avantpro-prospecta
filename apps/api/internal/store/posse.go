@@ -195,6 +195,9 @@ func (p *Postgres) AssumirConversa(ctx context.Context, id string, ttl time.Dura
 		}); err != nil {
 			return Conversa{}, err
 		}
+		if err := registrarEvento(ctx, tx, EventoConversaPosse, id); err != nil {
+			return Conversa{}, err
+		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -274,6 +277,9 @@ func (p *Postgres) LiberarConversa(ctx context.Context, id string, autor AuditEv
 	}); err != nil {
 		return Conversa{}, err
 	}
+	if err := registrarEvento(ctx, tx, EventoConversaPosse, id); err != nil {
+		return Conversa{}, err
+	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return Conversa{}, fmt.Errorf("commit: %w", err)
@@ -313,6 +319,9 @@ func (p *Postgres) EncerrarConversa(ctx context.Context, id string, autor AuditE
 	if err := registrarAuditoria(ctx, tx, AuditEvent{
 		AtorID: autor.AtorID, Acao: ActionConversationClosed, Alvo: id, RequestID: autor.RequestID,
 	}); err != nil {
+		return Conversa{}, err
+	}
+	if err := registrarEvento(ctx, tx, EventoConversaEncerrada, id); err != nil {
 		return Conversa{}, err
 	}
 
@@ -362,12 +371,17 @@ func (p *Postgres) ExpirarPosses(ctx context.Context) (int, error) {
 		return 0, fmt.Errorf("expirar posses: %w", err)
 	}
 
+	var avisos eventos
 	for _, e := range expiradas {
 		if err := registrarAuditoria(ctx, tx, AuditEvent{
 			Acao: ActionConversationClaimExpired, Alvo: e.conversa, Motivo: e.dono,
 		}); err != nil {
 			return 0, err
 		}
+		avisos.add(EventoConversaPosse, e.conversa)
+	}
+	if err := registrarEventos(ctx, tx, avisos); err != nil {
+		return 0, err
 	}
 
 	if err := tx.Commit(ctx); err != nil {

@@ -47,7 +47,7 @@ func (f *processadorFalso) Processar(_ context.Context, evento whatsapp.Evento) 
 func routerDoWebhook(t *testing.T, bank Banco, canal *Canal) http.Handler {
 	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return NewRouter(&config.Config{CORSOrigin: "http://localhost:5173"}, log, bank, canal)
+	return NewRouter(&config.Config{CORSOrigin: "http://localhost:5173"}, log, bank, canal, nil)
 }
 
 // entregar faz o POST como o provedor faz: corpo cru e a assinatura no cabeçalho.

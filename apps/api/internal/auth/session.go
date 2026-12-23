@@ -124,6 +124,20 @@ func (s *SessionService) Resolve(ctx context.Context, token string) (Session, er
 	return session, nil
 }
 
+// Check valida o token **sem** renovar a ociosidade: é a conferência de quem mantém uma conexão
+// aberta, como o SSE. Conexão aberta não é atividade — senão a aba esquecida nunca deixaria a
+// sessão expirar. O papel e o `active` vêm do usuário, então a mudança vale na hora.
+func (s *SessionService) Check(ctx context.Context, token string) (Session, error) {
+	session, err := s.lookup(ctx, token)
+	if err != nil {
+		return Session{}, err
+	}
+	if s.expired(session, s.now().UTC()) {
+		return Session{}, ErrExpiredSession
+	}
+	return session, nil
+}
+
 // Rotate troca o id, o token e o CSRF da sessão mantendo criação e limite absoluto
 // originais. O token antigo para de funcionar na hora, e o CSRF antigo junto.
 func (s *SessionService) Rotate(ctx context.Context, token string) (string, string, error) {

@@ -30,11 +30,13 @@ type Banco interface {
 	Auditoria
 	CanalEstado
 	Conversas
+	Eventos
 	auth.SessionRepository
 }
 
-// NewRouter devolve o Echo configurado.
-func NewRouter(cfg *config.Config, log *slog.Logger, db Banco, canal *Canal) *echo.Echo {
+// NewRouter devolve o Echo configurado. `avisos` acorda o tempo real quando há evento novo; sem
+// ele, o SSE confere o banco só no pulso.
+func NewRouter(cfg *config.Config, log *slog.Logger, db Banco, canal *Canal, avisos *Avisos) *echo.Echo {
 	e := echo.New()
 	e.HideBanner = true
 	e.HidePort = true
@@ -58,6 +60,8 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db Banco, canal *Canal) *ec
 		users:           db,
 		audit:           db,
 		conversas:       db,
+		eventos:         db,
+		avisos:          avisos,
 		sessions:        auth.NewSessionService(db, cfg.SessionIdleTTL, cfg.SessionAbsoluteTTL, nil),
 		throttle:        auth.NewLoginThrottle(auth.DefaultLoginPolicy(), nil),
 		duration:        cfg.SessionAbsoluteTTL,
@@ -188,6 +192,10 @@ func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authen
 		{
 			metodo: http.MethodPost, caminho: "/api/v1/conversas/:id/liberar", handler: authn.releaseConversation,
 			acesso: acessoPorPapel, papeis: []role{roleAdmin, roleAtendente}, // só o dono libera, e dono é quem pode assumir (ADR-018)
+		},
+		{
+			metodo: http.MethodGet, caminho: "/api/v1/eventos", handler: authn.streamEvents,
+			acesso: acessoPorPapel, papeis: papeisDoTempoReal, // todo evento é de conversa, e conversa é de quem atende (ADR-018)
 		},
 		{
 			metodo: http.MethodPost, caminho: "/api/v1/conversas/:id/encerrar", handler: authn.closeConversation,

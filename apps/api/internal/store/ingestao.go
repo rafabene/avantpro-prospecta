@@ -32,13 +32,14 @@ func (p *Postgres) IngerirEvento(ctx context.Context, evento whatsapp.Evento) er
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	var avisos eventos
 	for _, mensagem := range evento.Mensagens {
-		if err := ingerirMensagem(ctx, tx, mensagem, evento.RecebidoEm); err != nil {
+		if err := ingerirMensagem(ctx, tx, mensagem, evento.RecebidoEm, &avisos); err != nil {
 			return err
 		}
 	}
 	for _, eco := range evento.Ecos {
-		if err := ingerirEco(ctx, tx, eco, evento.RecebidoEm); err != nil {
+		if err := ingerirEco(ctx, tx, eco, evento.RecebidoEm, &avisos); err != nil {
 			return err
 		}
 	}
@@ -48,14 +49,17 @@ func (p *Postgres) IngerirEvento(ctx context.Context, evento whatsapp.Evento) er
 		}
 	}
 	for _, alteracao := range evento.Alteracoes {
-		if err := ingerirAlteracao(ctx, tx, alteracao, evento.RecebidoEm); err != nil {
+		if err := ingerirAlteracao(ctx, tx, alteracao, evento.RecebidoEm, &avisos); err != nil {
 			return err
 		}
 	}
 	for _, status := range evento.Statuses {
-		if err := atualizarStatus(ctx, tx, status); err != nil {
+		if err := atualizarStatus(ctx, tx, status, &avisos); err != nil {
 			return err
 		}
+	}
+	if err := registrarEventos(ctx, tx, avisos); err != nil {
+		return err
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -75,7 +79,7 @@ const (
 // aqui que volta a ser `bot`.
 const estadoDeQuemChega = estadoAguardandoHumano
 
-func ingerirMensagem(ctx context.Context, tx pgx.Tx, mensagem whatsapp.MensagemRecebida, recebidoEm time.Time) error {
+func ingerirMensagem(ctx context.Context, tx pgx.Tx, mensagem whatsapp.MensagemRecebida, recebidoEm time.Time, avisos *eventos) error {
 	contatoID, err := upsertContato(ctx, tx, mensagem.De)
 	if err != nil {
 		return err
@@ -140,6 +144,7 @@ func ingerirMensagem(ctx context.Context, tx pgx.Tx, mensagem whatsapp.MensagemR
 	if err != nil {
 		return fmt.Errorf("atualizar a conversa: %w", err)
 	}
+	avisos.add(EventoConversaMensagem, conversaID)
 	return nil
 }
 
@@ -151,7 +156,7 @@ func ingerirMensagem(ctx context.Context, tx pgx.Tx, mensagem whatsapp.MensagemR
 // com `origem = api`, quem a escreve é a porta de envio, e o `on conflict` não deixa a entrega
 // repetida passar. É a **origem** que separa "o atendente respondeu" de "nós respondemos" — e não
 // a direção, que é `saida` nos dois casos.
-func ingerirEco(ctx context.Context, tx pgx.Tx, eco whatsapp.Eco, recebidoEm time.Time) error {
+func ingerirEco(ctx context.Context, tx pgx.Tx, eco whatsapp.Eco, recebidoEm time.Time, avisos *eventos) error {
 	contatoID, err := upsertContato(ctx, tx, eco.Para)
 	if err != nil {
 		return err
@@ -207,6 +212,7 @@ func ingerirEco(ctx context.Context, tx pgx.Tx, eco whatsapp.Eco, recebidoEm tim
 		update conversa set estado = $2, updated_at = now() where id = $1`, conversaID, estadoHumano); err != nil {
 		return fmt.Errorf("assumir a conversa: %w", err)
 	}
+	avisos.add(EventoConversaMensagem, conversaID)
 	return nil
 }
 
@@ -287,7 +293,7 @@ func conversaAberta(ctx context.Context, tx pgx.Tx, contatoID, estado string, de
 //
 // `failed` é aceito antes de `delivered`, porque depois disso a mensagem chegou; zero linhas
 // afetadas significa mensagem que não é nossa, ou estado que não caminha.
-func atualizarStatus(ctx context.Context, tx pgx.Tx, status whatsapp.StatusDeEnvio) error {
+func atualizarStatus(ctx context.Context, tx pgx.Tx, status whatsapp.StatusDeEnvio, avisos *eventos) error {
 	if status.InternalID != "" {
 		if _, err := tx.Exec(ctx, `
 			update mensagem set wamid = $2
@@ -295,7 +301,8 @@ func atualizarStatus(ctx context.Context, tx pgx.Tx, status whatsapp.StatusDeEnv
 			return fmt.Errorf("gravar o wamid do envio: %w", err)
 		}
 	}
-	_, err := tx.Exec(ctx, `
+	var conversaID string
+	err := tx.QueryRow(ctx, `
 		update mensagem
 		set status = $2
 		where wamid = $1
@@ -303,10 +310,16 @@ func atualizarStatus(ctx context.Context, tx pgx.Tx, status whatsapp.StatusDeEnv
 		    status is null
 		    or (status in ('sent', 'delivered') and $2 = 'read')
 		    or (status = 'sent' and $2 in ('delivered', 'failed'))
-		  )`, status.ID, status.Status)
+		  )
+		returning conversa_id`, status.ID, status.Status).Scan(&conversaID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Mensagem que não temos, ou status que não anda para frente: nada mudou na thread.
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("atualizar status: %w", err)
 	}
+	avisos.add(EventoConversaMensagem, conversaID)
 	return nil
 }
 
