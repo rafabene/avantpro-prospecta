@@ -371,6 +371,45 @@ func TestListAuditResolveOAlvoQueEUsuario(t *testing.T) {
 	}
 }
 
+// A expiração da posse não tem ator, e o motivo guarda o id de quem a tinha: a leitura o
+// resolve para o e-mail. O motivo que não é usuário segue sem e-mail.
+func TestListAuditResolveODonoDaPosseExpirada(t *testing.T) {
+	bank := bankWithRole(t, "admin")
+	dono := "00000000-0000-4000-8000-0000000000a1"
+	bank.byID = map[string]store.User{
+		dono: {ID: dono, Email: "ana@escola.test", Role: "atendente", Active: true},
+	}
+	h := routerForTest(t, nil, sessionConfig(), bank)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
+
+	bank.mu.Lock()
+	bank.auditoria = []store.AuditEvent{
+		{Acao: store.ActionConversationClaimExpired, Alvo: "0190a000-0000-7000-8000-000000000001", Motivo: dono},
+		{AtorID: bank.user.ID, Acao: store.ActionUserRoleChanged, Alvo: dono, Motivo: "atendente → admin"},
+	}
+	bank.mu.Unlock()
+
+	rec := login.enviar(h, http.MethodGet, "/api/v1/auditoria", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("esperava 200, veio %d (%s)", rec.Code, rec.Body.String())
+	}
+	var resposta listaResposta[api.AuditEntry]
+	if err := json.Unmarshal(rec.Body.Bytes(), &resposta); err != nil {
+		t.Fatalf("resposta inválida: %v (%s)", err, rec.Body.String())
+	}
+	porAcao := map[string]api.AuditEntry{}
+	for _, e := range resposta.Data {
+		porAcao[e.Action] = e
+	}
+	expirada := porAcao[store.ActionConversationClaimExpired]
+	if expirada.MotivoEmail == nil || *expirada.MotivoEmail != "ana@escola.test" || expirada.Reason != dono {
+		t.Fatalf("o dono da posse expirada deveria vir resolvido: %+v", expirada)
+	}
+	if troca := porAcao[store.ActionUserRoleChanged]; troca.MotivoEmail != nil {
+		t.Fatalf("motivo que não é usuário não tem e-mail: %+v", troca)
+	}
+}
+
 func TestListAuditComAtorInvalidoResponde400(t *testing.T) {
 	bank := bankWithRole(t, "admin")
 	h := routerForTest(t, nil, sessionConfig(), bank)

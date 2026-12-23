@@ -130,7 +130,7 @@ function TabelaDaTrilha({
             <td className="border-b border-neutral-900 py-2">{rotuloDoAlvo(e.action, e.alvo_email, e.target)}</td>
             {/* O detalhe é o que a linha não diz sozinha: a troca de papel, a reação do contato,
                 e — no número — o evento do próprio provedor, que vem no vocabulário dele. */}
-            <td className="border-b border-neutral-900 py-2">{rotuloDoDetalhe(e.reason)}</td>
+            <td className="border-b border-neutral-900 py-2">{rotuloDoDetalhe(e.reason, e.motivo_email)}</td>
           </tr>
         ))}
       </tbody>

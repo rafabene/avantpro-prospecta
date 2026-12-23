@@ -113,11 +113,15 @@ const ROTULO_DO_DETALHE: Record<string, string> = {
 };
 
 /**
- * rotuloDoDetalhe é o "Detalhe" da trilha: o que a linha não diz sozinha. Três formas chegam
- * aqui — código nosso (a reação), a troca de papel (`papel → papel`) e o evento do provedor
+ * rotuloDoDetalhe é o "Detalhe" da trilha: o que a linha não diz sozinha. Quatro formas chegam
+ * aqui — o usuário que o detalhe guarda pelo id (quem tinha a posse expirada), que vem resolvido
+ * no e-mail; código nosso (a reação); a troca de papel (`papel → papel`); e o evento do provedor
  * (vocabulário dele, que fica como veio). O vazio é travessão: não há detalhe, e não é falha.
  */
-export function rotuloDoDetalhe(detalhe: string): string {
+export function rotuloDoDetalhe(detalhe: string, detalheEmail?: string | null): string {
+  if (detalheEmail) {
+    return detalheEmail;
+  }
   if (!detalhe) {
     return "—";
   }

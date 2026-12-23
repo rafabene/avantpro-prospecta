@@ -407,6 +407,7 @@ func (f *fakeBanco) ListAudit(_ context.Context, filtro store.AuditFiltro) ([]st
 		if email := emailDoUsuario(e.Alvo); email != nil {
 			entrada.AlvoEmail = email
 		}
+		entrada.MotivoEmail = emailDoUsuario(e.Motivo)
 		if e.AtorID != "" {
 			id := e.AtorID
 			entrada.AtorID = &id

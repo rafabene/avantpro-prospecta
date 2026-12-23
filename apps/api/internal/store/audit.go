@@ -97,10 +97,13 @@ type AuditEntry struct {
 	AtorID    *string
 	AtorEmail *string
 	AlvoEmail *string
-	Acao      string
-	Alvo      string
-	Motivo    string
-	CriadoEm  time.Time
+	// MotivoEmail resolve o motivo que é id de usuário: a expiração da posse não tem ator, e é
+	// o motivo que diz de quem a conversa saiu.
+	MotivoEmail *string
+	Acao        string
+	Alvo        string
+	Motivo      string
+	CriadoEm    time.Time
 }
 
 // AuditFiltro recorta a leitura. Campo vazio não filtra.
@@ -132,12 +135,14 @@ func (p *Postgres) ListAudit(ctx context.Context, f AuditFiltro) ([]AuditEntry, 
 
 	// O id desempata: dois eventos no mesmo milissegundo mantêm ordem estável entre páginas.
 	// O alvo pode ser um id de usuário (criar, desativar, reativar, trocar papel) ou um valor
-	// técnico (caminho, número, wamid); o join resolve o primeiro caso e deixa o resto nulo.
+	// técnico (caminho, número, wamid); o join resolve o primeiro caso e deixa o resto nulo. O
+	// motivo segue a mesma regra: na expiração da posse, é o id de quem a tinha.
 	consulta := fmt.Sprintf(`
-		select a.id, a.actor_id, u.email, alvo.email, a.action, a.target, a.reason, a.created_at
+		select a.id, a.actor_id, u.email, alvo.email, motivo.email, a.action, a.target, a.reason, a.created_at
 		from audit_log a
 		left join app_user u on u.id = a.actor_id
 		left join app_user alvo on alvo.id::text = a.target
+		left join app_user motivo on motivo.id::text = a.reason
 		%s
 		order by a.created_at desc, a.id desc
 		limit $%d offset $%d`, onde, len(args)+1, len(args)+2)
@@ -152,7 +157,7 @@ func (p *Postgres) ListAudit(ctx context.Context, f AuditFiltro) ([]AuditEntry, 
 	eventos := make([]AuditEntry, 0, f.Limit)
 	for rows.Next() {
 		var e AuditEntry
-		if err := rows.Scan(&e.ID, &e.AtorID, &e.AtorEmail, &e.AlvoEmail, &e.Acao, &e.Alvo, &e.Motivo, &e.CriadoEm); err != nil {
+		if err := rows.Scan(&e.ID, &e.AtorID, &e.AtorEmail, &e.AlvoEmail, &e.MotivoEmail, &e.Acao, &e.Alvo, &e.Motivo, &e.CriadoEm); err != nil {
 			return nil, 0, fmt.Errorf("ler auditoria: %w", err)
 		}
 		eventos = append(eventos, e)
