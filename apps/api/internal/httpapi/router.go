@@ -29,6 +29,7 @@ type Banco interface {
 	Users
 	Auditoria
 	CanalEstado
+	Conversas
 	auth.SessionRepository
 }
 
@@ -56,6 +57,7 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db Banco, canal *Canal) *ec
 	authn := &authenticator{
 		users:           db,
 		audit:           db,
+		conversas:       db,
 		sessions:        auth.NewSessionService(db, cfg.SessionIdleTTL, cfg.SessionAbsoluteTTL, nil),
 		throttle:        auth.NewLoginThrottle(auth.DefaultLoginPolicy(), nil),
 		duration:        cfg.SessionAbsoluteTTL,
@@ -143,6 +145,19 @@ func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authen
 		{
 			metodo: http.MethodGet, caminho: "/api/v1/auditoria", handler: authn.listAudit,
 			acesso: acessoPorPapel, papeis: []role{roleAdmin}, // a auditoria é leitura do admin (ADR-018)
+		},
+
+		{
+			metodo: http.MethodPost, caminho: "/api/v1/conversas/:id/assumir", handler: authn.claimConversation,
+			acesso: acessoPorPapel, papeis: []role{roleAdmin, roleAtendente}, // assumir conversa é de quem atende (ADR-018)
+		},
+		{
+			metodo: http.MethodPost, caminho: "/api/v1/conversas/:id/heartbeat", handler: authn.renewConversationClaim,
+			acesso: acessoPorPapel, papeis: []role{roleAdmin, roleAtendente}, // só o dono renova, e dono é quem pode assumir (ADR-018)
+		},
+		{
+			metodo: http.MethodPost, caminho: "/api/v1/conversas/:id/liberar", handler: authn.releaseConversation,
+			acesso: acessoPorPapel, papeis: []role{roleAdmin, roleAtendente}, // só o dono libera, e dono é quem pode assumir (ADR-018)
 		},
 	}
 

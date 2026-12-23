@@ -248,8 +248,51 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Atendente assume a conversa (atômico) */
+        /**
+         * Atendente assume a conversa (atômico)
+         * @description Um dono por vez (ADR-005). Assume a conversa da fila (`aguardando_humano`) ou a que foi respondida pelo app sem dono na inbox; dois pedidos ao mesmo tempo dão um `200` e um `409`. A posse vale `posse_expira_em` e é renovada pelo heartbeat; quem já é o dono recebe `200` e a posse renovada.
+         */
         post: operations["claimConversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversas/{id}/liberar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * O dono devolve a conversa à fila
+         * @description Só o dono libera. A conversa volta a `aguardando_humano` com o início da espera que tinha: a fila é por tempo de espera, e assumir e soltar não move ninguém para o fim.
+         */
+        post: operations["releaseConversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversas/{id}/heartbeat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A tela aberta renova a posse
+         * @description Enquanto a conversa está aberta, a tela manda este aviso a cada 30 segundos, e cada um estende a posse por 2 minutos. Sem aviso até `posse_expira_em`, a conversa volta à fila sozinha. O `409` diz à tela que ela perdeu a posse.
+         */
+        post: operations["renewConversationClaim"];
         delete?: never;
         options?: never;
         head?: never;
@@ -308,12 +351,29 @@ export interface components {
             contato_id?: string;
             /** @enum {string} */
             estado: "bot" | "aguardando_humano" | "humano" | "encerrada";
-            /** Format: uuid */
+            /**
+             * Format: uuid
+             * @description quem tem a posse na inbox; nulo na fila e na conversa respondida pelo app, que é posse humana sem dono conhecido (ADR-005)
+             */
             dono_id?: string | null;
+            /**
+             * Format: date-time
+             * @description até quando a posse vale sem heartbeat; nulo quando não há dono
+             */
+            posse_expira_em?: string | null;
             /** Format: date-time */
             ultima_mensagem_em?: string | null;
             /** Format: date-time */
             aguardando_desde?: string | null;
+        };
+        /** @description O `409` das ações de posse: o Problem, com quem tem a posse quando é alguém da inbox. */
+        PosseDeOutro: components["schemas"]["Problem"] & {
+            dono?: {
+                /** Format: uuid */
+                id: string;
+                /** Format: email */
+                email: string;
+            } | null;
         };
         Pagination: {
             page: number;
@@ -418,7 +478,9 @@ export interface components {
             };
         };
     };
-    parameters: never;
+    parameters: {
+        ConversaId: string;
+    };
     requestBodies: never;
     headers: never;
     pathItems: never;
@@ -779,7 +841,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                id: components["parameters"]["ConversaId"];
             };
             cookie?: never;
         };
@@ -794,14 +856,84 @@ export interface operations {
                     "application/json": components["schemas"]["Conversa"];
                 };
             };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
-            /** @description Outro atendente já assumiu */
+            /** @description `POSSE_DE_OUTRO` (outro atendente assumiu, ou a conversa está com o bot) ou `CONVERSA_ENCERRADA` */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["PosseDeOutro"];
+                };
+            };
+        };
+    };
+    releaseConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ConversaId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Conversa de volta à fila */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversa"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            /** @description `POSSE_DE_OUTRO` (a posse é de outro) ou `SEM_POSSE` (ninguém tem a posse) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PosseDeOutro"];
+                };
+            };
+        };
+    };
+    renewConversationClaim: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ConversaId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Posse renovada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversa"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            /** @description `POSSE_DE_OUTRO` (a posse é de outro) ou `SEM_POSSE` (a posse expirou) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PosseDeOutro"];
                 };
             };
         };

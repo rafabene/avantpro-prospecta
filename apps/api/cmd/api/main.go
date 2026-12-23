@@ -108,6 +108,10 @@ func run() error {
 
 	router := httpapi.NewRouter(cfg, log, db, canal)
 
+	// A posse sem heartbeat volta à fila por aqui (ADR-005). Com mais de uma instância, cada uma
+	// varre, e o `skip locked` da expiração impede que duas devolvam a mesma conversa.
+	go varrerPosses(ctx, db, log, intervaloDaVarredura)
+
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           router,
@@ -141,4 +145,35 @@ type ingeridor struct{ banco *store.Postgres }
 
 func (i ingeridor) Processar(ctx context.Context, evento whatsapp.Evento) error {
 	return i.banco.IngerirEvento(ctx, evento)
+}
+
+// intervaloDaVarredura é de quanto em quanto a posse vencida é procurada: a conversa abandonada
+// volta à fila em até TTL + 15 segundos, e a varredura sem posse vencida é uma consulta no índice.
+const intervaloDaVarredura = 15 * time.Second
+
+// expirador é o que a varredura precisa do banco.
+type expirador interface {
+	ExpirarPosses(ctx context.Context) (int, error)
+}
+
+// varrerPosses devolve à fila, a cada intervalo, as conversas cuja posse venceu, até o processo
+// encerrar. Falha de uma rodada não para a varredura: a próxima tenta de novo, e a posse vencida
+// continua lá esperando.
+func varrerPosses(ctx context.Context, banco expirador, log *slog.Logger, intervalo time.Duration) {
+	ticker := time.NewTicker(intervalo)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			expiradas, err := banco.ExpirarPosses(ctx)
+			switch {
+			case err != nil && ctx.Err() == nil:
+				log.ErrorContext(ctx, "falha ao expirar posses de conversa", "error", err)
+			case expiradas > 0:
+				log.InfoContext(ctx, "posses de conversa expiradas", "quantidade", expiradas)
+			}
+		}
+	}
 }
