@@ -369,6 +369,45 @@ paths:
           $ref: "#/components/responses/Problem"
         "404":
           $ref: "#/components/responses/Problem"
+  /api/v1/conversas/{id}/mensagens:
+    get:
+      operationId: listConversationMessages
+      summary: Histórico de mensagens da conversa, do fim para trás
+      description: >-
+        `admin` e `atendente` (ADR-018). Sem `antes`, as mensagens mais recentes; com ele, as
+        anteriores ao cursor. Cada página vem em ordem de ocorrência, da mais antiga para a mais
+        nova. O cursor é chave, e não deslocamento: mensagem chegando no meio não repete nem pula
+        nada. Edição, exclusão e reação são estado da mensagem, e não mensagem nova (ADR-016).
+      parameters:
+        - $ref: "#/components/parameters/ConversaId"
+        - name: antes
+          in: query
+          description: o `meta.anterior` da página já lida; opaco
+          schema: { type: string }
+        - name: per_page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: Página do histórico
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Mensagem" }
+                  meta: { $ref: "#/components/schemas/PaginacaoPorCursor" }
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
   /api/v1/conversas/{id}/assumir:
     post:
       operationId: claimConversation
@@ -616,6 +655,98 @@ components:
         page: { type: integer }
         per_page: { type: integer }
         total: { type: integer }
+    PaginacaoPorCursor:
+      type: object
+      required: [per_page, anterior]
+      properties:
+        per_page: { type: integer }
+        anterior:
+          type: [string, "null"]
+          description: o cursor da página anterior, para `antes`; nulo no começo da conversa
+    UsuarioDaMensagem:
+      type: object
+      required: [id, email]
+      description: quem da equipe enviou
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+    MidiaDaMensagem:
+      type: object
+      required: [tipo, nome, legenda]
+      description: >-
+        o marcador do anexo; o conteúdo não vem aqui, e nenhum link ou id do provedor sai
+        (ADR-017, regra 2)
+      properties:
+        tipo: { type: string, enum: [imagem, video, documento, audio, voz, figurinha, outro] }
+        nome: { type: [string, "null"], description: "o nome do arquivo, quando o canal informou" }
+        legenda: { type: [string, "null"] }
+    ReacaoDaMensagem:
+      type: object
+      required: [emoji, em]
+      properties:
+        emoji: { type: string }
+        em: { type: string, format: date-time }
+    OrigemDaMensagem:
+      type: string
+      enum: [app, api]
+      description: >-
+        `app` é o atendente no WhatsApp Business app; `api` é o envio pela inbox ou pelo bot (ADR-005)
+    StatusDaMensagem:
+      type: string
+      enum: [enviada, entregue, lida, falhou, cancelada]
+    Mensagem:
+      type: object
+      required:
+        [id, direcao, origem, autor, tipo, corpo, midia, status, responde_a, ocorrida_em,
+         editada_em, apagada_em, reacao]
+      properties:
+        id: { type: string, format: uuid }
+        direcao: { type: string, enum: [entrada, saida] }
+        origem:
+          description: por onde saiu a mensagem nossa; nula na entrada
+          oneOf:
+            - $ref: "#/components/schemas/OrigemDaMensagem"
+            - type: "null"
+        autor:
+          description: quem da equipe enviou pela inbox; nulo na entrada, no eco do app e no bot
+          oneOf:
+            - $ref: "#/components/schemas/UsuarioDaMensagem"
+            - type: "null"
+        tipo:
+          type: string
+          enum:
+            [texto, imagem, video, audio, documento, figurinha, localizacao, contato, escolha,
+             nao_suportado, outro]
+          description: >-
+            `escolha` é o clique em botão ou lista; `nao_suportado` é o que o canal não soube
+            entregar; `outro`, o tipo que ainda não conhecemos
+        corpo:
+          type: [string, "null"]
+          description: o texto, ou o rótulo da escolha; nulo na mídia sem texto e na mensagem apagada
+        midia:
+          oneOf:
+            - $ref: "#/components/schemas/MidiaDaMensagem"
+            - type: "null"
+        status:
+          description: a entrega da mensagem nossa; nulo na entrada
+          oneOf:
+            - $ref: "#/components/schemas/StatusDaMensagem"
+            - type: "null"
+        responde_a:
+          type: [string, "null"]
+          format: uuid
+          description: a mensagem citada; nula quando não cita ou quando a citada é anterior ao registro
+        ocorrida_em: { type: string, format: date-time }
+        editada_em: { type: [string, "null"], format: date-time }
+        apagada_em:
+          type: [string, "null"]
+          format: date-time
+          description: quando o contato apagou; o conteúdo não volta
+        reacao:
+          description: a reação do contato; nula sem reação ou quando ele a tirou
+          oneOf:
+            - $ref: "#/components/schemas/ReacaoDaMensagem"
+            - type: "null"
     Role:
       type: string
       description: Papel fixo do usuário (ADR-018)

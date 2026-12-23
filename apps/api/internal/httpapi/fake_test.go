@@ -47,6 +47,12 @@ type fakeBanco struct {
 	// A fila: a ordem é do banco (teste de integração); o fake devolve a página e guarda o filtro.
 	fila         []store.Conversa
 	filtroDaFila *store.ConversaFiltro
+
+	// A thread: a ordem e o corte são do banco (integração); o fake devolve o que o teste pôs.
+	mensagens        []store.Mensagem
+	mensagemAnterior *store.PosicaoNaThread
+	filtroDaThread   *store.MensagemFiltro
+	conversaDaThread string
 }
 
 // chamadaDePosse é o que o handler pediu ao banco: a ação, a conversa, o ator e o prazo.
@@ -453,6 +459,11 @@ func (f *fakeBanco) Conversa(_ context.Context, id string) (store.Conversa, erro
 func (f *fakeBanco) ListarConversas(_ context.Context, filtro store.ConversaFiltro) ([]store.Conversa, int, error) {
 	f.filtroDaFila = &filtro
 	return f.fila, len(f.fila), f.conversaErr
+}
+
+func (f *fakeBanco) ListarMensagens(_ context.Context, conversaID string, filtro store.MensagemFiltro) ([]store.Mensagem, *store.PosicaoNaThread, error) {
+	f.conversaDaThread, f.filtroDaThread = conversaID, &filtro
+	return f.mensagens, f.mensagemAnterior, f.conversaErr
 }
 
 var _ Banco = (*fakeBanco)(nil)

@@ -160,6 +160,10 @@ func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authen
 			acesso: acessoPorPapel, papeis: []role{roleAdmin, roleAtendente}, // ver conversa é de quem atende (ADR-018)
 		},
 		{
+			metodo: http.MethodGet, caminho: "/api/v1/conversas/:id/mensagens", handler: authn.listConversationMessages,
+			acesso: acessoPorPapel, papeis: []role{roleAdmin, roleAtendente}, // a thread é de quem atende (ADR-018)
+		},
+		{
 			metodo: http.MethodPost, caminho: "/api/v1/conversas/:id/assumir", handler: authn.claimConversation,
 			acesso: acessoPorPapel, papeis: []role{roleAdmin, roleAtendente}, // assumir conversa é de quem atende (ADR-018)
 		},
