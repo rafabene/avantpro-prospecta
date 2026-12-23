@@ -122,7 +122,7 @@ func (p *Postgres) EnviarPelaInbox(ctx context.Context, envio EnvioDaInbox, desp
 	if err != nil {
 		return Mensagem{}, false, err
 	}
-	if err := podeEnviar(ctx, tx, conversa, envio.AutorID); err != nil {
+	if err := exigirPosse(ctx, tx, conversa, envio.AutorID); err != nil {
 		return Mensagem{}, false, err
 	}
 
@@ -164,9 +164,10 @@ func (p *Postgres) EnviarPelaInbox(ctx context.Context, envio EnvioDaInbox, desp
 	return enviada, false, nil
 }
 
-// podeEnviar é a regra da posse para o envio (ADR-005): só o dono atual, com a posse em dia. A
-// posse vencida que a varredura ainda não recolheu já não é de ninguém.
-func podeEnviar(ctx context.Context, q consultor, conversa Conversa, autorID string) error {
+// exigirPosse é a regra da posse para agir pela conversa — enviar e encerrar (ADR-005): só o dono
+// atual, com a posse em dia. A posse vencida que a varredura ainda não recolheu já não é de
+// ninguém.
+func exigirPosse(ctx context.Context, q consultor, conversa Conversa, autorID string) error {
 	switch {
 	case conversa.Estado == estadoEncerrada:
 		return ErrConversaEncerrada

@@ -556,6 +556,35 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/PosseDeOutro" }
+  /api/v1/conversas/{id}/encerrar:
+    post:
+      operationId: closeConversation
+      summary: O dono encerra a conversa que resolveu
+      description: >-
+        Só o dono atual, com a posse em dia (ADR-005). A conversa vai a `encerrada`, sem dono, e
+        sai da fila e da inbox aberta; nada é apagado, e as mensagens continuam no histórico. A
+        próxima mensagem do contato abre outra conversa, na fila. Fica na trilha de auditoria.
+      parameters:
+        - $ref: "#/components/parameters/ConversaId"
+      responses:
+        "200":
+          description: Conversa encerrada
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Conversa" }
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          description: >-
+            `POSSE_DE_OUTRO` (a posse é de outro, ou a conversa está com o bot), `SEM_POSSE`
+            (ninguém tem a posse, ou ela venceu) ou `CONVERSA_ENCERRADA`
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/PosseDeOutro" }
   /api/v1/conversas/{id}/heartbeat:
     post:
       operationId: renewConversationClaim

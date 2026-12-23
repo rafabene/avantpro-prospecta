@@ -14,6 +14,7 @@ import (
 const (
 	ActionConversationClaimed  = "conversation_claimed"
 	ActionConversationReleased = "conversation_released"
+	ActionConversationClosed   = "conversation_closed"
 	// A expiração não tem ator — quem a faz é a varredura —, e o motivo guarda o id de quem
 	// tinha a posse: sem ele, a linha não diria de quem a conversa saiu.
 	ActionConversationClaimExpired = "conversation_claim_expired"
@@ -278,6 +279,47 @@ func (p *Postgres) LiberarConversa(ctx context.Context, id string, autor AuditEv
 		return Conversa{}, fmt.Errorf("commit: %w", err)
 	}
 	return liberada, nil
+}
+
+// EncerrarConversa fecha a conversa que o dono resolveu. Nada é apagado: as mensagens ficam, e a
+// conversa encerrada sai da fila e da inbox aberta. A próxima mensagem do contato abre outra,
+// porque o índice de conversa aberta por contato não conta a encerrada.
+func (p *Postgres) EncerrarConversa(ctx context.Context, id string, autor AuditEvent) (Conversa, error) {
+	tx, err := p.Pool.Begin(ctx)
+	if err != nil {
+		return Conversa{}, fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	atual, err := conversaPorID(ctx, tx, id, true)
+	if err != nil {
+		return Conversa{}, err
+	}
+	if err := exigirPosse(ctx, tx, atual, autor.AtorID); err != nil {
+		return Conversa{}, err
+	}
+
+	if _, err := tx.Exec(ctx, `
+		update conversa
+		set estado = $2, dono_id = null, posse_expira_em = null, aguardando_desde = null,
+		    updated_at = now()
+		where id = $1`, id, estadoEncerrada); err != nil {
+		return Conversa{}, fmt.Errorf("encerrar a conversa: %w", err)
+	}
+	encerrada, err := conversaPorID(ctx, tx, id, false)
+	if err != nil {
+		return Conversa{}, err
+	}
+	if err := registrarAuditoria(ctx, tx, AuditEvent{
+		AtorID: autor.AtorID, Acao: ActionConversationClosed, Alvo: id, RequestID: autor.RequestID,
+	}); err != nil {
+		return Conversa{}, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return Conversa{}, fmt.Errorf("commit: %w", err)
+	}
+	return encerrada, nil
 }
 
 // ExpirarPosses devolve à fila as conversas cuja posse venceu sem heartbeat, e grava cada

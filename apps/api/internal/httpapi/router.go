@@ -189,6 +189,10 @@ func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authen
 			metodo: http.MethodPost, caminho: "/api/v1/conversas/:id/liberar", handler: authn.releaseConversation,
 			acesso: acessoPorPapel, papeis: []role{roleAdmin, roleAtendente}, // só o dono libera, e dono é quem pode assumir (ADR-018)
 		},
+		{
+			metodo: http.MethodPost, caminho: "/api/v1/conversas/:id/encerrar", handler: authn.closeConversation,
+			acesso: acessoPorPapel, papeis: []role{roleAdmin, roleAtendente}, // só o dono encerra, e dono é quem pode assumir (ADR-018)
+		},
 	}
 
 	// A entrega do provedor entra só quando houver quem a processe: aceitar entrega que

@@ -457,6 +457,11 @@ func (f *fakeBanco) LiberarConversa(_ context.Context, id string, autor store.Au
 	return f.conversa, f.conversaErr
 }
 
+func (f *fakeBanco) EncerrarConversa(_ context.Context, id string, autor store.AuditEvent) (store.Conversa, error) {
+	f.chamadaPosse = chamadaDePosse{acao: "encerrar", id: id, ator: autor.AtorID}
+	return f.conversa, f.conversaErr
+}
+
 func (f *fakeBanco) Conversa(_ context.Context, id string) (store.Conversa, error) {
 	f.chamadaPosse = chamadaDePosse{acao: "ler", id: id}
 	return f.conversa, f.conversaErr

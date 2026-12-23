@@ -29,6 +29,7 @@ type Conversas interface {
 	AssumirConversa(ctx context.Context, id string, ttl time.Duration, autor store.AuditEvent) (store.Conversa, error)
 	RenovarPosse(ctx context.Context, id, atorID string, ttl time.Duration) (store.Conversa, error)
 	LiberarConversa(ctx context.Context, id string, autor store.AuditEvent) (store.Conversa, error)
+	EncerrarConversa(ctx context.Context, id string, autor store.AuditEvent) (store.Conversa, error)
 	EnviarPelaInbox(ctx context.Context, envio store.EnvioDaInbox, despachar store.Despacho) (store.Mensagem, bool, error)
 }
 
@@ -155,6 +156,17 @@ func (a *authenticator) releaseConversation(c echo.Context) error {
 	return a.respostaDaPosse(c, conversa, err, "liberar")
 }
 
+// closeConversation atende POST /api/v1/conversas/{id}/encerrar: o dono fecha a conversa que
+// resolveu.
+func (a *authenticator) closeConversation(c echo.Context) error {
+	id, ok := idDaConversa(c)
+	if !ok {
+		return conversaNaoEncontrada(c)
+	}
+	conversa, err := a.conversas.EncerrarConversa(c.Request().Context(), id, a.autor(c))
+	return a.respostaDaPosse(c, conversa, err, "encerrar")
+}
+
 // autor é o ator e o request_id da requisição; a ação e o alvo são de quem aplica o ato.
 func (a *authenticator) autor(c echo.Context) store.AuditEvent {
 	return store.AuditEvent{AtorID: atorDaSessao(c), RequestID: c.Response().Header().Get(echo.HeaderXRequestID)}
@@ -172,7 +184,7 @@ func conversaNaoEncontrada(c echo.Context) error {
 	return problem(c, http.StatusNotFound, "NOT_FOUND", "Conversa não encontrada.")
 }
 
-// respostaDaPosse traduz o resultado das três ações de posse, que recusam pelos mesmos motivos.
+// respostaDaPosse traduz o resultado das ações de posse, que recusam pelos mesmos motivos.
 func (a *authenticator) respostaDaPosse(c echo.Context, conversa store.Conversa, err error, acao string) error {
 	var deOutro *store.PosseDeOutro
 	switch {
