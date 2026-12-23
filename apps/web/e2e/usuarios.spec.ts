@@ -1,8 +1,15 @@
 import { expect, test } from "@playwright/test";
-import { criarUsuarioDeOperacao, sessaoDeAdmin } from "./usuario";
+import {
+  SENHA_DEFINITIVA,
+  criarUsuarioDeOperacao,
+  entrar,
+  preencherTroca,
+  sessaoDeAdmin,
+  trocarSenha,
+} from "./usuario";
 
 /**
- * A tela de Usuários: criar, ler a lista por situação e conceder papel. Cada teste abre a própria
+ * A tela de Usuários: criar, ler a lista por situação, conceder papel e redefinir a senha. Cada teste abre a própria
  * sessão de admin, e o que ele cria tem nome próprio — o banco é compartilhado, e a asserção não
  * pode depender do que outro teste deixou lá.
  */
@@ -67,4 +74,52 @@ test("muda o papel, e a trilha registra de onde para onde", async ({ page }) => 
   const alteracao = page.getByRole("row", { name: /Papel alterado/ });
   await expect(alteracao).toContainText(email);
   await expect(alteracao).toContainText("Atendente → Professora");
+});
+
+test("redefine a senha: a sessão de antes cai, e a temporária leva à troca", async ({ page, browser }) => {
+  const email = "esqueceu-a-senha@escola.test";
+  const admin = "admin-redefine@escola.test";
+
+  // A pessoa tem sessão aberta **no navegador dela**: é essa sessão que a redefinição derruba.
+  // O contexto criado à mão não herda o `use` da configuração, então o endereço vai explícito.
+  const doUsuario = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  const pessoa = await doUsuario.newPage();
+  const temporaria = criarUsuarioDeOperacao(email, "atendente");
+  await entrar(pessoa, email, temporaria);
+  await preencherTroca(pessoa, temporaria, SENHA_DEFINITIVA);
+  await trocarSenha(pessoa);
+  await expect(pessoa.getByRole("status")).toHaveText("Senha atualizada.");
+
+  await sessaoDeAdmin(page, admin);
+  await page.getByRole("link", { name: "Usuários", exact: true }).click();
+  const linha = page.getByRole("row", { name: new RegExp(email) });
+  await linha.getByRole("button", { name: "Redefinir senha" }).click();
+  // Derrubar a sessão de alguém pede confirmação, e a confirmação diz o efeito.
+  await expect(linha).toContainText(`As sessões de ${email} caem agora`);
+  await linha.getByRole("button", { name: "Confirmar redefinição" }).click();
+
+  await expect(page.getByText(`Senha temporária de ${email} — ela aparece uma única vez.`)).toBeVisible();
+  const nova = (await page.getByLabel("Senha temporária").textContent())?.trim() ?? "";
+  expect(nova, "a tela deveria mostrar a senha temporária").not.toBe("");
+
+  // A sessão de antes caiu no servidor: a próxima navegação da pessoa volta ao login.
+  await pessoa.goto("/");
+  await expect(pessoa.getByRole("heading", { name: "Entrar" })).toBeVisible();
+
+  // A senha antiga deixou de valer, e a temporária leva à troca obrigatória.
+  await entrar(pessoa, email, SENHA_DEFINITIVA);
+  await expect(pessoa.getByRole("alert")).toHaveText("E-mail ou senha inválidos.");
+  await entrar(pessoa, email, nova);
+  await expect(pessoa.getByRole("heading", { name: "Troca de senha" })).toBeVisible();
+  await doUsuario.close();
+
+  // A trilha registra o ato com o ator e o alvo.
+  await page.getByRole("link", { name: "Auditoria" }).click();
+  await page.getByLabel("Ator", { exact: true }).selectOption({ label: admin });
+  await page.getByLabel("Ação", { exact: true }).selectOption("user_password_reset");
+  await expect(page.getByRole("row", { name: /Senha redefinida/ })).toContainText(email);
+
+  // A senha era estado da tela: voltar a Usuários não a traz de volta.
+  await page.getByRole("link", { name: "Usuários", exact: true }).click();
+  await expect(page.getByLabel("Senha temporária")).toHaveCount(0);
 });
