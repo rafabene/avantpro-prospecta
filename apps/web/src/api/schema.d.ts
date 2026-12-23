@@ -262,6 +262,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/conversas/{id}/mensagens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Histórico de mensagens da conversa, do fim para trás
+         * @description `admin` e `atendente` (ADR-018). Sem `antes`, as mensagens mais recentes; com ele, as anteriores ao cursor. Cada página vem em ordem de ocorrência, da mais antiga para a mais nova. O cursor é chave, e não deslocamento: mensagem chegando no meio não repete nem pula nada. Edição, exclusão e reação são estado da mensagem, e não mensagem nova (ADR-016).
+         */
+        get: operations["listConversationMessages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/conversas/{id}/assumir": {
         parameters: {
             query?: never;
@@ -435,6 +455,74 @@ export interface components {
             page: number;
             per_page: number;
             total: number;
+        };
+        PaginacaoPorCursor: {
+            per_page: number;
+            /** @description o cursor da página anterior, para `antes`; nulo no começo da conversa */
+            anterior: string | null;
+        };
+        /** @description quem da equipe enviou */
+        UsuarioDaMensagem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: email */
+            email: string;
+        };
+        /** @description o marcador do anexo; o conteúdo não vem aqui, e nenhum link ou id do provedor sai (ADR-017, regra 2) */
+        MidiaDaMensagem: {
+            /** @enum {string} */
+            tipo: "imagem" | "video" | "documento" | "audio" | "voz" | "figurinha" | "outro";
+            /** @description o nome do arquivo, quando o canal informou */
+            nome: string | null;
+            legenda: string | null;
+        };
+        ReacaoDaMensagem: {
+            emoji: string;
+            /** Format: date-time */
+            em: string;
+        };
+        /**
+         * @description `app` é o atendente no WhatsApp Business app; `api` é o envio pela inbox ou pelo bot (ADR-005)
+         * @enum {string}
+         */
+        OrigemDaMensagem: "app" | "api";
+        /** @enum {string} */
+        StatusDaMensagem: "enviada" | "entregue" | "lida" | "falhou" | "cancelada";
+        Mensagem: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            direcao: "entrada" | "saida";
+            /** @description por onde saiu a mensagem nossa; nula na entrada */
+            origem: components["schemas"]["OrigemDaMensagem"] | null;
+            /** @description quem da equipe enviou pela inbox; nulo na entrada, no eco do app e no bot */
+            autor: components["schemas"]["UsuarioDaMensagem"] | null;
+            /**
+             * @description `escolha` é o clique em botão ou lista; `nao_suportado` é o que o canal não soube entregar; `outro`, o tipo que ainda não conhecemos
+             * @enum {string}
+             */
+            tipo: "texto" | "imagem" | "video" | "audio" | "documento" | "figurinha" | "localizacao" | "contato" | "escolha" | "nao_suportado" | "outro";
+            /** @description o texto, ou o rótulo da escolha; nulo na mídia sem texto e na mensagem apagada */
+            corpo: string | null;
+            midia: components["schemas"]["MidiaDaMensagem"] | null;
+            /** @description a entrega da mensagem nossa; nulo na entrada */
+            status: components["schemas"]["StatusDaMensagem"] | null;
+            /**
+             * Format: uuid
+             * @description a mensagem citada; nula quando não cita ou quando a citada é anterior ao registro
+             */
+            responde_a: string | null;
+            /** Format: date-time */
+            ocorrida_em: string;
+            /** Format: date-time */
+            editada_em: string | null;
+            /**
+             * Format: date-time
+             * @description quando o contato apagou; o conteúdo não volta
+             */
+            apagada_em: string | null;
+            /** @description a reação do contato; nula sem reação ou quando ele a tirou */
+            reacao: components["schemas"]["ReacaoDaMensagem"] | null;
         };
         /**
          * @description Papel fixo do usuário (ADR-018)
@@ -916,6 +1004,39 @@ export interface operations {
                     "application/json": components["schemas"]["ConversaDetalhe"];
                 };
             };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    listConversationMessages: {
+        parameters: {
+            query?: {
+                /** @description o `meta.anterior` da página já lida; opaco */
+                antes?: string;
+                per_page?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ConversaId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Página do histórico */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Mensagem"][];
+                        meta: components["schemas"]["PaginacaoPorCursor"];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];

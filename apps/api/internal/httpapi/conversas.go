@@ -25,6 +25,7 @@ const TTLDaPosse = 2 * time.Minute
 type Conversas interface {
 	Conversa(ctx context.Context, id string) (store.Conversa, error)
 	ListarConversas(ctx context.Context, filtro store.ConversaFiltro) ([]store.Conversa, int, error)
+	ListarMensagens(ctx context.Context, conversaID string, filtro store.MensagemFiltro) ([]store.Mensagem, *store.PosicaoNaThread, error)
 	AssumirConversa(ctx context.Context, id string, ttl time.Duration, autor store.AuditEvent) (store.Conversa, error)
 	RenovarPosse(ctx context.Context, id, atorID string, ttl time.Duration) (store.Conversa, error)
 	LiberarConversa(ctx context.Context, id string, autor store.AuditEvent) (store.Conversa, error)
