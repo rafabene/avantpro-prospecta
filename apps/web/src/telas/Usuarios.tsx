@@ -1,13 +1,20 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { atualizarUsuario, criarUsuario, listarUsuarios, type Papel, type Usuario } from "../api/client";
+import {
+  atualizarUsuario,
+  criarUsuario,
+  listarUsuarios,
+  redefinirSenha,
+  type Papel,
+  type Usuario,
+} from "../api/client";
 import { useSessao } from "../sessao";
 import { PAPEIS, ROTULO_DO_PAPEL, quando } from "./dicionario";
 import { Mensagem, type Severidade } from "./Mensagem";
 
 /**
- * A tela de Usuários (F0.1): criar com senha temporária, conceder papel e desativar em vez de
- * apagar. Antes dela, isso só se fazia por `curl`.
+ * A tela de Usuários (F0.1): criar com senha temporária, conceder papel, redefinir a senha de quem
+ * a esqueceu e desativar em vez de apagar. Antes dela, isso só se fazia por `curl`.
  *
  * A casca e a porteira do papel não estão aqui: são da área autenticada, e valem para toda tela.
  */
@@ -58,6 +65,7 @@ function ControleDeUsuarios() {
   const cache = useQueryClient();
   const [situacao, setSituacao] = useState<Situacao>("ativos");
   const [aviso, setAviso] = useState<{ texto: string; severidade: Severidade } | null>(null);
+  const [senhaRedefinida, setSenhaRedefinida] = useState<{ email: string; senha: string } | null>(null);
 
   const filtro = filtroDeSituacao(situacao);
   // A chave carrega o filtro: o recorte é parte da consulta, e trocar de recorte é uma leitura
@@ -81,6 +89,22 @@ function ControleDeUsuarios() {
     },
   });
 
+  const redefinir = useMutation({
+    mutationFn: (usuario: Usuario) => redefinirSenha(usuario.id),
+    onMutate: () => {
+      setAviso(null);
+      setSenhaRedefinida(null);
+    },
+    onSuccess: async (resultado, usuario) => {
+      if (!resultado.ok) {
+        setAviso({ texto: resultado.mensagem, severidade: "erro" });
+        return;
+      }
+      setSenhaRedefinida({ email: usuario.email, senha: resultado.senhaTemporaria });
+      await cache.invalidateQueries({ queryKey: ["auditoria"] });
+    },
+  });
+
   return (
     <>
       <p className="mt-1 text-sm text-neutral-400">
@@ -88,6 +112,13 @@ function ControleDeUsuarios() {
         continuar aparecendo na trilha.
       </p>
       {aviso && <Mensagem ancora="tela" severidade={aviso.severidade} texto={aviso.texto} />}
+      {senhaRedefinida && (
+        <SenhaTemporaria
+          titulo={`Senha temporária de ${senhaRedefinida.email} — ela aparece uma única vez.`}
+          senha={senhaRedefinida.senha}
+          orientacao="As sessões dela foram encerradas. Entregue a senha em mão; ela troca no próximo acesso."
+        />
+      )}
 
       <FormularioDeUsuario
         aoCriar={() => {
@@ -119,12 +150,13 @@ function ControleDeUsuarios() {
           usuarios={usuarios.data}
           carregando={usuarios.isPending}
           erro={usuarios.isError ? (usuarios.error as Error).message : ""}
-          ocupado={trocar.isPending}
+          ocupado={trocar.isPending || redefinir.isPending}
           situacao={situacao}
           idDoAtual={sessao.data?.id ?? ""}
           aoTrocarSituacao={setSituacao}
           aoMudarPapel={(id, role) => trocar.mutate({ id, role })}
           aoAlternarSituacao={(id, active) => trocar.mutate({ id, active })}
+          aoRedefinirSenha={(usuario) => redefinir.mutate(usuario)}
         />
       </section>
     </>
@@ -206,13 +238,29 @@ function FormularioDeUsuario({ aoCriar }: { aoCriar: () => void }) {
       {/* O erro do formulário fica no topo, sob o título: o texto vem da API, não da tela. */}
       <Mensagem ancora="formulario" severidade="erro" texto={erro} />
       {senhaTemporaria && (
-        <div className="mt-4 rounded border border-amber-800/70 bg-amber-950/50 px-3 py-2 text-sm text-amber-200">
-          <p className="font-medium">Senha temporária — ela aparece uma única vez.</p>
-          <p className="mt-1 font-mono text-base text-amber-100">{senhaTemporaria}</p>
-          <p className="mt-1">Entregue ao usuário em mão; ele troca no primeiro acesso.</p>
-        </div>
+        <SenhaTemporaria
+          titulo="Senha temporária — ela aparece uma única vez."
+          senha={senhaTemporaria}
+          orientacao="Entregue ao usuário em mão; ele troca no primeiro acesso."
+        />
       )}
     </section>
+  );
+}
+
+/**
+ * A senha temporária, na criação e na redefinição. Ela é estado da tela: sair dela ou recarregar a
+ * tira, e não há como lê-la de novo — o banco só guarda o hash.
+ */
+function SenhaTemporaria({ titulo, senha, orientacao }: { titulo: string; senha: string; orientacao: string }) {
+  return (
+    <div className="mt-4 rounded border border-amber-800/70 bg-amber-950/50 px-3 py-2 text-sm text-amber-200">
+      <p className="font-medium">{titulo}</p>
+      <p aria-label="Senha temporária" className="mt-1 font-mono text-base text-amber-100">
+        {senha}
+      </p>
+      <p className="mt-1">{orientacao}</p>
+    </div>
   );
 }
 
@@ -226,6 +274,7 @@ function ListaDeUsuarios({
   aoTrocarSituacao,
   aoMudarPapel,
   aoAlternarSituacao,
+  aoRedefinirSenha,
 }: {
   usuarios: Usuario[] | undefined;
   carregando: boolean;
@@ -236,7 +285,11 @@ function ListaDeUsuarios({
   aoTrocarSituacao: (situacao: Situacao) => void;
   aoMudarPapel: (id: string, role: Papel) => void;
   aoAlternarSituacao: (id: string, active: boolean) => void;
+  aoRedefinirSenha: (usuario: Usuario) => void;
 }) {
+  // A redefinição derruba as sessões de alguém: pede confirmação, na própria linha.
+  const [confirmando, setConfirmando] = useState("");
+
   if (carregando) {
     return <Mensagem ancora="area" severidade="informacao" texto="Carregando usuários…" />;
   }
@@ -304,15 +357,50 @@ function ListaDeUsuarios({
               {u.id === idDoAtual ? (
                 // A recusa mora junto do controle: a própria conta não se desativa — ninguém a
                 // reativaria na hora, e o admin se trancaria fora. A API confirma a mesma regra.
+                // Também não se redefine a própria senha por aqui: derrubaria a sessão de quem clica.
                 <span className="text-xs text-neutral-500">sua conta não pode ser desativada</span>
+              ) : confirmando === u.id ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs text-neutral-300">
+                    As sessões de {u.email} caem agora, e a senha é trocada no próximo acesso.
+                  </span>
+                  <button
+                    onClick={() => {
+                      setConfirmando("");
+                      aoRedefinirSenha(u);
+                    }}
+                    disabled={ocupado}
+                    className="rounded bg-amber-700 px-3 py-1 font-medium text-white disabled:opacity-60"
+                  >
+                    Confirmar redefinição
+                  </button>
+                  <button
+                    onClick={() => setConfirmando("")}
+                    className="rounded border border-neutral-700 px-3 py-1 hover:bg-neutral-900"
+                  >
+                    Cancelar
+                  </button>
+                </div>
               ) : (
-                <button
-                  onClick={() => aoAlternarSituacao(u.id, !u.active)}
-                  disabled={ocupado}
-                  className="rounded border border-neutral-700 px-3 py-1 hover:bg-neutral-900 disabled:opacity-60"
-                >
-                  {u.active ? "Desativar" : "Reativar"}
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  {/* Conta desativada não entra, então não há senha a redefinir: reative antes. */}
+                  {u.active && (
+                    <button
+                      onClick={() => setConfirmando(u.id)}
+                      disabled={ocupado}
+                      className="rounded border border-neutral-700 px-3 py-1 hover:bg-neutral-900 disabled:opacity-60"
+                    >
+                      Redefinir senha
+                    </button>
+                  )}
+                  <button
+                    onClick={() => aoAlternarSituacao(u.id, !u.active)}
+                    disabled={ocupado}
+                    className="rounded border border-neutral-700 px-3 py-1 hover:bg-neutral-900 disabled:opacity-60"
+                  >
+                    {u.active ? "Desativar" : "Reativar"}
+                  </button>
+                </div>
               )}
             </td>
           </tr>

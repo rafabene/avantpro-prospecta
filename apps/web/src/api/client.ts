@@ -197,6 +197,21 @@ export async function atualizarUsuario(
   return { ok: true as const, usuario: resposta.data };
 }
 
+/**
+ * redefinirSenha gera nova senha temporária para outra pessoa e derruba as sessões dela. Como na
+ * criação, a senha volta **uma vez**: é o admin quem a entrega.
+ */
+export async function redefinirSenha(id: string): Promise<{ ok: true; senhaTemporaria: string } | Falha> {
+  const resposta = await pedir(() => api.POST("/api/v1/users/{id}/password", { params: { path: { id } } }));
+  if (!resposta) {
+    return falhaSemResposta();
+  }
+  if (!resposta.response.ok || !resposta.data) {
+    return falhaDe(resposta.error);
+  }
+  return { ok: true as const, senhaTemporaria: resposta.data.temporary_password };
+}
+
 /** listarAuditoria lê a trilha, do mais recente ao mais antigo, com filtro por ator e ação. */
 export async function listarAuditoria(filtro: { ator_id?: string; acao?: string } = {}): Promise<EventoDaTrilha[]> {
   const corpo = await ler(() => api.GET("/api/v1/auditoria", { params: { query: filtro } }));

@@ -291,6 +291,43 @@ func TestResetUserPasswordDeUsuarioDesconhecidoResponde404(t *testing.T) {
 	assertProblemCode(t, rec, "NOT_FOUND")
 }
 
+// Redefinir a senha de alguém é tomar a conta dele: quem não é admin recebe 403, e o alvo fica
+// como estava — a senha, as sessões e a trilha.
+func TestResetUserPasswordSemPapelAdminResponde403(t *testing.T) {
+	for _, papel := range []string{"atendente", "professora"} {
+		bank := bankWithRole(t, papel)
+		hashOriginal, err := auth.HashPassword("senha-original-do-alvo")
+		if err != nil {
+			t.Fatalf("preparar hash: %v", err)
+		}
+		bank.byID = map[string]store.User{
+			"alvo-1": {ID: "alvo-1", Email: "alvo@escola.test", Role: "atendente", Active: true, PasswordHash: hashOriginal},
+		}
+		h := routerForTest(t, nil, sessionConfig(), bank)
+		login := loginAs(t, h, "dona@escola.test", testPassword)
+		if err := bank.CreateSession(context.Background(), auth.Session{ID: "s1", UserID: "alvo-1", TokenHash: "hash-alvo"}); err != nil {
+			t.Fatalf("preparar sessão do alvo: %v", err)
+		}
+
+		rec := login.enviar(h, http.MethodPost, "/api/v1/users/alvo-1/password", "")
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("%s: esperava 403, veio %d (%s)", papel, rec.Code, rec.Body.String())
+		}
+		assertProblemCode(t, rec, "FORBIDDEN")
+
+		alvo := bank.byID["alvo-1"]
+		if alvo.PasswordHash != hashOriginal || alvo.MustChangePassword {
+			t.Fatalf("%s: a senha do alvo não pode ter mudado: %+v", papel, alvo)
+		}
+		if bank.sessionsOf("alvo-1") != 1 {
+			t.Fatalf("%s: a sessão do alvo não pode ter caído, restam %d", papel, bank.sessionsOf("alvo-1"))
+		}
+		if _, ok := eventoDe(bank, store.ActionUserPasswordReset); ok {
+			t.Fatalf("%s: a recusa não pode gravar um reset na trilha", papel)
+		}
+	}
+}
+
 func TestSessaoComSenhaTemporariaSoAlcancaATroca(t *testing.T) {
 	bank := bankWithRole(t, "admin")
 	bank.user.MustChangePassword = true
