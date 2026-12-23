@@ -37,7 +37,7 @@ func (j *janelaDeTeste) Capabilities(context.Context) (whatsapp.Capabilities, er
 
 func routerComCanal(t *testing.T, bank *fakeBanco, janela ConsultaDeJanela) http.Handler {
 	t.Helper()
-	return NewRouter(sessionConfig(), slog.New(slog.NewTextHandler(io.Discard, nil)), bank, &Canal{Janela: janela})
+	return NewRouter(sessionConfig(), slog.New(slog.NewTextHandler(io.Discard, nil)), bank, &Canal{Janela: janela}, nil)
 }
 
 func lerDetalhe(t *testing.T, rec interface{ Bytes() []byte }) api.ConversaDetalhe {

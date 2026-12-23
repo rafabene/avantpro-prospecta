@@ -44,7 +44,7 @@ func (e *envioDeTeste) Enviar(_ context.Context, envio whatsapp.Envio) (whatsapp
 
 func routerDeEnvio(t *testing.T, bank *fakeBanco, janela ConsultaDeJanela, envio EnvioDoCanal) http.Handler {
 	t.Helper()
-	return NewRouter(sessionConfig(), slog.New(slog.NewTextHandler(io.Discard, nil)), bank, &Canal{Janela: janela, Envio: envio})
+	return NewRouter(sessionConfig(), slog.New(slog.NewTextHandler(io.Discard, nil)), bank, &Canal{Janela: janela, Envio: envio}, nil)
 }
 
 func (c credenciais) enviarComChave(h http.Handler, chave, corpo string) *httptest.ResponseRecorder {

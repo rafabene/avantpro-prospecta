@@ -106,7 +106,9 @@ func run() error {
 		canal = &httpapi.Canal{Recebedor: adaptador, Processador: ingeridor{banco: db}, Janela: adaptador, Envio: adaptador, Templates: adaptador}
 	}
 
-	router := httpapi.NewRouter(cfg, log, db, canal)
+	avisos := httpapi.NovosAvisos()
+	go ouvirEventos(ctx, db, log, avisos.Avisar)
+	router := httpapi.NewRouter(cfg, log, db, canal, avisos)
 
 	// A posse sem heartbeat volta à fila por aqui (ADR-005). Com mais de uma instância, cada uma
 	// varre, e o `skip locked` da expiração impede que duas devolvam a mesma conversa.
@@ -145,6 +147,35 @@ type ingeridor struct{ banco *store.Postgres }
 
 func (i ingeridor) Processar(ctx context.Context, evento whatsapp.Evento) error {
 	return i.banco.IngerirEvento(ctx, evento)
+}
+
+// ouvinte é o que o tempo real precisa do banco para acordar.
+type ouvinte interface {
+	OuvirEventos(ctx context.Context, avisar func()) error
+}
+
+// ouvirEventos mantém o LISTEN dos eventos de tempo real até o processo encerrar, voltando a
+// escutar quando a conexão cai. Enquanto não escuta, o SSE ainda confere o banco a cada pulso:
+// fica mais lento, e não perde evento.
+func ouvirEventos(ctx context.Context, banco ouvinte, log *slog.Logger, avisar func()) {
+	espera := time.Second
+	for ctx.Err() == nil {
+		ini := time.Now()
+		err := banco.OuvirEventos(ctx, avisar)
+		if ctx.Err() != nil {
+			return
+		}
+		log.ErrorContext(ctx, "falha ao escutar os eventos de tempo real", "error", err)
+		if time.Since(ini) > time.Minute {
+			espera = time.Second
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(espera):
+		}
+		espera = min(espera*2, 30*time.Second)
+	}
 }
 
 // intervaloDaVarredura é de quanto em quanto a posse vencida é procurada: a conversa abandonada

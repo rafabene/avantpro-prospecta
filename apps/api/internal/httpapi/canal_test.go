@@ -100,7 +100,7 @@ func TestAvisoDeContaViraLogDeAviso(t *testing.T) {
 				}},
 			}},
 			Processador: &processadorFalso{},
-		})
+		}, nil)
 
 	entregar(h, `{}`, "assinatura")
 

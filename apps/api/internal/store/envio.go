@@ -158,6 +158,9 @@ func (p *Postgres) EnviarPelaInbox(ctx context.Context, envio EnvioDaInbox, desp
 	if err != nil {
 		return Mensagem{}, false, fmt.Errorf("ler o envio: %w", err)
 	}
+	if err := registrarEvento(ctx, tx, EventoConversaMensagem, envio.ConversaID); err != nil {
+		return Mensagem{}, false, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return Mensagem{}, false, fmt.Errorf("commit: %w", err)
 	}

@@ -286,6 +286,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/eventos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tempo real da inbox (SSE)
+         * @description `admin` e `atendente` (ADR-018), por `EventSource` (ADR-006). Cada evento tem `id` crescente e `data` com o `EventoDeTempoReal`, sem o campo `event`: chega todo no `onmessage`. O evento diz só o tipo e a conversa, e o cliente busca a conversa e a thread. Na reconexão, o `EventSource` manda o `Last-Event-ID` e recebe primeiro o que perdeu, sem repetir; sem ele, recebe só o que vier a partir de agora. Um comentário (`: pulso`) a cada 15 segundos mantém a conexão. A sessão é conferida no pulso, sem renovar a ociosidade: quem perde o papel, é desativado ou tem a sessão expirada tem o stream fechado, e a reconexão recebe `401` ou `403`.
+         */
+        get: operations["streamEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/templates": {
         parameters: {
             query?: never;
@@ -547,6 +567,16 @@ export interface components {
             variaveis?: {
                 [key: string]: string;
             };
+        };
+        /** @description O `data` de cada evento do SSE. `conversa.mensagem`: mensagem nova na thread ou mudança numa que já estava lá (status de entrega, edição, exclusão, reação). `conversa.posse`: a posse mudou de mãos (assumir, liberar, expirar; o heartbeat não gera evento). `conversa.encerrada`: o dono encerrou a conversa. */
+        EventoDeTempoReal: {
+            /** @enum {string} */
+            tipo: "conversa.mensagem" | "conversa.posse" | "conversa.encerrada";
+            /**
+             * Format: uuid
+             * @description o id da conversa
+             */
+            id: string;
         };
         /**
          * @description a categoria do canal, que decide o custo (ADR-001); `outra` é a que ainda não conhecemos
@@ -1184,6 +1214,40 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+        };
+    };
+    streamEvents: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description o último id recebido; o `EventSource` manda sozinho na reconexão */
+                "Last-Event-ID"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description O stream de eventos, que não termina */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["EventoDeTempoReal"];
+                };
+            };
+            /** @description `VALIDATION_FAILED`: o `Last-Event-ID` não é o id de um evento */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
         };
     };
     listTemplates: {

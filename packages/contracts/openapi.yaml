@@ -465,6 +465,40 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+  /api/v1/eventos:
+    get:
+      operationId: streamEvents
+      summary: Tempo real da inbox (SSE)
+      description: >-
+        `admin` e `atendente` (ADR-018), por `EventSource` (ADR-006). Cada evento tem `id`
+        crescente e `data` com o `EventoDeTempoReal`, sem o campo `event`: chega todo no
+        `onmessage`. O evento diz só o tipo e a conversa, e o cliente busca a conversa e a thread.
+        Na reconexão, o `EventSource` manda o `Last-Event-ID` e recebe primeiro o que perdeu, sem
+        repetir; sem ele, recebe só o que vier a partir de agora. Um comentário (`: pulso`) a cada
+        15 segundos mantém a conexão. A sessão é conferida no pulso, sem renovar a ociosidade:
+        quem perde o papel, é desativado ou tem a sessão expirada tem o stream fechado, e a
+        reconexão recebe `401` ou `403`.
+      parameters:
+        - name: Last-Event-ID
+          in: header
+          required: false
+          description: o último id recebido; o `EventSource` manda sozinho na reconexão
+          schema: { type: string, pattern: "^[0-9]+$" }
+      responses:
+        "200":
+          description: O stream de eventos, que não termina
+          content:
+            text/event-stream:
+              schema: { $ref: "#/components/schemas/EventoDeTempoReal" }
+        "400":
+          description: "`VALIDATION_FAILED`: o `Last-Event-ID` não é o id de um evento"
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
   /api/v1/templates:
     get:
       operationId: listTemplates
@@ -837,6 +871,22 @@ components:
             um valor para cada variável do template, sem quebra de linha nem tabulação; variável
             que o template não tem é recusada
           additionalProperties: { type: string, minLength: 1, maxLength: 1024 }
+    EventoDeTempoReal:
+      type: object
+      description: >-
+        O `data` de cada evento do SSE. `conversa.mensagem`: mensagem nova na thread ou mudança
+        numa que já estava lá (status de entrega, edição, exclusão, reação). `conversa.posse`: a
+        posse mudou de mãos (assumir, liberar, expirar; o heartbeat não gera evento).
+        `conversa.encerrada`: o dono encerrou a conversa.
+      required: [tipo, id]
+      properties:
+        tipo:
+          type: string
+          enum: [conversa.mensagem, conversa.posse, conversa.encerrada]
+        id:
+          type: string
+          format: uuid
+          description: o id da conversa
     CategoriaDeTemplate:
       type: string
       enum: [marketing, utilidade, autenticacao, outra]

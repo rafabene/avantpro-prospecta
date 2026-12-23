@@ -45,7 +45,7 @@ func catalogoPadrao() *catalogoDeTeste {
 func routerDeTemplate(t *testing.T, bank *fakeBanco, janela ConsultaDeJanela, envio EnvioDoCanal, catalogo CatalogoDoCanal) http.Handler {
 	t.Helper()
 	return NewRouter(sessionConfig(), slog.New(slog.NewTextHandler(io.Discard, nil)), bank,
-		&Canal{Janela: janela, Envio: envio, Templates: catalogo})
+		&Canal{Janela: janela, Envio: envio, Templates: catalogo}, nil)
 }
 
 func janelaFechada() *janelaDeTeste {

@@ -44,6 +44,11 @@ type fakeBanco struct {
 	conversaErr  error
 	chamadaPosse chamadaDePosse
 
+	// Os eventos de tempo real: a ordem e a serialização são do banco (integração). O teste
+	// acrescenta com `novoEvento`, sob o mesmo mutex, enquanto o stream lê.
+	eventos    []store.Evento
+	eventosErr error
+
 	// A fila: a ordem é do banco (teste de integração); o fake devolve a página e guarda o filtro.
 	fila         []store.Conversa
 	filtroDaFila *store.ConversaFiltro
@@ -455,6 +460,28 @@ func (f *fakeBanco) RenovarPosse(_ context.Context, id, atorID string, ttl time.
 func (f *fakeBanco) LiberarConversa(_ context.Context, id string, autor store.AuditEvent) (store.Conversa, error) {
 	f.chamadaPosse = chamadaDePosse{acao: "liberar", id: id, ator: autor.AtorID}
 	return f.conversa, f.conversaErr
+}
+
+func (f *fakeBanco) UltimoEvento(context.Context) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var maior int64
+	for _, e := range f.eventos {
+		maior = max(maior, e.ID)
+	}
+	return maior, f.eventosErr
+}
+
+func (f *fakeBanco) EventosDepois(_ context.Context, depois int64, limite int) ([]store.Evento, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var lote []store.Evento
+	for _, e := range f.eventos {
+		if e.ID > depois && len(lote) < limite {
+			lote = append(lote, e)
+		}
+	}
+	return lote, f.eventosErr
 }
 
 func (f *fakeBanco) EncerrarConversa(_ context.Context, id string, autor store.AuditEvent) (store.Conversa, error) {
