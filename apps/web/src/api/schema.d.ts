@@ -346,6 +346,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/conversas/{id}/encerrar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * O dono encerra a conversa que resolveu
+         * @description Só o dono atual, com a posse em dia (ADR-005). A conversa vai a `encerrada`, sem dono, e sai da fila e da inbox aberta; nada é apagado, e as mensagens continuam no histórico. A próxima mensagem do contato abre outra conversa, na fila. Fica na trilha de auditoria.
+         */
+        post: operations["closeConversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/conversas/{id}/heartbeat": {
         parameters: {
             query?: never;
@@ -1260,6 +1280,40 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             /** @description `POSSE_DE_OUTRO` (a posse é de outro) ou `SEM_POSSE` (ninguém tem a posse) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PosseDeOutro"];
+                };
+            };
+        };
+    };
+    closeConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ConversaId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Conversa encerrada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversa"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            /** @description `POSSE_DE_OUTRO` (a posse é de outro, ou a conversa está com o bot), `SEM_POSSE` (ninguém tem a posse, ou ela venceu) ou `CONVERSA_ENCERRADA` */
             409: {
                 headers: {
                     [name: string]: unknown;

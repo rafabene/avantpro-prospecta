@@ -374,3 +374,81 @@ func TestBancoRecusaPosseIncoerente(t *testing.T) {
 		t.Fatal("dono em conversa da fila deveria ser recusado")
 	}
 }
+
+// Só o dono encerra, com a posse em dia. A encerrada sai da inbox aberta sem perder mensagem, e a
+// próxima mensagem do contato abre outra conversa, na fila.
+func TestEncerrarFechaAConversaEAProximaMensagemAbreOutra(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+	conversa := conversaNaFila(t, ctx, db, "+5511999999999")
+	ana := inserirUsuario(t, db, "ana@escola.test", "atendente", true)
+	bia := inserirUsuario(t, db, "bia@escola.test", "atendente", true)
+
+	if _, err := db.EncerrarConversa(ctx, conversa, AuditEvent{AtorID: ana}); !errors.Is(err, ErrSemPosse) {
+		t.Fatalf("encerrar a conversa da fila: esperava ErrSemPosse, veio %v", err)
+	}
+	if _, err := db.AssumirConversa(ctx, conversa, ttlDoTeste, AuditEvent{AtorID: ana}); err != nil {
+		t.Fatalf("assumir: %v", err)
+	}
+	var deOutro *PosseDeOutro
+	if _, err := db.EncerrarConversa(ctx, conversa, AuditEvent{AtorID: bia}); !errors.As(err, &deOutro) || deOutro.DonoEmail != "ana@escola.test" {
+		t.Fatalf("a Bia não encerra a conversa da Ana: %v", err)
+	}
+
+	encerrada, err := db.EncerrarConversa(ctx, conversa, AuditEvent{AtorID: ana, RequestID: "req-1"})
+	if err != nil {
+		t.Fatalf("encerrar: %v", err)
+	}
+	if encerrada.Estado != "encerrada" || encerrada.DonoID != nil || encerrada.PosseExpiraEm != nil || encerrada.AguardandoDesde != nil {
+		t.Fatalf("encerrada, sem dono e fora da fila: %+v", encerrada)
+	}
+	eventos := eventosDaAcao(t, ctx, db, ActionConversationClosed)
+	if len(eventos) != 1 || eventos[0].AtorID == nil || *eventos[0].AtorID != ana || eventos[0].Alvo != conversa {
+		t.Fatalf("a trilha registra quem encerrou: %+v", eventos)
+	}
+	if _, err := db.EncerrarConversa(ctx, conversa, AuditEvent{AtorID: ana}); !errors.Is(err, ErrConversaEncerrada) {
+		t.Fatalf("encerrar de novo: esperava ErrConversaEncerrada, veio %v", err)
+	}
+	if aberta, _, err := db.ListarConversas(ctx, ConversaFiltro{Limit: 20}); err != nil || len(aberta) != 0 {
+		t.Fatalf("a encerrada sai da inbox aberta: %v %+v", err, aberta)
+	}
+	if n := mensagensDaConversa(t, ctx, db, conversa); n != 1 {
+		t.Fatalf("encerrar não apaga mensagem: %d", n)
+	}
+
+	if err := db.IngerirEvento(ctx, eventoDeTexto("wamid.depois", "+5511999999999", "voltei")); err != nil {
+		t.Fatalf("ingerir: %v", err)
+	}
+	fila, _, err := db.ListarConversas(ctx, ConversaFiltro{Limit: 20})
+	if err != nil || len(fila) != 1 {
+		t.Fatalf("a mensagem nova abre uma conversa: %v %+v", err, fila)
+	}
+	nova := fila[0]
+	if nova.ID == conversa || nova.Estado != "aguardando_humano" || nova.AguardandoDesde == nil || nova.ContatoID != encerrada.ContatoID {
+		t.Fatalf("a conversa nova é outra, do mesmo contato, na fila: %+v", nova)
+	}
+	if n := mensagensDaConversa(t, ctx, db, conversa); n != 1 {
+		t.Fatalf("a mensagem nova não entra na encerrada: %d", n)
+	}
+	if velha := lerConversaDoBanco(t, ctx, db, conversa); velha.Estado != "encerrada" {
+		t.Fatalf("a encerrada continua encerrada: %+v", velha)
+	}
+}
+
+// A posse vencida que a varredura ainda não recolheu já não é de ninguém: não encerra.
+func TestEncerrarComPosseVencidaRecusa(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+	conversa := conversaNaFila(t, ctx, db, "+5511999999999")
+	ana := inserirUsuario(t, db, "ana@escola.test", "atendente", true)
+	if _, err := db.AssumirConversa(ctx, conversa, ttlDoTeste, AuditEvent{AtorID: ana}); err != nil {
+		t.Fatalf("assumir: %v", err)
+	}
+	if _, err := db.Pool.Exec(ctx, `update conversa set posse_expira_em = now() - interval '1 second' where id = $1`, conversa); err != nil {
+		t.Fatalf("vencer a posse: %v", err)
+	}
+	if _, err := db.EncerrarConversa(ctx, conversa, AuditEvent{AtorID: ana}); !errors.Is(err, ErrSemPosse) {
+		t.Fatalf("posse vencida: esperava ErrSemPosse, veio %v", err)
+	}
+	if atual := lerConversaDoBanco(t, ctx, db, conversa); atual.Estado != "humano" {
+		t.Fatalf("a recusa não muda nada: %+v", atual)
+	}
+}

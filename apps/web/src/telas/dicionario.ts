@@ -45,6 +45,7 @@ export const ROTULO_DA_ACAO: Record<string, string> = {
   message_reacted: "Reação do contato",
   conversation_claimed: "Conversa assumida",
   conversation_released: "Conversa liberada",
+  conversation_closed: "Conversa encerrada",
   // Sem ator: quem devolve à fila é a varredura, e o detalhe diz de quem era a posse.
   conversation_claim_expired: "Posse da conversa expirada",
 };
@@ -76,6 +77,7 @@ const TIPO_DO_ALVO: Record<string, "caminho" | "numero" | "mensagem" | "conta" |
   login_failed: "conta",
   conversation_claimed: "conversa",
   conversation_released: "conversa",
+  conversation_closed: "conversa",
   conversation_claim_expired: "conversa",
 };
 

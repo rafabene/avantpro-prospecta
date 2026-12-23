@@ -93,7 +93,7 @@ func TestAssumirConversaDoBotResponde409SemDono(t *testing.T) {
 	}
 }
 
-// Cada recusa do banco tem o seu código, nas três ações.
+// Cada recusa do banco tem o seu código, em todas as ações.
 func TestAcoesDePosseTraduzemAsRecusas(t *testing.T) {
 	casos := []struct {
 		err    error
@@ -103,8 +103,9 @@ func TestAcoesDePosseTraduzemAsRecusas(t *testing.T) {
 		{store.ErrNotFound, http.StatusNotFound, "NOT_FOUND"},
 		{store.ErrSemPosse, http.StatusConflict, "SEM_POSSE"},
 		{store.ErrConversaEncerrada, http.StatusConflict, "CONVERSA_ENCERRADA"},
+		{&store.PosseDeOutro{DonoID: outroAtendente, DonoEmail: "bia@escola.test"}, http.StatusConflict, "POSSE_DE_OUTRO"},
 	}
-	for _, acao := range []string{"assumir", "heartbeat", "liberar"} {
+	for _, acao := range []string{"assumir", "heartbeat", "liberar", "encerrar"} {
 		for _, caso := range casos {
 			bank := bankWithRole(t, "atendente")
 			bank.conversaErr = caso.err
@@ -120,9 +121,9 @@ func TestAcoesDePosseTraduzemAsRecusas(t *testing.T) {
 	}
 }
 
-// O heartbeat e o liberar pedem ao banco em nome de quem está na sessão.
-func TestHeartbeatELiberarAgemPeloDonoDaSessao(t *testing.T) {
-	for acao, esperado := range map[string]string{"heartbeat": "renovar", "liberar": "liberar"} {
+// O heartbeat, o liberar e o encerrar pedem ao banco em nome de quem está na sessão.
+func TestHeartbeatLiberarEEncerrarAgemPeloDonoDaSessao(t *testing.T) {
+	for acao, esperado := range map[string]string{"heartbeat": "renovar", "liberar": "liberar", "encerrar": "encerrar"} {
 		bank := bankWithRole(t, "atendente")
 		bank.conversa = conversaComDono(bank.user.ID)
 		h := routerForTest(t, nil, sessionConfig(), bank)
@@ -153,10 +154,10 @@ func TestPosseComIdInvalidoResponde404(t *testing.T) {
 	}
 }
 
-// A professora não atende conversa (ADR-018): as três ações respondem 403, e o banco nem é
+// A professora não atende conversa (ADR-018): as ações respondem 403, e o banco nem é
 // consultado.
 func TestPosseSemPapelDeAtendimentoResponde403(t *testing.T) {
-	for _, acao := range []string{"assumir", "heartbeat", "liberar"} {
+	for _, acao := range []string{"assumir", "heartbeat", "liberar", "encerrar"} {
 		bank := bankWithRole(t, "professora")
 		h := routerForTest(t, nil, sessionConfig(), bank)
 		login := loginAs(t, h, "dona@escola.test", testPassword)
@@ -169,5 +170,28 @@ func TestPosseSemPapelDeAtendimentoResponde403(t *testing.T) {
 		if bank.chamadaPosse.acao != "" {
 			t.Fatalf("%s: a recusa não chega ao banco: %+v", acao, bank.chamadaPosse)
 		}
+	}
+}
+
+// Encerrar devolve a conversa encerrada, sem dono.
+func TestEncerrarDevolveAConversaEncerrada(t *testing.T) {
+	bank := bankWithRole(t, "atendente")
+	bank.conversa = store.Conversa{
+		ID: conversaDoTeste, ContatoID: contatoDoTeste, Estado: "encerrada",
+		Contato: store.ContatoDaConversa{ID: contatoDoTeste, Nome: "Maria", Telefone: ptr("+5511999999999")},
+	}
+	h := routerForTest(t, nil, sessionConfig(), bank)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
+
+	rec := login.enviar(h, http.MethodPost, "/api/v1/conversas/"+conversaDoTeste+"/encerrar", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("esperava 200, veio %d (%s)", rec.Code, rec.Body.String())
+	}
+	var conversa api.Conversa
+	if err := json.Unmarshal(rec.Body.Bytes(), &conversa); err != nil {
+		t.Fatalf("resposta: %v (%s)", err, rec.Body.String())
+	}
+	if conversa.Estado != api.ConversaEstadoEncerrada || conversa.DonoId != nil || conversa.PosseExpiraEm != nil {
+		t.Fatalf("encerrada e sem dono: %s", rec.Body.String())
 	}
 }
