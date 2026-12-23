@@ -410,6 +410,8 @@ export interface components {
             ator_email?: string | null;
             /** @description e-mail do usuário alvo, quando o alvo é um usuário; nulo nos demais (caminho pedido, número ou mensagem), que ficam em `target` */
             alvo_email?: string | null;
+            /** @description e-mail do usuário que o motivo guarda pelo id — na expiração da posse, quem a tinha; nulo quando o motivo não é um usuário, que fica em `reason` como foi gravado */
+            motivo_email?: string | null;
             action: string;
             target: string;
             reason: string;

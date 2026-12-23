@@ -24,6 +24,13 @@ describe("rotuloDoDetalhe", () => {
     expect(rotuloDoDetalhe(doProvedor)).toBe(doProvedor);
   });
 
+  it("mostra o e-mail do usuário que o detalhe guarda pelo id, e o valor gravado sem ele", () => {
+    const dono = "0190a000-0000-7000-8000-000000000003";
+    expect(rotuloDoDetalhe(dono, "ana@escola.test")).toBe("ana@escola.test");
+    // Usuário que não se resolve: o detalhe fica o que foi gravado, e a linha não quebra.
+    expect(rotuloDoDetalhe(dono, null)).toBe(dono);
+  });
+
   it("vazio vira travessão, não linha em branco", () => {
     expect(rotuloDoDetalhe("")).toBe("—");
   });

@@ -207,14 +207,15 @@ func (a *authenticator) listAudit(c echo.Context) error {
 	data := make([]api.AuditEntry, 0, len(eventos))
 	for _, e := range eventos {
 		data = append(data, api.AuditEntry{
-			Id:        openapi_types.UUID(uuid.MustParse(e.ID)),
-			AtorId:    ponteiroUUID(e.AtorID),
-			AtorEmail: e.AtorEmail,
-			AlvoEmail: e.AlvoEmail,
-			Action:    e.Acao,
-			Target:    e.Alvo,
-			Reason:    e.Motivo,
-			CreatedAt: e.CriadoEm,
+			Id:          openapi_types.UUID(uuid.MustParse(e.ID)),
+			AtorId:      ponteiroUUID(e.AtorID),
+			AtorEmail:   e.AtorEmail,
+			AlvoEmail:   e.AlvoEmail,
+			MotivoEmail: e.MotivoEmail,
+			Action:      e.Acao,
+			Target:      e.Alvo,
+			Reason:      e.Motivo,
+			CreatedAt:   e.CriadoEm,
 		})
 	}
 	return c.JSON(http.StatusOK, lista[api.AuditEntry]{Data: data, Meta: p.meta(total)})

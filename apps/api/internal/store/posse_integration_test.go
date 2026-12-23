@@ -347,6 +347,9 @@ func TestPosseSemHeartbeatExpiraEVoltaAFila(t *testing.T) {
 	if len(eventos) != 1 || eventos[0].AtorID != nil || eventos[0].Alvo != vencida || eventos[0].Motivo != ana {
 		t.Fatalf("a expiração não tem ator, e o motivo diz de quem era: %+v", eventos)
 	}
+	if eventos[0].MotivoEmail == nil || *eventos[0].MotivoEmail != "ana@escola.test" {
+		t.Fatalf("a leitura resolve o dono para o e-mail: %+v", eventos[0])
+	}
 
 	if _, err := db.RenovarPosse(ctx, vencida, ana, ttlDoTeste); !errors.Is(err, ErrSemPosse) {
 		t.Fatalf("o heartbeat depois da expiração diz que a posse acabou: %v", err)
