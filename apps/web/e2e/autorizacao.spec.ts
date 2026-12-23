@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { SENHA_DEFINITIVA, criarUsuarioDeOperacao, entrar, preencherTroca, trocarSenha } from "./usuario";
 
 /**
@@ -54,24 +54,45 @@ test("a API recusa quem não é admin, e a tela não é a barreira", async ({ pa
   expect(leitura.status).toBe(403);
   expect(leitura.code).toBe("FORBIDDEN");
 
-  // A escrita exige o token de CSRF, que o front lê do cookie que a API escreveu para isso. O
-  // código tem de ser `FORBIDDEN` (papel), e não `INVALID_CSRF`: um token faltando esconderia a
-  // recusa que este teste quer provar.
-  const escrita = await page.evaluate(async () => {
-    const csrf = document.cookie
-      .split("; ")
-      .find((parte) => parte.startsWith("__Host-csrf="))
-      ?.slice("__Host-csrf=".length);
-    const resposta = await fetch("/api/v1/users/00000000-0000-4000-8000-0000000000ff", {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        "X-CSRF-Token": csrf ? decodeURIComponent(csrf) : "",
-      },
-      body: JSON.stringify({ active: false }),
-    });
-    return { status: resposta.status, code: (await resposta.json()).code as string };
-  });
-  expect(escrita.status).toBe(403);
-  expect(escrita.code).toBe("FORBIDDEN");
+  // As escritas também: desativar alguém e redefinir a senha de alguém — esta é tomar a conta dele.
+  const alvo = "00000000-0000-4000-8000-0000000000ff";
+  for (const [metodo, caminho, corpo] of [
+    ["PATCH", `/api/v1/users/${alvo}`, { active: false }],
+    ["POST", `/api/v1/users/${alvo}/password`, undefined],
+  ] as const) {
+    const escrita = await escrever(page, metodo, caminho, corpo);
+    expect(escrita.status, `${metodo} ${caminho}`).toBe(403);
+    expect(escrita.code, `${metodo} ${caminho}`).toBe("FORBIDDEN");
+  }
 });
+
+/**
+ * escrever manda uma escrita com a sessão da página. Ela exige o token de CSRF, que o front lê do
+ * cookie que a API escreveu para isso: o código tem de ser `FORBIDDEN` (papel), e não
+ * `INVALID_CSRF` — um token faltando esconderia a recusa que o teste quer provar.
+ */
+async function escrever(
+  page: Page,
+  metodo: string,
+  caminho: string,
+  corpo: unknown,
+): Promise<{ status: number; code: string }> {
+  return page.evaluate(
+    async ({ metodo, caminho, corpo }) => {
+      const csrf = document.cookie
+        .split("; ")
+        .find((parte) => parte.startsWith("__Host-csrf="))
+        ?.slice("__Host-csrf=".length);
+      const resposta = await fetch(caminho, {
+        method: metodo,
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": csrf ? decodeURIComponent(csrf) : "",
+        },
+        body: corpo === undefined ? undefined : JSON.stringify(corpo),
+      });
+      return { status: resposta.status, code: (await resposta.json()).code as string };
+    },
+    { metodo, caminho, corpo },
+  );
+}
