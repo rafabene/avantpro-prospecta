@@ -64,12 +64,19 @@ func (p *Postgres) IngerirEvento(ctx context.Context, evento whatsapp.Evento) er
 	return nil
 }
 
+// Estados da conversa que a ingestão escreve (ADR-005).
+const (
+	estadoAguardandoHumano = "aguardando_humano"
+	estadoHumano           = "humano"
+)
+
+// estadoDeQuemChega é o estado em que nasce a conversa que o **contato** abriu. É o ponto único
+// dessa escolha: na v0.1 não há bot, então ela nasce na fila; quando o bot existir (F1.4), é só
+// aqui que volta a ser `bot`.
+const estadoDeQuemChega = estadoAguardandoHumano
+
 func ingerirMensagem(ctx context.Context, tx pgx.Tx, mensagem whatsapp.MensagemRecebida, recebidoEm time.Time) error {
 	contatoID, err := upsertContato(ctx, tx, mensagem.De)
-	if err != nil {
-		return err
-	}
-	conversaID, err := conversaAberta(ctx, tx, contatoID)
 	if err != nil {
 		return err
 	}
@@ -77,6 +84,13 @@ func ingerirMensagem(ctx context.Context, tx pgx.Tx, mensagem whatsapp.MensagemR
 	ocorrida := mensagem.RecebidaEm
 	if ocorrida.IsZero() {
 		ocorrida = recebidoEm
+	}
+
+	// A espera começa quando o contato escreveu, no relógio dele: é o que ele sente, e o atraso do
+	// provedor também conta como espera.
+	conversaID, err := conversaAberta(ctx, tx, contatoID, estadoDeQuemChega, ocorrida)
+	if err != nil {
+		return err
 	}
 
 	id, err := uuid.NewV7()
@@ -142,14 +156,16 @@ func ingerirEco(ctx context.Context, tx pgx.Tx, eco whatsapp.Eco, recebidoEm tim
 	if err != nil {
 		return err
 	}
-	conversaID, err := conversaAberta(ctx, tx, contatoID)
-	if err != nil {
-		return err
-	}
 
 	ocorrida := eco.EnviadaEm
 	if ocorrida.IsZero() {
 		ocorrida = recebidoEm
+	}
+
+	// Quem abriu a conversa pelo app foi o atendente: ela já nasce dele, e não há lead esperando.
+	conversaID, err := conversaAberta(ctx, tx, contatoID, estadoHumano, ocorrida)
+	if err != nil {
+		return err
 	}
 
 	id, err := uuid.NewV7()
@@ -188,7 +204,7 @@ func ingerirEco(ctx context.Context, tx pgx.Tx, eco whatsapp.Eco, recebidoEm tim
 	// inbox. A janela de 24h **não** se move — resposta pelo app não abre nem estende janela
 	// (ADR-016) —, e é por isso que `ultima_mensagem_recebida_em` fica fora daqui.
 	if _, err := tx.Exec(ctx, `
-		update conversa set estado = 'humano', updated_at = now() where id = $1`, conversaID); err != nil {
+		update conversa set estado = $2, updated_at = now() where id = $1`, conversaID, estadoHumano); err != nil {
 		return fmt.Errorf("assumir a conversa: %w", err)
 	}
 	return nil
@@ -233,10 +249,14 @@ func upsertContato(ctx context.Context, tx pgx.Tx, contato whatsapp.Contato) (st
 	return contatoID, nil
 }
 
-// conversaAberta devolve a conversa em andamento do contato, abrindo uma quando não houver.
-// O índice parcial garante que só existe uma aberta, e `on conflict` com a mesma condição
-// resolve a corrida sem exceção.
-func conversaAberta(ctx context.Context, tx pgx.Tx, contatoID string) (string, error) {
+// conversaAberta devolve a conversa em andamento do contato, abrindo uma no `estado` dado quando
+// não houver. O índice parcial garante que só existe uma aberta, e `on conflict` com a mesma
+// condição resolve a corrida sem exceção.
+//
+// Quando ela nasce na fila, `desde` é o início da espera. Ele só é gravado na abertura: a
+// próxima mensagem do mesmo contato acha a conversa e não o move — a fila é por tempo de espera,
+// e não pela última mensagem.
+func conversaAberta(ctx context.Context, tx pgx.Tx, contatoID, estado string, desde time.Time) (string, error) {
 	id, err := uuid.NewV7()
 	if err != nil {
 		return "", fmt.Errorf("gerar id da conversa: %w", err)
@@ -244,10 +264,10 @@ func conversaAberta(ctx context.Context, tx pgx.Tx, contatoID string) (string, e
 
 	var conversaID string
 	err = tx.QueryRow(ctx, `
-		insert into conversa (id, contato_id)
-		values ($1, $2)
+		insert into conversa (id, contato_id, estado, aguardando_desde)
+		values ($1, $2, $3, case when $3 = $5 then $4::timestamptz end)
 		on conflict (contato_id) where estado <> 'encerrada' do nothing
-		returning id`, id, contatoID).Scan(&conversaID)
+		returning id`, id, contatoID, estado, desde, estadoAguardandoHumano).Scan(&conversaID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = tx.QueryRow(ctx, `
 			select id from conversa where contato_id = $1 and estado <> 'encerrada' limit 1`,

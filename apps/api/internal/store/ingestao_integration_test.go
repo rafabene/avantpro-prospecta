@@ -218,12 +218,16 @@ func TestEcoDoAppEntraComoSaidaHumana(t *testing.T) {
 	}
 
 	var estado string
-	var ultima *time.Time
-	if err := db.Pool.QueryRow(ctx, `select estado, ultima_mensagem_recebida_em from conversa`).Scan(&estado, &ultima); err != nil {
+	var ultima, aguardando *time.Time
+	if err := db.Pool.QueryRow(ctx, `select estado, ultima_mensagem_recebida_em, aguardando_desde from conversa`).Scan(&estado, &ultima, &aguardando); err != nil {
 		t.Fatalf("ler a conversa: %v", err)
 	}
 	if estado != "humano" {
 		t.Fatalf("o eco põe a conversa sob posse humana: %q", estado)
+	}
+	// Quem abriu a conversa foi o atendente, pelo app: ela não passou pela fila.
+	if aguardando != nil {
+		t.Fatalf("conversa aberta pelo app não espera humano: %v", aguardando)
 	}
 	// Resposta pelo app **não** abre nem estende a janela de 24h (ADR-016): quem respondeu fomos
 	// nós, e o relógio da janela é a mensagem que chegou do contato.
@@ -288,7 +292,7 @@ func TestEcoDoNossoEnvioNaoMudaDono(t *testing.T) {
 	if err := db.Pool.QueryRow(ctx, `select estado from conversa`).Scan(&estado); err != nil {
 		t.Fatalf("ler a conversa: %v", err)
 	}
-	if estado != "bot" {
+	if estado != "aguardando_humano" {
 		t.Fatalf("eco do nosso envio não muda dono: %q", estado)
 	}
 	if veio := contar(t, ctx, db, "mensagem"); veio != 2 {
@@ -351,6 +355,157 @@ func TestConversaEncerradaAbreOutra(t *testing.T) {
 	}
 	if veio := contar(t, ctx, db, "contato"); veio != 1 {
 		t.Fatalf("o contato é o mesmo: veio %d", veio)
+	}
+}
+
+// estadoDaConversa lê a única conversa do banco: estado e início da espera.
+func estadoDaConversa(t *testing.T, ctx context.Context, db *Postgres) (string, *time.Time) {
+	t.Helper()
+	var estado string
+	var aguardando *time.Time
+	if err := db.Pool.QueryRow(ctx, `select estado, aguardando_desde from conversa`).Scan(&estado, &aguardando); err != nil {
+		t.Fatalf("ler a conversa: %v", err)
+	}
+	return estado, aguardando
+}
+
+// Sem bot na v0.1, o contato novo cai direto na fila (ADR-005), esperando desde que escreveu.
+func TestContatoNovoNasceAguardandoHumano(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+
+	if err := db.IngerirEvento(ctx, eventoDeTexto("wamid.novo", "+5511999999999", "Quero agendar")); err != nil {
+		t.Fatalf("ingerir: %v", err)
+	}
+
+	estado, aguardando := estadoDaConversa(t, ctx, db)
+	if estado != "aguardando_humano" {
+		t.Fatalf("a conversa nova nasce na fila: %q", estado)
+	}
+	if aguardando == nil || !aguardando.UTC().Equal(instanteDoTeste) {
+		t.Fatalf("a espera começa quando o contato escreveu: %v", aguardando)
+	}
+}
+
+// A fila é por tempo de espera: o lead que insiste não volta para o fim dela, e a entrega
+// atrasada de uma mensagem antiga também não mexe no início.
+func TestInicioDaEsperaNaoMudaComNovasMensagens(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+
+	if err := db.IngerirEvento(ctx, eventoDeTexto("wamid.e1", "+5511999999999", "oi")); err != nil {
+		t.Fatalf("primeira: %v", err)
+	}
+	for wamid, instante := range map[string]time.Time{
+		"wamid.e2": instanteDoTeste.Add(5 * time.Minute),
+		"wamid.e0": instanteDoTeste.Add(-5 * time.Minute),
+	} {
+		evento := eventoDeTexto(wamid, "+5511999999999", "alguém aí?")
+		evento.Mensagens[0].RecebidaEm = instante
+		if err := db.IngerirEvento(ctx, evento); err != nil {
+			t.Fatalf("%s: %v", wamid, err)
+		}
+	}
+
+	estado, aguardando := estadoDaConversa(t, ctx, db)
+	if estado != "aguardando_humano" {
+		t.Fatalf("a conversa continua na fila: %q", estado)
+	}
+	if aguardando == nil || !aguardando.UTC().Equal(instanteDoTeste) {
+		t.Fatalf("o início da espera não muda com novas mensagens: %v", aguardando)
+	}
+	if veio := contar(t, ctx, db, "conversa"); veio != 1 {
+		t.Fatalf("as mensagens do mesmo lead são a mesma conversa: %d", veio)
+	}
+}
+
+// O atendente respondeu pelo app a quem estava na fila: a conversa sai dela e passa a ser dele.
+func TestEcoTiraAConversaDaFila(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+
+	if err := db.IngerirEvento(ctx, eventoDeTexto("wamid.fila", "+5511999999999", "oi")); err != nil {
+		t.Fatalf("ingerir a entrada: %v", err)
+	}
+	if estado, _ := estadoDaConversa(t, ctx, db); estado != "aguardando_humano" {
+		t.Fatalf("antes do eco, a conversa está na fila: %q", estado)
+	}
+
+	if err := db.IngerirEvento(ctx, ecoDeTexto("wamid.resposta", "+5511999999999", "Oi! Já te atendo.")); err != nil {
+		t.Fatalf("ingerir o eco: %v", err)
+	}
+	if estado, _ := estadoDaConversa(t, ctx, db); estado != "humano" {
+		t.Fatalf("o eco põe a conversa sob posse humana: %q", estado)
+	}
+}
+
+// O banco recusa conversa na fila sem início de espera: ela ficaria fora da ordem e do SLA.
+func TestConversaNaFilaExigeInicioDaEspera(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+
+	if err := db.IngerirEvento(ctx, eventoDeTexto("wamid.r", "+5511999999999", "oi")); err != nil {
+		t.Fatalf("ingerir: %v", err)
+	}
+	if _, err := db.Pool.Exec(ctx, `update conversa set aguardando_desde = null`); err == nil {
+		t.Fatal("conversa em aguardando_humano sem aguardando_desde deveria ser recusada")
+	}
+}
+
+// Antes desta mudança, toda conversa nascia em `bot`, e nenhum bot vai atendê-las: a migração as
+// leva para a fila, esperando desde a primeira mensagem do contato.
+func TestMigracaoLevaAsConversasDoBotParaAFila(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+
+	dsn := startPostgres(t)
+	base := Migracoes()
+	if err := Aplicar(ctx, dsn, base, "up"); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	// Volta ao esquema de antes da coluna, sem contar migrações — o que faz o teste sobreviver à
+	// próxima.
+	for passo := 0; existsColumn(t, ctx, dsn, "conversa", "aguardando_desde"); passo++ {
+		if passo > 10 {
+			t.Fatal("o `down` não chegou ao esquema sem aguardando_desde")
+		}
+		if err := Aplicar(ctx, dsn, base, "down"); err != nil {
+			t.Fatalf("down %d: %v", passo+1, err)
+		}
+	}
+
+	db, err := Connect(ctx, dsn)
+	if err != nil {
+		t.Fatalf("conectar: %v", err)
+	}
+	defer db.Close()
+
+	// Uma conversa como as de antes: nasceu em `bot` pelo default, com duas mensagens do contato.
+	contato, _ := uuid.NewV7()
+	conversa, _ := uuid.NewV7()
+	if _, err := db.Pool.Exec(ctx, `insert into contato (id, telefone) values ($1, '+5511999999999')`, contato.String()); err != nil {
+		t.Fatalf("contato: %v", err)
+	}
+	if _, err := db.Pool.Exec(ctx, `insert into conversa (id, contato_id) values ($1, $2)`, conversa.String(), contato.String()); err != nil {
+		t.Fatalf("conversa: %v", err)
+	}
+	for wamid, instante := range map[string]time.Time{
+		"wamid.antiga2": instanteDoTeste.Add(time.Minute),
+		"wamid.antiga1": instanteDoTeste,
+	} {
+		id, _ := uuid.NewV7()
+		if _, err := db.Pool.Exec(ctx, `
+			insert into mensagem (id, conversa_id, wamid, direcao, tipo, ocorrida_em)
+			values ($1, $2, $3, 'entrada', 'text', $4)`, id.String(), conversa.String(), wamid, instante); err != nil {
+			t.Fatalf("mensagem %s: %v", wamid, err)
+		}
+	}
+
+	if err := Aplicar(ctx, dsn, base, "up"); err != nil {
+		t.Fatalf("reaplicar: %v", err)
+	}
+	estado, aguardando := estadoDaConversa(t, ctx, db)
+	if estado != "aguardando_humano" {
+		t.Fatalf("a conversa do bot vai para a fila: %q", estado)
+	}
+	if aguardando == nil || !aguardando.UTC().Equal(instanteDoTeste) {
+		t.Fatalf("a espera começa na primeira mensagem do contato: %v", aguardando)
 	}
 }
 
