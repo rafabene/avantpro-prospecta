@@ -21,6 +21,8 @@ type Canal struct {
 	Janela ConsultaDeJanela
 	// Envio manda a mensagem que o atendente escreveu na inbox.
 	Envio EnvioDoCanal
+	// Templates é o catálogo do canal, para o envio fora da janela.
+	Templates CatalogoDoCanal
 }
 
 // limiteDaEntrega é o teto do corpo desta rota. Ela é pública, então o teto é defesa: corpo

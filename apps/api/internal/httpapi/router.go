@@ -71,6 +71,9 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db Banco, canal *Canal) *ec
 	if canal != nil && canal.Envio != nil {
 		authn.envio = canal.Envio
 	}
+	if canal != nil && canal.Templates != nil {
+		authn.templates = canal.Templates
+	}
 
 	registrarRotas(e, authn, cfg, tabelaDeRotas(cfg, log, db, authn, canal))
 
@@ -169,6 +172,10 @@ func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authen
 		{
 			metodo: http.MethodPost, caminho: "/api/v1/conversas/:id/mensagens", handler: authn.sendConversationMessage,
 			acesso: acessoPorPapel, papeis: []role{roleAdmin, roleAtendente}, // só o dono envia, e dono é quem pode assumir (ADR-018)
+		},
+		{
+			metodo: http.MethodGet, caminho: "/api/v1/templates", handler: authn.listTemplates,
+			acesso: acessoPorPapel, papeis: []role{roleAdmin, roleAtendente}, // o catálogo serve ao envio da inbox, que é de quem atende (ADR-018)
 		},
 		{
 			metodo: http.MethodPost, caminho: "/api/v1/conversas/:id/assumir", handler: authn.claimConversation,

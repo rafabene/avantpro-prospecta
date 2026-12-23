@@ -103,7 +103,7 @@ func run() error {
 		if err != nil {
 			return fmt.Errorf("montar o adaptador do canal: %w", err)
 		}
-		canal = &httpapi.Canal{Recebedor: adaptador, Processador: ingeridor{banco: db}, Janela: adaptador, Envio: adaptador}
+		canal = &httpapi.Canal{Recebedor: adaptador, Processador: ingeridor{banco: db}, Janela: adaptador, Envio: adaptador, Templates: adaptador}
 	}
 
 	router := httpapi.NewRouter(cfg, log, db, canal)

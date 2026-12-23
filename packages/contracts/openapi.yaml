@@ -410,10 +410,12 @@ paths:
           $ref: "#/components/responses/Problem"
     post:
       operationId: sendConversationMessage
-      summary: O dono da conversa envia texto livre
+      summary: O dono da conversa envia texto livre ou template
       description: >-
-        Só o dono atual envia (ADR-005), e só com a janela de 24h aberta: fora dela, a recusa vem
-        antes de chamar o canal. A mensagem sai com `origem = api`, o autor é quem enviou e o
+        Só o dono atual envia (ADR-005). Texto livre só sai com a janela de 24h aberta: fora dela,
+        a recusa vem antes de chamar o canal. Template sai com a janela aberta ou fechada, e só se
+        estiver no catálogo como enviável, com todas as variáveis; o texto gravado é o aprovado,
+        com as variáveis preenchidas. A mensagem sai com `origem = api`, o autor é quem enviou e o
         status é `pendente` até a primeira entrega. Repetir com a mesma `Idempotency-Key` devolve
         a mesma mensagem, sem enviar de novo; enquanto o primeiro pedido espera o canal, o
         segundo espera com ele. Se o canal recusa, nada fica na thread, e a mesma chave pode ser
@@ -447,14 +449,54 @@ paths:
         "409":
           description: >-
             `POSSE_DE_OUTRO` (com o `dono`), `SEM_POSSE`, `CONVERSA_ENCERRADA`, `JANELA_FECHADA`
-            ou `IDEMPOTENCY_CONFLICT` (a mesma chave com outro texto)
+            ou `IDEMPOTENCY_CONFLICT` (a mesma chave com outro pedido)
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/PosseDeOutro" }
         "422":
-          $ref: "#/components/responses/Problem"
+          description: >-
+            `REQUIRED_FIELD` (sem texto nem template, ou variável faltando, com `errors[]`),
+            `TEMPLATE_NAO_APROVADO` ou `CLIENTE_SEM_OPT_IN` (template de marketing)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
         "503":
           description: "`CHANNEL_UNAVAILABLE` ou `PROVIDER_UNAVAILABLE`: nada foi enviado"
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /api/v1/templates:
+    get:
+      operationId: listTemplates
+      summary: Catálogo de templates para o envio fora da janela
+      description: >-
+        `admin` e `atendente` (ADR-018). Vem do canal a cada pedido, e só com o que o canal aceita
+        enviar: template pendente, rejeitado ou pausado não aparece. O de marketing aparece com
+        `enviavel = false` e o motivo enquanto não houver evidência de opt-in (regras de negócio).
+        O texto é o aprovado, com as variáveis em `{{nome}}`: template não é editável.
+      responses:
+        "200":
+          description: O catálogo, sem paginação
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Template" }
+                  meta:
+                    type: object
+                    required: [total]
+                    properties:
+                      total: { type: integer, minimum: 0 }
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "503":
+          description: "`CHANNEL_UNAVAILABLE` ou `PROVIDER_UNAVAILABLE`"
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -747,15 +789,60 @@ components:
       description: "`pendente` é o envio nosso aceito pelo canal, antes da primeira entrega"
     EnvioDeMensagem:
       type: object
-      required: [texto]
       additionalProperties: false
+      minProperties: 1
+      maxProperties: 1
+      description: "`texto` ou `template`, um dos dois"
       properties:
         texto: { type: string, minLength: 1, maxLength: 4096 }
+        template: { $ref: "#/components/schemas/EnvioDeTemplate" }
+    EnvioDeTemplate:
+      type: object
+      required: [nome]
+      additionalProperties: false
+      properties:
+        nome: { type: string, minLength: 1, description: "o `nome` do catálogo" }
+        variaveis:
+          type: object
+          description: >-
+            um valor para cada variável do template, sem quebra de linha nem tabulação; variável
+            que o template não tem é recusada
+          additionalProperties: { type: string, minLength: 1, maxLength: 1024 }
+    CategoriaDeTemplate:
+      type: string
+      enum: [marketing, utilidade, autenticacao, outra]
+      description: >-
+        a categoria do canal, que decide o custo (ADR-001); `outra` é a que ainda não conhecemos
+    Template:
+      type: object
+      required: [nome, categoria, idioma, corpo, variaveis, enviavel, motivo]
+      properties:
+        nome: { type: string }
+        categoria: { $ref: "#/components/schemas/CategoriaDeTemplate" }
+        idioma: { type: string, description: "como o canal informa, `pt_BR`" }
+        corpo: { type: string, description: "o texto aprovado, com as variáveis em `{{nome}}`" }
+        variaveis:
+          type: array
+          items: { type: string }
+          description: as variáveis que o envio precisa preencher
+        enviavel: { type: boolean }
+        motivo:
+          description: por que não é enviável; nulo quando é
+          oneOf:
+            - type: string
+              enum: [sem_opt_in]
+            - type: "null"
+    TemplateDaMensagem:
+      type: object
+      required: [nome, categoria]
+      properties:
+        nome: { type: string }
+        categoria: { $ref: "#/components/schemas/CategoriaDeTemplate" }
     Mensagem:
       type: object
       required:
-        [id, direcao, origem, autor, tipo, corpo, midia, status, responde_a, ocorrida_em,
-         editada_em, apagada_em, reacao]
+        [id, direcao, origem, autor, tipo, corpo, midia, template, status, responde_a,
+         ocorrida_em, editada_em, apagada_em, reacao]
       properties:
         id: { type: string, format: uuid }
         direcao: { type: string, enum: [entrada, saida] }
@@ -773,16 +860,22 @@ components:
           type: string
           enum:
             [texto, imagem, video, audio, documento, figurinha, localizacao, contato, escolha,
-             nao_suportado, outro]
+             template, nao_suportado, outro]
           description: >-
-            `escolha` é o clique em botão ou lista; `nao_suportado` é o que o canal não soube
-            entregar; `outro`, o tipo que ainda não conhecemos
+            `escolha` é o clique em botão ou lista; `template` é o nosso envio de template;
+            `nao_suportado` é o que o canal não soube entregar; `outro`, o tipo que ainda não
+            conhecemos
         corpo:
           type: [string, "null"]
           description: o texto, ou o rótulo da escolha; nulo na mídia sem texto e na mensagem apagada
         midia:
           oneOf:
             - $ref: "#/components/schemas/MidiaDaMensagem"
+            - type: "null"
+        template:
+          description: o template enviado, com a categoria que decide o custo; nulo nas demais
+          oneOf:
+            - $ref: "#/components/schemas/TemplateDaMensagem"
             - type: "null"
         status:
           description: a entrega da mensagem nossa; nulo na entrada

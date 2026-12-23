@@ -30,3 +30,11 @@ func TestJanelaLocalContaVinteEQuatroHorasDaUltimaEntrada(t *testing.T) {
 		t.Fatalf("sem mensagem recebida não há janela: %+v", janela)
 	}
 }
+
+func TestTemplatePreencher(t *testing.T) {
+	tpl := Template{Corpo: "Olá {{nome}}, a visita é {{dia}}. {{nome}}, confirme.", Variaveis: []string{"nome", "dia"}}
+	got := tpl.Preencher(map[string]string{"nome": "Ana", "dia": "terça"})
+	if want := "Olá Ana, a visita é terça. Ana, confirme."; got != want {
+		t.Fatalf("Preencher = %q, quer %q", got, want)
+	}
+}

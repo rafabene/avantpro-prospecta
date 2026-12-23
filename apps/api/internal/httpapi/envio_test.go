@@ -21,8 +21,17 @@ var aceiteDoTeste = time.Date(2026, 12, 23, 12, 0, 1, 0, time.UTC)
 
 // envioDeTeste é a porta de envio: devolve o aceite ou o erro que o teste pede, e guarda o envio.
 type envioDeTeste struct {
-	err     error
-	pedidos []whatsapp.Envio
+	err       error
+	pedidos   []whatsapp.Envio
+	templates []whatsapp.EnvioTemplate
+}
+
+func (e *envioDeTeste) EnviarTemplate(_ context.Context, envio whatsapp.EnvioTemplate) (whatsapp.Comprovante, error) {
+	e.templates = append(e.templates, envio)
+	if e.err != nil {
+		return whatsapp.Comprovante{}, e.err
+	}
+	return whatsapp.Comprovante{InternalID: "msg_tpl", AceitoEm: aceiteDoTeste}, nil
 }
 
 func (e *envioDeTeste) Enviar(_ context.Context, envio whatsapp.Envio) (whatsapp.Comprovante, error) {
@@ -98,7 +107,7 @@ func TestEnvioDoDonoSaiPeloCanal(t *testing.T) {
 		t.Fatalf("um envio ao canal: %d", len(canal.pedidos))
 	}
 	pedido := canal.pedidos[0]
-	esperada := store.EnvioDeTexto{ConversaID: conversaDoTeste, Chave: "composta-1"}.ChaveNoCanal()
+	esperada := store.EnvioDaInbox{ConversaID: conversaDoTeste, Chave: "composta-1"}.ChaveNoCanal()
 	if pedido.ChaveDeIdempotencia != esperada || pedido.ChaveDeIdempotencia == "composta-1" {
 		t.Fatalf("a chave do canal deriva da conversa e da chave do cliente: %q", pedido.ChaveDeIdempotencia)
 	}

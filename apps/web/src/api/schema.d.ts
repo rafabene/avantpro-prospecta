@@ -276,10 +276,30 @@ export interface paths {
         get: operations["listConversationMessages"];
         put?: never;
         /**
-         * O dono da conversa envia texto livre
-         * @description Só o dono atual envia (ADR-005), e só com a janela de 24h aberta: fora dela, a recusa vem antes de chamar o canal. A mensagem sai com `origem = api`, o autor é quem enviou e o status é `pendente` até a primeira entrega. Repetir com a mesma `Idempotency-Key` devolve a mesma mensagem, sem enviar de novo; enquanto o primeiro pedido espera o canal, o segundo espera com ele. Se o canal recusa, nada fica na thread, e a mesma chave pode ser usada de novo.
+         * O dono da conversa envia texto livre ou template
+         * @description Só o dono atual envia (ADR-005). Texto livre só sai com a janela de 24h aberta: fora dela, a recusa vem antes de chamar o canal. Template sai com a janela aberta ou fechada, e só se estiver no catálogo como enviável, com todas as variáveis; o texto gravado é o aprovado, com as variáveis preenchidas. A mensagem sai com `origem = api`, o autor é quem enviou e o status é `pendente` até a primeira entrega. Repetir com a mesma `Idempotency-Key` devolve a mesma mensagem, sem enviar de novo; enquanto o primeiro pedido espera o canal, o segundo espera com ele. Se o canal recusa, nada fica na thread, e a mesma chave pode ser usada de novo.
          */
         post: operations["sendConversationMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Catálogo de templates para o envio fora da janela
+         * @description `admin` e `atendente` (ADR-018). Vem do canal a cada pedido, e só com o que o canal aceita enviar: template pendente, rejeitado ou pausado não aparece. O de marketing aparece com `enviavel = false` e o motivo enquanto não houver evidência de opt-in (regras de negócio). O texto é o aprovado, com as variáveis em `{{nome}}`: template não é editável.
+         */
+        get: operations["listTemplates"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -495,8 +515,40 @@ export interface components {
          * @enum {string}
          */
         StatusDaMensagem: "pendente" | "enviada" | "entregue" | "lida" | "falhou" | "cancelada";
+        /** @description `texto` ou `template`, um dos dois */
         EnvioDeMensagem: {
-            texto: string;
+            texto?: string;
+            template?: components["schemas"]["EnvioDeTemplate"];
+        };
+        EnvioDeTemplate: {
+            /** @description o `nome` do catálogo */
+            nome: string;
+            /** @description um valor para cada variável do template, sem quebra de linha nem tabulação; variável que o template não tem é recusada */
+            variaveis?: {
+                [key: string]: string;
+            };
+        };
+        /**
+         * @description a categoria do canal, que decide o custo (ADR-001); `outra` é a que ainda não conhecemos
+         * @enum {string}
+         */
+        CategoriaDeTemplate: "marketing" | "utilidade" | "autenticacao" | "outra";
+        Template: {
+            nome: string;
+            categoria: components["schemas"]["CategoriaDeTemplate"];
+            /** @description como o canal informa, `pt_BR` */
+            idioma: string;
+            /** @description o texto aprovado, com as variáveis em `{{nome}}` */
+            corpo: string;
+            /** @description as variáveis que o envio precisa preencher */
+            variaveis: string[];
+            enviavel: boolean;
+            /** @description por que não é enviável; nulo quando é */
+            motivo: "sem_opt_in" | null;
+        };
+        TemplateDaMensagem: {
+            nome: string;
+            categoria: components["schemas"]["CategoriaDeTemplate"];
         };
         Mensagem: {
             /** Format: uuid */
@@ -508,13 +560,15 @@ export interface components {
             /** @description quem da equipe enviou pela inbox; nulo na entrada, no eco do app e no bot */
             autor: components["schemas"]["UsuarioDaMensagem"] | null;
             /**
-             * @description `escolha` é o clique em botão ou lista; `nao_suportado` é o que o canal não soube entregar; `outro`, o tipo que ainda não conhecemos
+             * @description `escolha` é o clique em botão ou lista; `template` é o nosso envio de template; `nao_suportado` é o que o canal não soube entregar; `outro`, o tipo que ainda não conhecemos
              * @enum {string}
              */
-            tipo: "texto" | "imagem" | "video" | "audio" | "documento" | "figurinha" | "localizacao" | "contato" | "escolha" | "nao_suportado" | "outro";
+            tipo: "texto" | "imagem" | "video" | "audio" | "documento" | "figurinha" | "localizacao" | "contato" | "escolha" | "template" | "nao_suportado" | "outro";
             /** @description o texto, ou o rótulo da escolha; nulo na mídia sem texto e na mensagem apagada */
             corpo: string | null;
             midia: components["schemas"]["MidiaDaMensagem"] | null;
+            /** @description o template enviado, com a categoria que decide o custo; nulo nas demais */
+            template: components["schemas"]["TemplateDaMensagem"] | null;
             /** @description a entrega da mensagem nossa; nulo na entrada */
             status: components["schemas"]["StatusDaMensagem"] | null;
             /**
@@ -1083,7 +1137,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
-            /** @description `POSSE_DE_OUTRO` (com o `dono`), `SEM_POSSE`, `CONVERSA_ENCERRADA`, `JANELA_FECHADA` ou `IDEMPOTENCY_CONFLICT` (a mesma chave com outro texto) */
+            /** @description `POSSE_DE_OUTRO` (com o `dono`), `SEM_POSSE`, `CONVERSA_ENCERRADA`, `JANELA_FECHADA` ou `IDEMPOTENCY_CONFLICT` (a mesma chave com outro pedido) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1092,8 +1146,52 @@ export interface operations {
                     "application/problem+json": components["schemas"]["PosseDeOutro"];
                 };
             };
-            422: components["responses"]["Problem"];
+            /** @description `REQUIRED_FIELD` (sem texto nem template, ou variável faltando, com `errors[]`), `TEMPLATE_NAO_APROVADO` ou `CLIENTE_SEM_OPT_IN` (template de marketing) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description `CHANNEL_UNAVAILABLE` ou `PROVIDER_UNAVAILABLE`: nada foi enviado */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description O catálogo, sem paginação */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Template"][];
+                        meta: {
+                            total: number;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            /** @description `CHANNEL_UNAVAILABLE` ou `PROVIDER_UNAVAILABLE` */
             503: {
                 headers: {
                     [name: string]: unknown;

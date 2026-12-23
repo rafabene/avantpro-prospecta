@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -150,17 +151,38 @@ func JanelaLocal(ultimaEntrada, agora time.Time) Janela {
 	}
 }
 
+// As categorias de template da Meta, que decidem o custo (ADR-001).
+const (
+	CategoriaMarketing    = "MARKETING"
+	CategoriaUtilidade    = "UTILITY"
+	CategoriaAutenticacao = "AUTHENTICATION"
+)
+
 // Template é uma entrada do catálogo do canal.
 type Template struct {
-	ID         string
-	Nome       string
-	Categoria  string
+	ID        string
+	Nome      string
+	Categoria string
+	// Corpo é o texto aprovado, com as variáveis em `{{nome}}`.
 	Corpo      string
 	Variaveis  []string
 	Origem     string
 	StatusMeta string
 	IdiomaMeta string
-	Enviavel   bool
+	// Enviavel diz se o canal aceita enviar o template neste número: aprovado e da origem certa.
+	Enviavel bool
+}
+
+// Preencher devolve o texto aprovado com cada variável no lugar do seu `{{nome}}`. A copy não
+// muda: só as variáveis entram (ADR-017, regra 3).
+func (t Template) Preencher(variaveis map[string]string) string {
+	pares := make([]string, 0, 2*len(t.Variaveis))
+	for _, nome := range t.Variaveis {
+		if valor, ok := variaveis[nome]; ok {
+			pares = append(pares, "{{"+nome+"}}", valor)
+		}
+	}
+	return strings.NewReplacer(pares...).Replace(t.Corpo)
 }
 
 // Capabilities é o que a rota de canal suporta.
