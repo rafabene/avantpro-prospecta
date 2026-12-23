@@ -448,67 +448,6 @@ func TestConversaNaFilaExigeInicioDaEspera(t *testing.T) {
 	}
 }
 
-// Antes desta mudança, toda conversa nascia em `bot`, e nenhum bot vai atendê-las: a migração as
-// leva para a fila, esperando desde a primeira mensagem do contato.
-func TestMigracaoLevaAsConversasDoBotParaAFila(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	defer cancel()
-
-	dsn := startPostgres(t)
-	base := Migracoes()
-	if err := Aplicar(ctx, dsn, base, "up"); err != nil {
-		t.Fatalf("up: %v", err)
-	}
-	// Volta ao esquema de antes da coluna, sem contar migrações — o que faz o teste sobreviver à
-	// próxima.
-	for passo := 0; existsColumn(t, ctx, dsn, "conversa", "aguardando_desde"); passo++ {
-		if passo > 10 {
-			t.Fatal("o `down` não chegou ao esquema sem aguardando_desde")
-		}
-		if err := Aplicar(ctx, dsn, base, "down"); err != nil {
-			t.Fatalf("down %d: %v", passo+1, err)
-		}
-	}
-
-	db, err := Connect(ctx, dsn)
-	if err != nil {
-		t.Fatalf("conectar: %v", err)
-	}
-	defer db.Close()
-
-	// Uma conversa como as de antes: nasceu em `bot` pelo default, com duas mensagens do contato.
-	contato, _ := uuid.NewV7()
-	conversa, _ := uuid.NewV7()
-	if _, err := db.Pool.Exec(ctx, `insert into contato (id, telefone) values ($1, '+5511999999999')`, contato.String()); err != nil {
-		t.Fatalf("contato: %v", err)
-	}
-	if _, err := db.Pool.Exec(ctx, `insert into conversa (id, contato_id) values ($1, $2)`, conversa.String(), contato.String()); err != nil {
-		t.Fatalf("conversa: %v", err)
-	}
-	for wamid, instante := range map[string]time.Time{
-		"wamid.antiga2": instanteDoTeste.Add(time.Minute),
-		"wamid.antiga1": instanteDoTeste,
-	} {
-		id, _ := uuid.NewV7()
-		if _, err := db.Pool.Exec(ctx, `
-			insert into mensagem (id, conversa_id, wamid, direcao, tipo, ocorrida_em)
-			values ($1, $2, $3, 'entrada', 'text', $4)`, id.String(), conversa.String(), wamid, instante); err != nil {
-			t.Fatalf("mensagem %s: %v", wamid, err)
-		}
-	}
-
-	if err := Aplicar(ctx, dsn, base, "up"); err != nil {
-		t.Fatalf("reaplicar: %v", err)
-	}
-	estado, aguardando := estadoDaConversa(t, ctx, db)
-	if estado != "aguardando_humano" {
-		t.Fatalf("a conversa do bot vai para a fila: %q", estado)
-	}
-	if aguardando == nil || !aguardando.UTC().Equal(instanteDoTeste) {
-		t.Fatalf("a espera começa na primeira mensagem do contato: %v", aguardando)
-	}
-}
-
 // O status de entrega chega fora de ordem: ele só caminha para frente.
 func TestStatusCaminhaSoParaFrente(t *testing.T) {
 	db, ctx := bancoMigrado(t)
@@ -560,62 +499,6 @@ func TestStatusCaminhaSoParaFrente(t *testing.T) {
 		if veio := lerStatus(); veio != caso.quero {
 			t.Fatalf("status %q deveria deixar %q, deixou %q", caso.estado, caso.quero, veio)
 		}
-	}
-}
-
-// As migrações do canal aplicam, revertem **uma a uma** e reaplicam: o `down` não pode deixar o
-// schema pela metade nem derrubar o que veio antes.
-func TestMigracaoDoCanalAplicaReverteEReaplica(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	defer cancel()
-
-	dsn := startPostgres(t)
-	base := Migracoes()
-
-	if err := Aplicar(ctx, dsn, base, "up"); err != nil {
-		t.Fatalf("up: %v", err)
-	}
-	for _, tabela := range []string{"contato", "conversa", "mensagem", "channel"} {
-		if !existsTable(t, ctx, dsn, tabela) {
-			t.Fatalf("o `up` deveria criar %s", tabela)
-		}
-	}
-	if !existsColumn(t, ctx, dsn, "mensagem", "origem") {
-		t.Fatal("o `up` deveria criar a coluna mensagem.origem")
-	}
-
-	// `down` reverte **uma** migração — e nenhuma das que vieram depois das tabelas do canal as
-	// derruba. Este teste não diz qual é a última, que é o que o faz sobreviver à próxima.
-	if err := Aplicar(ctx, dsn, base, "down"); err != nil {
-		t.Fatalf("um passo de down: %v", err)
-	}
-	if !existsTable(t, ctx, dsn, "mensagem") || !existsColumn(t, ctx, dsn, "mensagem", "origem") {
-		t.Fatal("reverter a última migração não pode derrubar o que veio antes")
-	}
-
-	// Segue revertendo uma a uma até as tabelas do canal sumirem — sem contar quantas são, que é
-	// o que faz este teste sobreviver à próxima migração. A cada passo, o que veio **antes** do
-	// canal tem de continuar de pé.
-	for passo := 0; existsTable(t, ctx, dsn, "mensagem"); passo++ {
-		if passo > 10 {
-			t.Fatal("o `down` não chegou às tabelas do canal")
-		}
-		if err := Aplicar(ctx, dsn, base, "down"); err != nil {
-			t.Fatalf("down %d: %v", passo+1, err)
-		}
-		if !existsTable(t, ctx, dsn, "app_user") {
-			t.Fatal("reverter as migrações do canal não pode derrubar app_user")
-		}
-	}
-	if existsColumn(t, ctx, dsn, "mensagem", "origem") {
-		t.Fatal("o `down` deveria levar a coluna junto com a tabela")
-	}
-
-	if err := Aplicar(ctx, dsn, base, "up"); err != nil {
-		t.Fatalf("reaplicar: %v", err)
-	}
-	if !existsTable(t, ctx, dsn, "channel") || !existsColumn(t, ctx, dsn, "mensagem", "origem") {
-		t.Fatal("reaplicar deveria recriar o canal inteiro")
 	}
 }
 

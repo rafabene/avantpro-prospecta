@@ -152,6 +152,10 @@ vive em `apps/api/internal/config/spec.go`.
   `go:embed`) e rodadas por `apps/api/cmd/migrate` com [goose](https://github.com/pressly/goose).
 - Forward-only, numeradas (`0001_cria_contato.sql`), uma por PR, nunca editadas depois de
   aplicadas (padrão `dados-e-migracoes.md`).
+- Antes do primeiro release, sem banco fora das máquinas de desenvolvimento, as migrações foram
+  unificadas uma vez em `0001_esquema_inicial.sql` (exceção prevista no padrão). Quem tinha
+  banco local migrado antes disso precisa recriá-lo com `make db-reset`: o goose só olha o número
+  da versão e não reaplica nada sozinho.
 - O diretório pode começar vazio: `up`/`down` sem migração é no-op e imprime "nenhuma
   migração embutida". A primeira migração entra com a primeira tabela.
 - `make test-integration` sobe **Postgres em container descartável** (testcontainers) e prova
