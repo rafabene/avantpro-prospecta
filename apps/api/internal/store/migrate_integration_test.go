@@ -183,23 +183,26 @@ func TestMigrationsUpReapplyAndDownInDisposableContainer(t *testing.T) {
 	}
 }
 
-func TestEmbeddedMigrationsCreateAndDropAuthTables(t *testing.T) {
+// O esquema embutido aplica, reverte até o fim e reaplica: o `down` não pode deixar tabela,
+// gatilho ou função para trás. Reverter exige uma chamada por arquivo .sql, e o teste não conta
+// quantos são, o que o faz sobreviver à próxima migração.
+func TestEmbeddedMigrationsCreateDropAndReapply(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 
 	dsn := startPostgres(t)
 	base := Migracoes()
+	tabelas := []string{"app_user", "session", "audit_log", "contato", "conversa", "mensagem", "reaction", "channel"}
 
 	if err := Aplicar(ctx, dsn, base, "up"); err != nil {
 		t.Fatalf("up embedded: %v", err)
 	}
-	for _, table := range []string{"app_user", "session"} {
+	for _, table := range tabelas {
 		if !existsTable(t, ctx, dsn, table) {
 			t.Fatalf("up should have created %s", table)
 		}
 	}
 
-	// Uma migração por `down`: reverter até o fim exige uma chamada por arquivo .sql.
 	entradas, err := fs.ReadDir(base, ".")
 	if err != nil {
 		t.Fatalf("listar migrações: %v", err)
@@ -218,9 +221,18 @@ func TestEmbeddedMigrationsCreateAndDropAuthTables(t *testing.T) {
 			t.Fatalf("down %d: %v", i+1, err)
 		}
 	}
-	for _, table := range []string{"app_user", "session"} {
+	for _, table := range tabelas {
 		if existsTable(t, ctx, dsn, table) {
 			t.Fatalf("down should have dropped %s", table)
+		}
+	}
+
+	if err := Aplicar(ctx, dsn, base, "up"); err != nil {
+		t.Fatalf("reaplicar: %v", err)
+	}
+	for _, table := range tabelas {
+		if !existsTable(t, ctx, dsn, table) {
+			t.Fatalf("reaplicar should have recreated %s", table)
 		}
 	}
 }
@@ -248,27 +260,6 @@ func existsTable(t *testing.T, ctx context.Context, dsn, name string) bool {
 		)`, name).Scan(&exists)
 	if err != nil {
 		t.Fatalf("query table: %v", err)
-	}
-	return exists
-}
-
-func existsColumn(t *testing.T, ctx context.Context, dsn, tabela, coluna string) bool {
-	t.Helper()
-
-	db, err := sql.Open("pgx", dsn)
-	if err != nil {
-		t.Fatalf("open connection: %v", err)
-	}
-	defer db.Close()
-
-	var exists bool
-	err = db.QueryRowContext(ctx, `
-		select exists (
-			select 1 from information_schema.columns
-			where table_schema = 'public' and table_name = $1 and column_name = $2
-		)`, tabela, coluna).Scan(&exists)
-	if err != nil {
-		t.Fatalf("query column: %v", err)
 	}
 	return exists
 }
