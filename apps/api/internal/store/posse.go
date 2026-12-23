@@ -47,25 +47,110 @@ func (e *PosseDeOutro) Error() string {
 	return "a conversa tem outro dono: " + e.DonoID
 }
 
-// Conversa é o recurso da inbox: o estado, a posse e o início da espera.
-type Conversa struct {
-	ID              string
-	ContatoID       string
-	Estado          string
-	DonoID          *string
-	PosseExpiraEm   *time.Time
-	AguardandoDesde *time.Time
+// ContatoDaConversa é quem está do outro lado: o nome para a tela e o endereço para o canal.
+type ContatoDaConversa struct {
+	ID       string
+	Nome     string
+	Telefone *string
+	BSUID    *string
 }
 
-const colunasDaConversa = `id, contato_id, estado, dono_id, posse_expira_em, aguardando_desde`
+// Conversa é o recurso da inbox: o contato, o estado, a posse e o início da espera.
+type Conversa struct {
+	ID        string
+	ContatoID string
+	Contato   ContatoDaConversa
+	Estado    string
+	DonoID    *string
+	// DonoEmail é o e-mail de quem tem a posse, para a tela nomear sem outra consulta.
+	DonoEmail       *string
+	PosseExpiraEm   *time.Time
+	AguardandoDesde *time.Time
+	// UltimaMensagemRecebidaEm abre a janela de 24h: é o fallback quando o canal não responde.
+	UltimaMensagemRecebidaEm *time.Time
+}
+
+const consultaDaConversa = `
+	select c.id, c.contato_id, k.nome, k.telefone, k.bsuid, c.estado, c.dono_id, u.email,
+	       c.posse_expira_em, c.aguardando_desde, c.ultima_mensagem_recebida_em
+	from conversa c
+	join contato k on k.id = c.contato_id
+	left join app_user u on u.id = c.dono_id`
 
 func lerConversa(row pgx.Row) (Conversa, error) {
 	var c Conversa
-	err := row.Scan(&c.ID, &c.ContatoID, &c.Estado, &c.DonoID, &c.PosseExpiraEm, &c.AguardandoDesde)
+	err := row.Scan(&c.ID, &c.ContatoID, &c.Contato.Nome, &c.Contato.Telefone, &c.Contato.BSUID, &c.Estado,
+		&c.DonoID, &c.DonoEmail, &c.PosseExpiraEm, &c.AguardandoDesde, &c.UltimaMensagemRecebidaEm)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Conversa{}, ErrNotFound
 	}
+	c.Contato.ID = c.ContatoID
 	return c, err
+}
+
+// conversaPorID lê a conversa; com `travar`, trava a linha dela até o fim da transação.
+func conversaPorID(ctx context.Context, q consultor, id string, travar bool) (Conversa, error) {
+	consulta := consultaDaConversa + ` where c.id = $1`
+	if travar {
+		consulta += ` for update of c`
+	}
+	return lerConversa(q.QueryRow(ctx, consulta, id))
+}
+
+// Conversa devolve a conversa pelo id, ou ErrNotFound.
+func (p *Postgres) Conversa(ctx context.Context, id string) (Conversa, error) {
+	return conversaPorID(ctx, p.Pool, id, false)
+}
+
+// ConversaFiltro recorta a fila. Estado vazio é a inbox aberta: tudo menos as encerradas.
+type ConversaFiltro struct {
+	Estado string
+	Limit  int
+	Offset int
+}
+
+// ListarConversas devolve a página e o total. A fila vem primeiro, de quem espera há mais tempo:
+// a ordem é pelo início da espera, que mensagem nova não muda, e não pela chegada da última
+// mensagem — senão quem insiste passaria na frente de quem espera calado. O resto vem depois,
+// da última mensagem recebida mais recente. O id desempata, para a página ser estável.
+func (p *Postgres) ListarConversas(ctx context.Context, f ConversaFiltro) ([]Conversa, int, error) {
+	onde := ` where c.estado <> 'encerrada'`
+	var args []any
+	if f.Estado != "" {
+		args = append(args, f.Estado)
+		onde = fmt.Sprintf(` where c.estado = $%d`, len(args))
+	}
+
+	var total int
+	if err := p.Pool.QueryRow(ctx, `select count(*) from conversa c`+onde, args...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("contar conversas: %w", err)
+	}
+
+	consulta := consultaDaConversa + onde + fmt.Sprintf(`
+		order by
+			case when c.estado = 'aguardando_humano' then c.aguardando_desde end asc nulls last,
+			c.ultima_mensagem_recebida_em desc nulls last,
+			c.id
+		limit $%d offset $%d`, len(args)+1, len(args)+2)
+	args = append(args, f.Limit, f.Offset)
+
+	rows, err := p.Pool.Query(ctx, consulta, args...)
+	if err != nil {
+		return nil, 0, fmt.Errorf("listar conversas: %w", err)
+	}
+	defer rows.Close()
+	conversas := make([]Conversa, 0, f.Limit)
+	for rows.Next() {
+		c, err := lerConversa(rows)
+		if err != nil {
+			return nil, 0, fmt.Errorf("ler conversa: %w", err)
+		}
+		conversas = append(conversas, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("listar conversas: %w", err)
+	}
+	return conversas, total, nil
 }
 
 // AssumirConversa dá a posse ao ator por `ttl`. Assume a conversa da fila ou a respondida pelo
@@ -79,7 +164,7 @@ func (p *Postgres) AssumirConversa(ctx context.Context, id string, ttl time.Dura
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	atual, err := lerConversa(tx.QueryRow(ctx, `select `+colunasDaConversa+` from conversa where id = $1 for update`, id))
+	atual, err := conversaPorID(ctx, tx, id, true)
 	if err != nil {
 		return Conversa{}, err
 	}
@@ -92,13 +177,15 @@ func (p *Postgres) AssumirConversa(ctx context.Context, id string, ttl time.Dura
 		return Conversa{}, posseDeOutro(ctx, tx, *atual.DonoID)
 	}
 
-	assumida, err := lerConversa(tx.QueryRow(ctx, `
+	if _, err := tx.Exec(ctx, `
 		update conversa
 		set estado = $2, dono_id = $3, posse_expira_em = now() + make_interval(secs => $4), updated_at = now()
-		where id = $1
-		returning `+colunasDaConversa, id, estadoHumano, autor.AtorID, ttl.Seconds()))
-	if err != nil {
+		where id = $1`, id, estadoHumano, autor.AtorID, ttl.Seconds()); err != nil {
 		return Conversa{}, fmt.Errorf("assumir a conversa: %w", err)
+	}
+	assumida, err := conversaPorID(ctx, tx, id, false)
+	if err != nil {
+		return Conversa{}, err
 	}
 
 	if atual.DonoID == nil {
@@ -119,24 +206,34 @@ func (p *Postgres) AssumirConversa(ctx context.Context, id string, ttl time.Dura
 // renova, e a posse que a varredura já devolveu à fila não volta por aqui — a tela precisa
 // saber que a perdeu.
 func (p *Postgres) RenovarPosse(ctx context.Context, id, atorID string, ttl time.Duration) (Conversa, error) {
-	renovada, err := lerConversa(p.Pool.QueryRow(ctx, `
+	tx, err := p.Pool.Begin(ctx)
+	if err != nil {
+		return Conversa{}, fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	tag, err := tx.Exec(ctx, `
 		update conversa
 		set posse_expira_em = now() + make_interval(secs => $3), updated_at = now()
-		where id = $1 and dono_id = $2
-		returning `+colunasDaConversa, id, atorID, ttl.Seconds()))
-	if !errors.Is(err, ErrNotFound) {
-		return renovada, err
+		where id = $1 and dono_id = $2`, id, atorID, ttl.Seconds())
+	if err != nil {
+		return Conversa{}, fmt.Errorf("renovar a posse: %w", err)
 	}
-
-	// Nada renovado: a conversa não existe, ou a posse não é do ator.
-	atual, err := lerConversa(p.Pool.QueryRow(ctx, `select `+colunasDaConversa+` from conversa where id = $1`, id))
+	atual, err := conversaPorID(ctx, tx, id, false)
 	if err != nil {
 		return Conversa{}, err
 	}
-	if atual.DonoID == nil {
-		return Conversa{}, ErrSemPosse
+	if tag.RowsAffected() == 0 {
+		// Nada renovado: a posse não é do ator.
+		if atual.DonoID == nil {
+			return Conversa{}, ErrSemPosse
+		}
+		return Conversa{}, posseDeOutro(ctx, tx, *atual.DonoID)
 	}
-	return Conversa{}, posseDeOutro(ctx, p.Pool, *atual.DonoID)
+	if err := tx.Commit(ctx); err != nil {
+		return Conversa{}, fmt.Errorf("commit: %w", err)
+	}
+	return atual, nil
 }
 
 // LiberarConversa devolve a conversa do ator à fila. O início da espera fica o que era: a fila
@@ -149,7 +246,7 @@ func (p *Postgres) LiberarConversa(ctx context.Context, id string, autor AuditEv
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	atual, err := lerConversa(tx.QueryRow(ctx, `select `+colunasDaConversa+` from conversa where id = $1 for update`, id))
+	atual, err := conversaPorID(ctx, tx, id, true)
 	if err != nil {
 		return Conversa{}, err
 	}
@@ -160,14 +257,16 @@ func (p *Postgres) LiberarConversa(ctx context.Context, id string, autor AuditEv
 		return Conversa{}, posseDeOutro(ctx, tx, *atual.DonoID)
 	}
 
-	liberada, err := lerConversa(tx.QueryRow(ctx, `
+	if _, err := tx.Exec(ctx, `
 		update conversa
 		set estado = $2, dono_id = null, posse_expira_em = null,
 		    aguardando_desde = coalesce(aguardando_desde, now()), updated_at = now()
-		where id = $1
-		returning `+colunasDaConversa, id, estadoAguardandoHumano))
-	if err != nil {
+		where id = $1`, id, estadoAguardandoHumano); err != nil {
 		return Conversa{}, fmt.Errorf("liberar a conversa: %w", err)
+	}
+	liberada, err := conversaPorID(ctx, tx, id, false)
+	if err != nil {
+		return Conversa{}, err
 	}
 	if err := registrarAuditoria(ctx, tx, AuditEvent{
 		AtorID: autor.AtorID, Acao: ActionConversationReleased, Alvo: id, RequestID: autor.RequestID,

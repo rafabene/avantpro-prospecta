@@ -312,6 +312,10 @@ paths:
     get:
       operationId: listConversations
       summary: Lista conversas da inbox por tempo de espera
+      description: >-
+        `admin` e `atendente` (ADR-018). A fila vem primeiro, de quem espera há mais tempo
+        (`aguardando_desde`), e mensagem nova não muda a posição; depois as demais conversas, da
+        última mensagem recebida mais recente. Sem `estado`, as encerradas ficam de fora.
       parameters:
         - name: estado
           in: query
@@ -337,7 +341,33 @@ paths:
                     type: array
                     items: { $ref: "#/components/schemas/Conversa" }
                   meta: { $ref: "#/components/schemas/Pagination" }
+        "400":
+          $ref: "#/components/responses/Problem"
         "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+  /api/v1/conversas/{id}:
+    get:
+      operationId: getConversation
+      summary: Detalhe da conversa, com a janela de 24h
+      description: >-
+        `admin` e `atendente` (ADR-018). A janela vem do canal, com fallback pela última mensagem
+        recebida quando ele não responde (ADR-017): é por ela que o compositor decide entre texto
+        livre e template antes de o atendente digitar.
+      parameters:
+        - $ref: "#/components/parameters/ConversaId"
+      responses:
+        "200":
+          description: A conversa
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConversaDetalhe" }
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
           $ref: "#/components/responses/Problem"
   /api/v1/conversas/{id}/assumir:
     post:
@@ -506,12 +536,23 @@ components:
         reason: { type: string }
         initiatedBy: { type: string }
         since: { type: string, format: date-time }
+    ContatoDaConversa:
+      type: object
+      required: [id, nome, telefone]
+      description: quem está do outro lado, para a tela nomear sem outra chamada
+      properties:
+        id: { type: string, format: uuid }
+        nome: { type: string, description: "o nome do perfil; vazio quando o canal não informou" }
+        telefone:
+          type: [string, "null"]
+          description: E.164; nulo quando o WhatsApp esconde o número e só há BSUID (ADR-002)
     Conversa:
       type: object
-      required: [id, estado]
+      required: [id, estado, contato]
       properties:
         id: { type: string, format: uuid }
         contato_id: { type: string, format: uuid }
+        contato: { $ref: "#/components/schemas/ContatoDaConversa" }
         estado:
           type: string
           enum: [bot, aguardando_humano, humano, encerrada]
@@ -525,8 +566,36 @@ components:
           type: [string, "null"]
           format: date-time
           description: até quando a posse vale sem heartbeat; nulo quando não há dono
-        ultima_mensagem_em: { type: [string, "null"], format: date-time }
-        aguardando_desde: { type: [string, "null"], format: date-time }
+        dono:
+          type: [object, "null"]
+          required: [id, email]
+          description: quem tem a posse, com o e-mail para a tela; nulo junto com `dono_id`
+          properties:
+            id: { type: string, format: uuid }
+            email: { type: string, format: email }
+        ultima_mensagem_em:
+          type: [string, "null"]
+          format: date-time
+          description: a última mensagem recebida do contato; é ela que abre a janela de 24h
+        aguardando_desde:
+          type: [string, "null"]
+          format: date-time
+          description: quando a conversa entrou na fila; é por ele que a fila se ordena
+    ConversaDetalhe:
+      description: A conversa com a janela de mensagem livre.
+      allOf:
+        - $ref: "#/components/schemas/Conversa"
+        - type: object
+          required: [janela_aberta, janela_expira_em]
+          properties:
+            janela_aberta:
+              type: boolean
+              description: >-
+                se o canal aceita texto livre agora; fechada, só template aprovado
+            janela_expira_em:
+              type: [string, "null"]
+              format: date-time
+              description: quando a janela fecha; nulo quando não há janela a contar
     PosseDeOutro:
       description: >-
         O `409` das ações de posse: o Problem, com quem tem a posse quando é alguém da inbox.

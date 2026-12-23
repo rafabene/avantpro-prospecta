@@ -32,7 +32,7 @@ func conversaNaFila(t *testing.T, ctx context.Context, db *Postgres, telefone st
 
 func lerConversaDoBanco(t *testing.T, ctx context.Context, db *Postgres, id string) Conversa {
 	t.Helper()
-	c, err := lerConversa(db.Pool.QueryRow(ctx, `select `+colunasDaConversa+` from conversa where id = $1`, id))
+	c, err := db.Conversa(ctx, id)
 	if err != nil {
 		t.Fatalf("ler a conversa: %v", err)
 	}
