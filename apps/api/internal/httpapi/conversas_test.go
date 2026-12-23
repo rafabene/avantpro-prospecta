@@ -18,11 +18,15 @@ const (
 
 func conversaComDono(dono string) store.Conversa {
 	expira := time.Date(2026, 12, 23, 12, 2, 0, 0, time.UTC)
+	email := "dona@escola.test"
 	return store.Conversa{
 		ID: conversaDoTeste, ContatoID: contatoDoTeste, Estado: "humano",
-		DonoID: &dono, PosseExpiraEm: &expira,
+		Contato: store.ContatoDaConversa{ID: contatoDoTeste, Nome: "Maria", Telefone: ptr("+5511999999999")},
+		DonoID:  &dono, DonoEmail: &email, PosseExpiraEm: &expira,
 	}
 }
+
+func ptr[T any](v T) *T { return &v }
 
 // Assumir devolve a conversa com o dono e o prazo da posse, e pede ao banco a posse de quem
 // está na sessão, pelo TTL da regra — nunca um ator ou prazo vindo do corpo.

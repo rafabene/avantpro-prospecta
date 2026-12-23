@@ -40,8 +40,6 @@ const (
 	cabecalhoNumero       = "x-whatsapp-number-id"
 	cabecalhoIdempotencia = "Idempotency-Key"
 
-	// A janela de mensagem livre da Meta, aplicada no fallback local.
-	janelaMeta = 24 * time.Hour
 	// Teto de leitura das respostas de controle: nenhuma delas é grande, e resposta enorme é
 	// sintoma, não conteúdo.
 	limiteResposta = 1 << 20
@@ -225,7 +223,7 @@ func (p *Pilot) JanelaAberta(ctx context.Context, destino whatsapp.Destino, ulti
 		}
 		p.cfg.Logger.WarnContext(ctx, "janela: provedor não respondeu, aplicando a regra local",
 			"erro", err)
-		return janelaLocal(ultimaEntrada, p.cfg.Agora()), nil
+		return whatsapp.JanelaLocal(ultimaEntrada, p.cfg.Agora()), nil
 	}
 
 	var resposta respostaJanela
@@ -471,20 +469,6 @@ func transitorio(status int, codigo string) bool {
 		return true
 	default:
 		return false
-	}
-}
-
-// janelaLocal é o fallback: a regra de 24h aplicada com a última mensagem recebida. O `Tipo`
-// fica vazio de propósito — o canal não respondeu se ele aplica janela.
-func janelaLocal(ultimaEntrada, agora time.Time) whatsapp.Janela {
-	if ultimaEntrada.IsZero() {
-		return whatsapp.Janela{}
-	}
-	expira := ultimaEntrada.Add(janelaMeta)
-	return whatsapp.Janela{
-		Aberta:        agora.Before(expira),
-		UltimaEntrada: ultimaEntrada,
-		Expira:        expira,
 	}
 }
 

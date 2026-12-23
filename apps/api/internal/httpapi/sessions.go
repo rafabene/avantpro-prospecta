@@ -62,9 +62,11 @@ type authenticator struct {
 	audit    Auditoria
 	// conversas é a posse da conversa na inbox (ADR-005).
 	conversas Conversas
-	throttle  *auth.LoginThrottle
-	duration  time.Duration
-	logger    *slog.Logger
+	// janela é a consulta ao canal; nula sem canal ligado, e aí vale a regra local.
+	janela   ConsultaDeJanela
+	throttle *auth.LoginThrottle
+	duration time.Duration
+	logger   *slog.Logger
 	// origemPermitida é a allowlist de um valor só: a origem do front (ADR-018).
 	origemPermitida string
 }

@@ -229,8 +229,31 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Lista conversas da inbox por tempo de espera */
+        /**
+         * Lista conversas da inbox por tempo de espera
+         * @description `admin` e `atendente` (ADR-018). A fila vem primeiro, de quem espera há mais tempo (`aguardando_desde`), e mensagem nova não muda a posição; depois as demais conversas, da última mensagem recebida mais recente. Sem `estado`, as encerradas ficam de fora.
+         */
         get: operations["listConversations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversas/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Detalhe da conversa, com a janela de 24h
+         * @description `admin` e `atendente` (ADR-018). A janela vem do canal, com fallback pela última mensagem recebida quando ele não responde (ADR-017): é por ela que o compositor decide entre texto livre e template antes de o atendente digitar.
+         */
+        get: operations["getConversation"];
         put?: never;
         post?: never;
         delete?: never;
@@ -344,11 +367,21 @@ export interface components {
             /** Format: date-time */
             since?: string;
         };
+        /** @description quem está do outro lado, para a tela nomear sem outra chamada */
+        ContatoDaConversa: {
+            /** Format: uuid */
+            id: string;
+            /** @description o nome do perfil; vazio quando o canal não informou */
+            nome: string;
+            /** @description E.164; nulo quando o WhatsApp esconde o número e só há BSUID (ADR-002) */
+            telefone: string | null;
+        };
         Conversa: {
             /** Format: uuid */
             id: string;
             /** Format: uuid */
             contato_id?: string;
+            contato: components["schemas"]["ContatoDaConversa"];
             /** @enum {string} */
             estado: "bot" | "aguardando_humano" | "humano" | "encerrada";
             /**
@@ -361,10 +394,33 @@ export interface components {
              * @description até quando a posse vale sem heartbeat; nulo quando não há dono
              */
             posse_expira_em?: string | null;
-            /** Format: date-time */
+            /** @description quem tem a posse, com o e-mail para a tela; nulo junto com `dono_id` */
+            dono?: {
+                /** Format: uuid */
+                id: string;
+                /** Format: email */
+                email: string;
+            } | null;
+            /**
+             * Format: date-time
+             * @description a última mensagem recebida do contato; é ela que abre a janela de 24h
+             */
             ultima_mensagem_em?: string | null;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description quando a conversa entrou na fila; é por ele que a fila se ordena
+             */
             aguardando_desde?: string | null;
+        };
+        /** @description A conversa com a janela de mensagem livre. */
+        ConversaDetalhe: components["schemas"]["Conversa"] & {
+            /** @description se o canal aceita texto livre agora; fechada, só template aprovado */
+            janela_aberta: boolean;
+            /**
+             * Format: date-time
+             * @description quando a janela fecha; nulo quando não há janela a contar
+             */
+            janela_expira_em: string | null;
         };
         /** @description O `409` das ações de posse: o Problem, com quem tem a posse quando é alguém da inbox. */
         PosseDeOutro: components["schemas"]["Problem"] & {
@@ -835,7 +891,34 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+        };
+    };
+    getConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ConversaId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A conversa */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversaDetalhe"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
         };
     };
     claimConversation: {

@@ -132,6 +132,24 @@ type Janela struct {
 	DoProvedor    bool
 }
 
+// DuracaoDaJanela é a janela de mensagem livre da Meta: 24 horas desde a última mensagem recebida.
+const DuracaoDaJanela = 24 * time.Hour
+
+// JanelaLocal é o fallback da janela: a regra de 24h aplicada com a última mensagem recebida,
+// quando o canal não responde ou não está ligado (ADR-017, regra 5). O `Tipo` fica vazio de
+// propósito — ninguém disse se o canal aplica janela. Sem mensagem recebida, não há janela.
+func JanelaLocal(ultimaEntrada, agora time.Time) Janela {
+	if ultimaEntrada.IsZero() {
+		return Janela{}
+	}
+	expira := ultimaEntrada.Add(DuracaoDaJanela)
+	return Janela{
+		Aberta:        agora.Before(expira),
+		UltimaEntrada: ultimaEntrada,
+		Expira:        expira,
+	}
+}
+
 // Template é uma entrada do catálogo do canal.
 type Template struct {
 	ID         string

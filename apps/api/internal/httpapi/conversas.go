@@ -13,6 +13,7 @@ import (
 
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/api"
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/store"
+	"github.com/rafabene/avantpro-prospecta/apps/api/internal/whatsapp"
 )
 
 // TTLDaPosse é quanto a posse vale sem heartbeat (ADR-005). A tela manda o heartbeat a cada 30
@@ -20,11 +21,113 @@ import (
 // em até 2 minutos, folgado dentro do SLA de 20.
 const TTLDaPosse = 2 * time.Minute
 
-// Conversas é o que a inbox precisa da posse da conversa.
+// Conversas é o que a inbox lê e a posse da conversa.
 type Conversas interface {
+	Conversa(ctx context.Context, id string) (store.Conversa, error)
+	ListarConversas(ctx context.Context, filtro store.ConversaFiltro) ([]store.Conversa, int, error)
 	AssumirConversa(ctx context.Context, id string, ttl time.Duration, autor store.AuditEvent) (store.Conversa, error)
 	RenovarPosse(ctx context.Context, id, atorID string, ttl time.Duration) (store.Conversa, error)
 	LiberarConversa(ctx context.Context, id string, autor store.AuditEvent) (store.Conversa, error)
+}
+
+// ConsultaDeJanela é o que a inbox pergunta ao canal sobre a janela de mensagem livre. O
+// adaptador é montado na raiz de composição; aqui só se conhece a porta (ADR-017).
+type ConsultaDeJanela interface {
+	JanelaAberta(ctx context.Context, destino whatsapp.Destino, ultimaEntrada time.Time) (whatsapp.Janela, error)
+	Capabilities(ctx context.Context) (whatsapp.Capabilities, error)
+}
+
+var estadosDaConversa = map[string]bool{"bot": true, "aguardando_humano": true, "humano": true, "encerrada": true}
+
+// listConversations atende GET /api/v1/conversas: a fila primeiro, por tempo de espera.
+func (a *authenticator) listConversations(c echo.Context) error {
+	p, ok := paginacaoDaConsulta(c)
+	if !ok {
+		return problem(c, http.StatusBadRequest, "VALIDATION_FAILED", "Os parâmetros de paginação precisam ser números.")
+	}
+	filtro := store.ConversaFiltro{Limit: p.porPagina, Offset: p.deslocamento}
+	if estado := c.QueryParam("estado"); estado != "" {
+		if !estadosDaConversa[estado] {
+			return problem(c, http.StatusBadRequest, "VALIDATION_FAILED", "Estado inválido: use bot, aguardando_humano, humano ou encerrada.")
+		}
+		filtro.Estado = estado
+	}
+
+	conversas, total, err := a.conversas.ListarConversas(c.Request().Context(), filtro)
+	if err != nil {
+		a.logger.ErrorContext(c.Request().Context(), "falha ao listar conversas", "error", err)
+		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível listar as conversas.")
+	}
+	data := make([]api.Conversa, 0, len(conversas))
+	for _, conversa := range conversas {
+		data = append(data, recursoDaConversa(conversa))
+	}
+	return c.JSON(http.StatusOK, lista[api.Conversa]{Data: data, Meta: p.meta(total)})
+}
+
+// getConversation atende GET /api/v1/conversas/{id}: a conversa com a janela, que é o que diz
+// ao compositor se o atendente escreve texto livre ou escolhe template.
+func (a *authenticator) getConversation(c echo.Context) error {
+	id, ok := idDaConversa(c)
+	if !ok {
+		return conversaNaoEncontrada(c)
+	}
+	conversa, err := a.conversas.Conversa(c.Request().Context(), id)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return conversaNaoEncontrada(c)
+	case err != nil:
+		a.logger.ErrorContext(c.Request().Context(), "falha ao ler a conversa", "error", err)
+		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível abrir a conversa.")
+	}
+
+	janela := a.janelaDa(c.Request().Context(), conversa)
+	r := recursoDaConversa(conversa)
+	detalhe := api.ConversaDetalhe{
+		Id: r.Id, ContatoId: r.ContatoId, Contato: r.Contato, Estado: api.ConversaDetalheEstado(r.Estado),
+		DonoId: r.DonoId, Dono: r.Dono, PosseExpiraEm: r.PosseExpiraEm,
+		UltimaMensagemEm: r.UltimaMensagemEm, AguardandoDesde: r.AguardandoDesde,
+		JanelaAberta: janela.Aberta,
+	}
+	if !janela.Expira.IsZero() {
+		expira := janela.Expira
+		detalhe.JanelaExpiraEm = &expira
+	}
+	return c.JSON(http.StatusOK, detalhe)
+}
+
+// janelaDa pergunta ao canal se a janela está aberta. Sem canal ligado, ou quando ele falha,
+// vale a regra local sobre a última mensagem recebida: o detalhe não deixa de abrir por um
+// campo, e o envio volta a perguntar antes de mandar. Canal que não aplica janela a declara
+// aberta — o domínio pergunta em vez de presumir (ADR-017, regra 9).
+func (a *authenticator) janelaDa(ctx context.Context, conversa store.Conversa) whatsapp.Janela {
+	var ultimaEntrada time.Time
+	if conversa.UltimaMensagemRecebidaEm != nil {
+		ultimaEntrada = *conversa.UltimaMensagemRecebidaEm
+	}
+	if a.janela == nil {
+		return whatsapp.JanelaLocal(ultimaEntrada, time.Now())
+	}
+
+	capacidades, err := a.janela.Capabilities(ctx)
+	if err == nil && !capacidades.Janela {
+		return whatsapp.Janela{Aberta: true}
+	}
+	destino := whatsapp.Destino{}
+	if conversa.Contato.Telefone != nil {
+		destino.Telefone = *conversa.Contato.Telefone
+	}
+	if conversa.Contato.BSUID != nil {
+		destino.BSUID = *conversa.Contato.BSUID
+	}
+	janela, err := a.janela.JanelaAberta(ctx, destino, ultimaEntrada)
+	if err != nil {
+		// A queda do provedor o adaptador já resolve com a regra local; o que chega aqui é recusa
+		// nossa (credencial, destino), que não pode passar em silêncio.
+		a.logger.ErrorContext(ctx, "canal recusou a consulta da janela; aplicando a regra local", "error", err, "conversa", conversa.ID)
+		return whatsapp.JanelaLocal(ultimaEntrada, time.Now())
+	}
+	return janela
 }
 
 // claimConversation atende POST /api/v1/conversas/{id}/assumir.
@@ -123,15 +226,26 @@ func problemPosseDeOutro(c echo.Context, e *store.PosseDeOutro) error {
 func recursoDaConversa(c store.Conversa) api.Conversa {
 	contato := openapi_types.UUID(uuid.MustParse(c.ContatoID))
 	recurso := api.Conversa{
-		Id:              openapi_types.UUID(uuid.MustParse(c.ID)),
-		ContatoId:       &contato,
-		Estado:          api.ConversaEstado(c.Estado),
-		PosseExpiraEm:   c.PosseExpiraEm,
-		AguardandoDesde: c.AguardandoDesde,
+		Id:        openapi_types.UUID(uuid.MustParse(c.ID)),
+		ContatoId: &contato,
+		Contato: api.ContatoDaConversa{
+			Id: contato, Nome: c.Contato.Nome, Telefone: c.Contato.Telefone,
+		},
+		Estado:           api.ConversaEstado(c.Estado),
+		PosseExpiraEm:    c.PosseExpiraEm,
+		UltimaMensagemEm: c.UltimaMensagemRecebidaEm,
+		AguardandoDesde:  c.AguardandoDesde,
 	}
 	if c.DonoID != nil {
 		dono := openapi_types.UUID(uuid.MustParse(*c.DonoID))
 		recurso.DonoId = &dono
+		// A FK garante o usuário; sem e-mail, o objeto ficaria inválido, e o id já está acima.
+		if c.DonoEmail != nil {
+			recurso.Dono = &struct {
+				Email openapi_types.Email `json:"email"`
+				Id    openapi_types.UUID  `json:"id"`
+			}{Email: openapi_types.Email(*c.DonoEmail), Id: dono}
+		}
 	}
 	return recurso
 }

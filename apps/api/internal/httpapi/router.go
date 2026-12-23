@@ -65,6 +65,10 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db Banco, canal *Canal) *ec
 		origemPermitida: cfg.CORSOrigin,
 	}
 
+	if canal != nil && canal.Janela != nil {
+		authn.janela = canal.Janela
+	}
+
 	registrarRotas(e, authn, cfg, tabelaDeRotas(cfg, log, db, authn, canal))
 
 	return e
@@ -147,6 +151,14 @@ func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authen
 			acesso: acessoPorPapel, papeis: []role{roleAdmin}, // a auditoria é leitura do admin (ADR-018)
 		},
 
+		{
+			metodo: http.MethodGet, caminho: "/api/v1/conversas", handler: authn.listConversations,
+			acesso: acessoPorPapel, papeis: []role{roleAdmin, roleAtendente}, // ver inbox é de quem atende (ADR-018)
+		},
+		{
+			metodo: http.MethodGet, caminho: "/api/v1/conversas/:id", handler: authn.getConversation,
+			acesso: acessoPorPapel, papeis: []role{roleAdmin, roleAtendente}, // ver conversa é de quem atende (ADR-018)
+		},
 		{
 			metodo: http.MethodPost, caminho: "/api/v1/conversas/:id/assumir", handler: authn.claimConversation,
 			acesso: acessoPorPapel, papeis: []role{roleAdmin, roleAtendente}, // assumir conversa é de quem atende (ADR-018)

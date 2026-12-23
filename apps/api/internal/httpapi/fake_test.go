@@ -43,6 +43,10 @@ type fakeBanco struct {
 	conversa     store.Conversa
 	conversaErr  error
 	chamadaPosse chamadaDePosse
+
+	// A fila: a ordem é do banco (teste de integração); o fake devolve a página e guarda o filtro.
+	fila         []store.Conversa
+	filtroDaFila *store.ConversaFiltro
 }
 
 // chamadaDePosse é o que o handler pediu ao banco: a ação, a conversa, o ator e o prazo.
@@ -439,6 +443,16 @@ func (f *fakeBanco) RenovarPosse(_ context.Context, id, atorID string, ttl time.
 func (f *fakeBanco) LiberarConversa(_ context.Context, id string, autor store.AuditEvent) (store.Conversa, error) {
 	f.chamadaPosse = chamadaDePosse{acao: "liberar", id: id, ator: autor.AtorID}
 	return f.conversa, f.conversaErr
+}
+
+func (f *fakeBanco) Conversa(_ context.Context, id string) (store.Conversa, error) {
+	f.chamadaPosse = chamadaDePosse{acao: "ler", id: id}
+	return f.conversa, f.conversaErr
+}
+
+func (f *fakeBanco) ListarConversas(_ context.Context, filtro store.ConversaFiltro) ([]store.Conversa, int, error) {
+	f.filtroDaFila = &filtro
+	return f.fila, len(f.fila), f.conversaErr
 }
 
 var _ Banco = (*fakeBanco)(nil)
