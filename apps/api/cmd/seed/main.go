@@ -14,8 +14,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
+	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -92,13 +96,30 @@ func executar() error {
 		return err
 	}
 
+	// A janela das conversas do seed que ficam fora dela fecha no provedor falso: são elas que
+	// abrem o compositor no modo template, e é o único jeito de ver essa tela com o canal ligado.
+	// A escolha é de conversas que o seed **já cria** — nada de contato à parte —, e sem o
+	// provedor de pé o seed segue: o que faltaria na tela seria só o catálogo.
+	foraDaJanela := []string{telefoneDaMarina, telefoneDoPaulo}
+	janelas := fechaJanelasNoProvedorFalso(ctx, cfg, foraDaJanela)
+
 	conversas, err := resumo(ctx, db)
 	if err != nil {
 		return err
 	}
 	fmt.Printf("seed pronto: %d conversas com %s\n", len(conversas), atendente.Email)
 	for _, c := range conversas {
-		fmt.Printf("  %-25s %s (%s)\n", c.estado, c.nome, c.telefone)
+		marca := ""
+		if slices.Contains(foraDaJanela, c.telefone) {
+			marca = "   ← janela fechada: abre no modo template"
+		}
+		fmt.Printf("  %-25s %s (%s)%s\n", c.estado, c.nome, c.telefone, marca)
+	}
+	fmt.Printf("janela: %s\n", janelas)
+	for _, c := range conversas {
+		if slices.Contains(foraDaJanela, c.telefone) {
+			fmt.Printf("  compositor no modo template: http://localhost:5173/conversas/%s (%s)\n", c.id, c.nome)
+		}
 	}
 	fmt.Println("abra a inbox em http://localhost:5173")
 	return nil
@@ -131,8 +152,9 @@ func limpar(ctx context.Context, db *store.Postgres) error {
 	return nil
 }
 
-// conversaDaSeed é o que o resumo imprime: quem é, e em que estado a conversa ficou.
-type conversaDaSeed struct{ nome, telefone, estado string }
+// conversaDaSeed é o que o resumo imprime: quem é, e em que estado a conversa ficou. O id serve
+// para o resumo apontar a conversa com a janela fechada direto pela tela.
+type conversaDaSeed struct{ id, nome, telefone, estado string }
 
 // semear cria as conversas pelo caminho de escrita do produto. A ordem importa: a mensagem do
 // contato abre a conversa, e só depois dela o atendente assume, responde e encerra.
@@ -188,7 +210,7 @@ func semear(ctx context.Context, db *store.Postgres, atendente store.User) error
 // da inbox não devolve —, em vez de confiar no que o seed acha que escreveu.
 func resumo(ctx context.Context, db *store.Postgres) ([]conversaDaSeed, error) {
 	rows, err := db.Pool.Query(ctx, `
-		select k.nome, k.telefone, c.estado, c.dono_id is not null
+		select c.id, k.nome, k.telefone, c.estado, c.dono_id is not null
 		from contato k
 		join conversa c on c.contato_id = k.id
 		where k.telefone = any($1)
@@ -202,7 +224,7 @@ func resumo(ctx context.Context, db *store.Postgres) ([]conversaDaSeed, error) {
 	for rows.Next() {
 		var c conversaDaSeed
 		var temDono bool
-		if err := rows.Scan(&c.nome, &c.telefone, &c.estado, &temDono); err != nil {
+		if err := rows.Scan(&c.id, &c.nome, &c.telefone, &c.estado, &temDono); err != nil {
 			return nil, fmt.Errorf("ler o resumo: %w", err)
 		}
 		c.estado = estadoEmPalavras(c.estado, temDono)
@@ -398,6 +420,58 @@ func canalFalso(internalID string, quando time.Time) store.Despacho {
 	return func(context.Context, store.Conversa) (whatsapp.Comprovante, error) {
 		return whatsapp.Comprovante{InternalID: internalID, AceitoEm: quando}, nil
 	}
+}
+
+// fechaJanelasNoProvedorFalso fecha, no provedor falso, a janela de mensagem livre das conversas de
+// exemplo — é ele que responde pela janela quando o canal está ligado, e é o único jeito de o
+// compositor abrir no modo template. O caminho `/controle/*` é do provedor falso, e o de verdade
+// não o tem: por isso só se tenta quando o endereço é local. Se ele não estiver de pé, o seed
+// **segue** — o que faltaria na tela é só a janela fechada —, e a frase que volta vai ao resumo.
+func fechaJanelasNoProvedorFalso(ctx context.Context, cfg *config.Config, telefones []string) string {
+	endereco, err := url.Parse(cfg.ChannelBaseURL)
+	if err != nil || !hostLocal(endereco.Hostname()) {
+		return "não fechada: o endereço do provedor (WA_BASE_URL) não é local"
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	for _, telefone := range telefones {
+		if err := fecharJanela(ctx, cfg.ChannelBaseURL, telefone); err != nil {
+			return err.Error()
+		}
+	}
+	return fmt.Sprintf("fechada no provedor falso (make dev) para %d conversas", len(telefones))
+}
+
+// fecharJanela manda o controle de janela do provedor falso para um destino. A recusa volta como a
+// frase pronta do resumo — é aviso, e não erro: o seed segue, e a tela é que perde a janela.
+func fecharJanela(ctx context.Context, base, telefone string) error {
+	pedido, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		strings.TrimRight(base, "/")+"/controle/janela",
+		strings.NewReader(fmt.Sprintf(`{"destino":%q,"aberta":false}`, telefone)))
+	if err != nil {
+		return errors.New("não fechada: o endereço do provedor é inválido")
+	}
+	pedido.Header.Set("Content-Type", "application/json")
+
+	resposta, err := http.DefaultClient.Do(pedido)
+	if err != nil {
+		return errors.New("não fechada: o provedor falso não respondeu — rode o `make dev` para ver o modo template")
+	}
+	defer resposta.Body.Close()
+	if resposta.StatusCode != http.StatusOK {
+		return fmt.Errorf("não fechada: o provedor falso recusou o controle (HTTP %d)", resposta.StatusCode)
+	}
+	return nil
+}
+
+// hostLocal diz se o provedor está na própria máquina: é o único lugar onde o `/controle/*` existe.
+func hostLocal(host string) bool {
+	switch host {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	}
+	return false
 }
 
 func conversaDoTelefone(ctx context.Context, db *store.Postgres, telefone string) (string, error) {
