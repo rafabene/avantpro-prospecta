@@ -8,6 +8,7 @@ import AreaAutenticada from "./telas/AreaAutenticada";
 import Entrada from "./telas/Entrada";
 import Inbox from "./telas/Inbox";
 import Conversa from "./telas/Conversa";
+import TelaDeErro from "./telas/TelaDeErro";
 import Usuarios from "./telas/Usuarios";
 import Auditoria from "./telas/Auditoria";
 import { SoPapel } from "./telas/SoPapel";
@@ -72,43 +73,55 @@ function Casa() {
 }
 
 const rotas = createBrowserRouter([
-  { path: "/login", element: <Login /> },
-  { path: "/troca-de-senha", element: <TrocaDeSenha /> },
+  // Cada rota carrega a própria barreira: o que quebra numa tela não derruba o resto, e o erro
+  // sempre aparece com o nosso texto, e não com a tela de desenvolvedor do React Router.
+  { path: "/login", element: <Login />, errorElement: <TelaDeErro /> },
+  { path: "/troca-de-senha", element: <TrocaDeSenha />, errorElement: <TelaDeErro /> },
   {
     path: "/",
     element: <Guarda />,
+    // A guarda em si quebrada não tem casca a preservar: a barreira entra no lugar dela.
+    errorElement: <TelaDeErro />,
     children: [
       // A casca é uma rota sem caminho: tudo abaixo dela entra na área autenticada, com o mesmo
       // cabeçalho, o mesmo menu e o mesmo "Sair" — e a casa é o índice.
       {
         element: <AreaAutenticada />,
         children: [
-          { index: true, element: <Casa /> },
-          // Cada rota declara a **seção** de onde a porteira e o menu tiram o papel: um lugar só
-          // para o caminho, o rótulo e quem alcança.
           {
-            path: SECAO_DA_CONVERSA.caminho,
-            element: (
-              <SoPapel secao={SECAO_DA_CONVERSA}>
-                <Conversa />
-              </SoPapel>
-            ),
-          },
-          {
-            path: SECOES.usuarios.caminho,
-            element: (
-              <SoPapel secao={SECOES.usuarios}>
-                <Usuarios />
-              </SoPapel>
-            ),
-          },
-          {
-            path: SECOES.auditoria.caminho,
-            element: (
-              <SoPapel secao={SECOES.auditoria}>
-                <Auditoria />
-              </SoPapel>
-            ),
+            // A barreira é um layout **sem caminho**: o erro de uma tela aparece dentro da casca, e o
+            // cabeçalho e o menu continuam de pé. O `*` é o endereço que não existe.
+            errorElement: <TelaDeErro />,
+            children: [
+              { index: true, element: <Casa /> },
+              // Cada rota declara a **seção** de onde a porteira e o menu tiram o papel: um lugar só
+              // para o caminho, o rótulo e quem alcança.
+              {
+                path: SECAO_DA_CONVERSA.caminho,
+                element: (
+                  <SoPapel secao={SECAO_DA_CONVERSA}>
+                    <Conversa />
+                  </SoPapel>
+                ),
+              },
+              {
+                path: SECOES.usuarios.caminho,
+                element: (
+                  <SoPapel secao={SECOES.usuarios}>
+                    <Usuarios />
+                  </SoPapel>
+                ),
+              },
+              {
+                path: SECOES.auditoria.caminho,
+                element: (
+                  <SoPapel secao={SECOES.auditoria}>
+                    <Auditoria />
+                  </SoPapel>
+                ),
+              },
+              { path: "*", element: <TelaDeErro /> },
+            ],
           },
         ],
       },
