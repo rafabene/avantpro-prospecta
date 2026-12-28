@@ -112,7 +112,7 @@ func run() error {
 
 	// A posse sem heartbeat volta à fila por aqui (ADR-005). Com mais de uma instância, cada uma
 	// varre, e o `skip locked` da expiração impede que duas devolvam a mesma conversa.
-	go varrerPosses(ctx, db, log, intervaloDaVarredura)
+	go varrerPosses(ctx, db, log, cfg.PosseVarreduraIntervalo)
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
@@ -177,10 +177,6 @@ func ouvirEventos(ctx context.Context, banco ouvinte, log *slog.Logger, avisar f
 		espera = min(espera*2, 30*time.Second)
 	}
 }
-
-// intervaloDaVarredura é de quanto em quanto a posse vencida é procurada: a conversa abandonada
-// volta à fila em até TTL + 15 segundos, e a varredura sem posse vencida é uma consulta no índice.
-const intervaloDaVarredura = 15 * time.Second
 
 // expirador é o que a varredura precisa do banco.
 type expirador interface {

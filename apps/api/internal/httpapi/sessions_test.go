@@ -55,6 +55,8 @@ func sessionConfig() *config.Config {
 		CORSOrigin:         "http://localhost:5173",
 		SessionIdleTTL:     30 * time.Minute,
 		SessionAbsoluteTTL: 168 * time.Hour,
+		// A posse é configuração desde a #80: o teste lê daqui o que espera ver pedido ao banco.
+		PosseTTL: 2 * time.Minute,
 	}
 }
 

@@ -73,7 +73,10 @@ type authenticator struct {
 	avisos   *Avisos
 	throttle *auth.LoginThrottle
 	duration time.Duration
-	logger   *slog.Logger
+	// ttlDaPosse é quanto a posse da conversa vale sem heartbeat (ADR-005), vindo da configuração:
+	// o valor de produção vive no `.env`, e o e2e o encurta para provar a expiração.
+	ttlDaPosse time.Duration
+	logger     *slog.Logger
 	// origemPermitida é a allowlist de um valor só: a origem do front (ADR-018).
 	origemPermitida string
 }

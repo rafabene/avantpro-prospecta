@@ -1,4 +1,4 @@
-import type { EstadoDaConversa, Papel } from "../api/client";
+import type { EstadoDaConversa, Mensagem, MidiaDaMensagem, OrigemDaMensagem, Papel, StatusDaMensagem } from "../api/client";
 
 /**
  * O fuso do negócio (padrão de tempo e fuso): data de tela é a data da escola, não a do
@@ -183,4 +183,103 @@ export function quando(iso: string | null | undefined): string {
     dateStyle: "short",
     timeStyle: "short",
   }).format(new Date(iso));
+}
+
+/**
+ * O fim do arquivo é do **histórico da conversa** (F0.4): o vocabulário da thread. Cada mapa é a
+ * tradução de um enum do contrato — o valor cru (`nao_suportado`, `delivered`) nunca vai à tela.
+ */
+
+/** Rótulo do tipo da mensagem. `escolha` é o clique em botão ou lista; `nao_suportado`, o que o
+ * canal não soube entregar; `outro`, o tipo que ainda não conhecemos. */
+export const ROTULO_DO_TIPO: Record<Mensagem["tipo"], string> = {
+  texto: "Texto",
+  imagem: "Imagem",
+  video: "Vídeo",
+  audio: "Áudio",
+  documento: "Documento",
+  figurinha: "Figurinha",
+  localizacao: "Localização",
+  contato: "Contato",
+  escolha: "Resposta de botão",
+  template: "Template",
+  nao_suportado: "Não suportado pelo canal",
+  outro: "Outro tipo",
+};
+
+/** Rótulo do tipo de mídia: o marcador do anexo, porque o conteúdo não vem pela API (ADR-017). */
+export const ROTULO_DA_MIDIA: Record<MidiaDaMensagem["tipo"], string> = {
+  imagem: "Imagem",
+  video: "Vídeo",
+  documento: "Documento",
+  audio: "Áudio",
+  voz: "Mensagem de voz",
+  figurinha: "Figurinha",
+  outro: "Anexo",
+};
+
+/** Rótulo da entrega da mensagem **nossa**; a entrada não tem status. */
+export const ROTULO_DA_ENTREGA: Record<StatusDaMensagem, string> = {
+  pendente: "Pendente",
+  enviada: "Enviada",
+  entregue: "Entregue",
+  lida: "Lida",
+  falhou: "Falhou",
+  cancelada: "Cancelada",
+};
+
+/**
+ * autorDaMensagem nomeia quem escreveu a linha. Quem da equipe enviou vem resolvido no e-mail; a
+ * entrada é do contato, e o nome dele é da conversa — não da mensagem; `app` é o atendente pelo
+ * celular, e uma saída nossa sem autor é do bot (é o que a ausência de autor quer dizer no
+ * contrato).
+ */
+export function autorDaMensagem(mensagem: Mensagem, contato: string): string {
+  if (mensagem.autor) {
+    return mensagem.autor.email;
+  }
+  if (mensagem.direcao === "entrada") {
+    return contato;
+  }
+  return mensagem.origem === ("app" satisfies OrigemDaMensagem) ? "pelo app do WhatsApp" : "pelo bot";
+}
+
+/**
+ * textoDaMensagem é o que a thread mostra no lugar do balão: o texto, o marcador do anexo, ou o
+ * que sobrou depois de o contato apagar — o conteúdo apagado **não** volta (ADR-019).
+ */
+export function textoDaMensagem(mensagem: Mensagem): string {
+  if (mensagem.apagada_em) {
+    return "Mensagem apagada pelo contato.";
+  }
+  if (mensagem.midia) {
+    const nome = mensagem.midia.nome ? `: ${mensagem.midia.nome}` : "";
+    const legenda = mensagem.midia.legenda ? ` — ${mensagem.midia.legenda}` : "";
+    return `${ROTULO_DA_MIDIA[mensagem.midia.tipo]}${nome}${legenda}`;
+  }
+  if (mensagem.corpo) {
+    return mensagem.corpo;
+  }
+  if (mensagem.tipo === "nao_suportado") {
+    return "O canal não entregou esta mensagem.";
+  }
+  return "Mensagem sem conteúdo.";
+}
+
+/**
+ * marcasDaMensagem é o rodapé da linha: a entrega da nossa, e o que o contato fez com ela. Edição,
+ * exclusão e reação são **estado** da mensagem, e não mensagem nova (ADR-016).
+ */
+export function marcasDaMensagem(mensagem: Mensagem): string[] {
+  const marcas: string[] = [];
+  if (mensagem.status) {
+    marcas.push(ROTULO_DA_ENTREGA[mensagem.status]);
+  }
+  if (mensagem.editada_em) {
+    marcas.push("editada pelo contato");
+  }
+  if (mensagem.reacao) {
+    marcas.push(`reagiu com ${mensagem.reacao.emoji}`);
+  }
+  return marcas;
 }

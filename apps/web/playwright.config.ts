@@ -28,6 +28,13 @@ export default defineConfig({
   // Quatro é o que o runner da CI tem de núcleo; acima disso o ganho some no barulho da máquina.
   workers: 4,
   reporter: CI ? [["list"], ["html", { open: "never" }]] : "list",
+  // Dois projetos, e não um: o caso do vazio da fila espera os outros terminarem. Ele é o único que
+  // precisa do banco sem ninguém criando conversa, e em paralelo uma conversa na posse de outro
+  // teste responderia `409` no meio do esvaziamento — o vazio viraria corrida.
+  projects: [
+    { name: "e2e", testIgnore: /fila-vazia\.spec\.ts/ },
+    { name: "fila-vazia", testMatch: /fila-vazia\.spec\.ts/, dependencies: ["e2e"] },
+  ],
   use: {
     // O front do e2e também tem porta própria (5174): reusar o Vite do `make dev` faria o teste
     // bater na API de desenvolvimento — o acoplamento que a #61 descreve.
@@ -60,6 +67,12 @@ export default defineConfig({
         WA_WABA_ID: "980198427658004",
         WA_TOKEN: "token-do-canal-no-e2e",
         WA_HMAC_SECRETS: SEGREDO_DO_WEBHOOK,
+        // A posse da conversa em segundos, e não nos 2 minutos de produção (ADR-005): é o que deixa
+        // o e2e provar o TTL e a varredura sem esperar minutos por execução. O front renova um
+        // quarto do prazo que recebe, então ele se adapta aos dois valores sem constante de tela —
+        // e um caso de posse que dependa de tempo tem margem de sobra sobre os 6 s.
+        POSSE_TTL: "5s",
+        POSSE_VARREDURA_INTERVALO: "500ms",
       },
     },
     {

@@ -25,14 +25,6 @@ function minutosAtras(minutos: number): Date {
   return new Date(Date.now() - minutos * 60_000);
 }
 
-/** idsDaFila lê a fila pela API, com a sessão da página, como a tela a lê. */
-async function idsDaFila(page: Page): Promise<string[]> {
-  const { status, corpo } = await chamarComASessao(page, "GET", "/api/v1/conversas?per_page=100");
-  expect(status, JSON.stringify(corpo)).toBe(200);
-  const pagina = corpo as { data: { id: string; contato: { telefone: string | null } }[] };
-  return pagina.data.map((conversa) => conversa.id);
-}
-
 /** idDoContato acha a conversa daquele telefone na fila. */
 async function idDoContato(page: Page, telefone: string): Promise<string> {
   const { corpo } = await chamarComASessao(page, "GET", "/api/v1/conversas?per_page=100");
@@ -80,9 +72,10 @@ test("a ordem da fila é a espera, não a chegada da mensagem", async ({ page, r
   await expect(primeira).toContainText("há 1 hora");
   await expect(primeira).toContainText("Aguardando atendimento");
 
-  // E entrar numa conversa leva à tela dela — a da #80, que ainda é o lugar da tela.
+  // E entrar na conversa leva à tela dela, com a thread de quem clicou.
   await daFila.nth(0).click();
-  await expect(page.getByRole("heading", { name: "Conversa" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ana Prado" })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: "turma de terça" })).toBeVisible();
   expect(page.url()).toMatch(/\/conversas\/[0-9a-f-]{36}$/);
 });
 
@@ -114,29 +107,6 @@ test("a conversa respondida pelo app entra em atendimento, e assumir mostra o do
   expect(liberar.status, JSON.stringify(liberar.corpo)).toBe(200);
   await page.reload();
   await expect(page.getByRole("row").filter({ hasText: telefone })).toContainText("Aguardando atendimento");
-});
-
-test("encerrar tira da fila, e a fila vazia diz que não há ninguém esperando", async ({ page }) => {
-  await sessaoDeAdmin(page, "admin-fila-vazia@escola.test");
-
-  // A fila é esvaziada **pela porta da frente**: assumir e encerrar cada conversa que ainda está
-  // nela. É o que o atendente faz, e é o que faz a fila ficar vazia de verdade — o caso não depende
-  // do que os outros deixaram no banco.
-  const daFila = await idsDaFila(page);
-  expect(daFila.length, "os casos anteriores deveriam ter deixado conversas na fila").toBeGreaterThan(0);
-  for (const id of daFila) {
-    const assumir = await chamarComASessao(page, "POST", `/api/v1/conversas/${id}/assumir`);
-    expect(assumir.status, `assumir ${id}: ${JSON.stringify(assumir.corpo)}`).toBe(200);
-    const encerrar = await chamarComASessao(page, "POST", `/api/v1/conversas/${id}/encerrar`);
-    expect(encerrar.status, `encerrar ${id}: ${JSON.stringify(encerrar.corpo)}`).toBe(200);
-  }
-  await page.reload();
-
-  // O vazio diz o que está vazio e o que fazer: silêncio na tela é o que faz o atendente recarregar
-  // a página para saber se ela está vazia ou quebrada.
-  await expect(page.getByRole("status").filter({ hasText: "Ninguém esperando na fila." })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Atualizar" })).toBeVisible();
-  await expect(page.getByRole("table")).toHaveCount(0);
 });
 
 test("quem não atende não alcança a conversa, e a inbox não aparece no menu", async ({ page }) => {

@@ -65,6 +65,7 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db Banco, canal *Canal, avi
 		sessions:        auth.NewSessionService(db, cfg.SessionIdleTTL, cfg.SessionAbsoluteTTL, nil),
 		throttle:        auth.NewLoginThrottle(auth.DefaultLoginPolicy(), nil),
 		duration:        cfg.SessionAbsoluteTTL,
+		ttlDaPosse:      cfg.PosseTTL,
 		logger:          log,
 		origemPermitida: cfg.CORSOrigin,
 	}

@@ -33,7 +33,8 @@ func ptr[T any](v T) *T { return &v }
 func TestAssumirDevolveAConversaComODono(t *testing.T) {
 	bank := bankWithRole(t, "atendente")
 	bank.conversa = conversaComDono(bank.user.ID)
-	h := routerForTest(t, nil, sessionConfig(), bank)
+	cfg := sessionConfig()
+	h := routerForTest(t, nil, cfg, bank)
 	login := loginAs(t, h, "dona@escola.test", testPassword)
 
 	rec := login.enviar(h, http.MethodPost, "/api/v1/conversas/"+conversaDoTeste+"/assumir", "")
@@ -47,7 +48,7 @@ func TestAssumirDevolveAConversaComODono(t *testing.T) {
 	if conversa.DonoId == nil || conversa.DonoId.String() != bank.user.ID || conversa.PosseExpiraEm == nil {
 		t.Fatalf("a conversa expõe o dono e o prazo: %s", rec.Body.String())
 	}
-	esperado := chamadaDePosse{acao: "assumir", id: conversaDoTeste, ator: bank.user.ID, ttl: TTLDaPosse}
+	esperado := chamadaDePosse{acao: "assumir", id: conversaDoTeste, ator: bank.user.ID, ttl: cfg.PosseTTL}
 	if bank.chamadaPosse != esperado {
 		t.Fatalf("pedido ao banco: %+v, esperava %+v", bank.chamadaPosse, esperado)
 	}

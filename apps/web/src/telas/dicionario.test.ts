@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { ROTULO_DO_ESTADO, esperaDesde, rotuloDaAcao, rotuloDoAlvo, rotuloDoDetalhe } from "./dicionario";
+import type { Mensagem } from "../api/client";
+import {
+  ROTULO_DO_ESTADO,
+  autorDaMensagem,
+  esperaDesde,
+  marcasDaMensagem,
+  rotuloDaAcao,
+  rotuloDoAlvo,
+  rotuloDoDetalhe,
+  textoDaMensagem,
+} from "./dicionario";
 
 describe("rotuloDoDetalhe", () => {
   it("traduz o código da reação, que é nosso", () => {
@@ -92,5 +102,70 @@ describe("ROTULO_DO_ESTADO", () => {
     expect(ROTULO_DO_ESTADO.humano).toBe("Em atendimento");
     expect(ROTULO_DO_ESTADO.encerrada).toBe("Encerrada");
     expect(ROTULO_DO_ESTADO.bot).toBe("Com o bot");
+  });
+});
+
+describe("a thread da conversa", () => {
+  const contato = "Carla Souza";
+
+  /** A mensagem como o contrato a entrega: tudo o que não importa fica nulo. */
+  function mensagem(mudanca: Partial<Mensagem>): Mensagem {
+    return {
+      id: "0190a000-0000-7000-8000-000000000001",
+      direcao: "entrada",
+      origem: null,
+      autor: null,
+      tipo: "texto",
+      corpo: "oi",
+      midia: null,
+      template: null,
+      status: null,
+      responde_a: null,
+      ocorrida_em: "2026-12-28T15:00:00Z",
+      editada_em: null,
+      apagada_em: null,
+      reacao: null,
+      ...mudanca,
+    };
+  }
+
+  const equipe = { id: "0190a000-0000-7000-8000-000000000002", email: "ana@escola.test" };
+
+  it("nomeia quem escreveu: o contato na entrada, o e-mail na nossa, o app e o bot no resto", () => {
+    expect(autorDaMensagem(mensagem({}), contato)).toBe(contato);
+    expect(autorDaMensagem(mensagem({ direcao: "saida", origem: "api", autor: equipe }), contato)).toBe(
+      "ana@escola.test",
+    );
+    expect(autorDaMensagem(mensagem({ direcao: "saida", origem: "app" }), contato)).toBe("pelo app do WhatsApp");
+    // Sem autor na nossa saída, quem escreveu foi o bot — é o que a ausência de autor diz.
+    expect(autorDaMensagem(mensagem({ direcao: "saida", origem: "api" }), contato)).toBe("pelo bot");
+  });
+
+  it("mostra o texto, o marcador do anexo, o apagado e o que o canal não soube entregar", () => {
+    expect(textoDaMensagem(mensagem({ corpo: "Bom dia!" }))).toBe("Bom dia!");
+    expect(
+      textoDaMensagem(mensagem({ corpo: null, tipo: "imagem", midia: { tipo: "imagem", nome: "foto.jpg", legenda: "a turma" } })),
+    ).toBe("Imagem: foto.jpg — a turma");
+    expect(textoDaMensagem(mensagem({ apagada_em: "2026-12-28T15:05:00Z", corpo: null }))).toBe(
+      "Mensagem apagada pelo contato.",
+    );
+    expect(textoDaMensagem(mensagem({ tipo: "nao_suportado", corpo: null }))).toBe(
+      "O canal não entregou esta mensagem.",
+    );
+    expect(textoDaMensagem(mensagem({ tipo: "localizacao", corpo: null }))).toBe("Mensagem sem conteúdo.");
+  });
+
+  it("marca a entrega nossa e o que o contato fez com a mensagem", () => {
+    expect(marcasDaMensagem(mensagem({ direcao: "saida", origem: "api", status: "entregue" }))).toEqual(["Entregue"]);
+    expect(
+      marcasDaMensagem(
+        mensagem({
+          editada_em: "2026-12-28T15:10:00Z",
+          reacao: { emoji: "👍", em: "2026-12-28T15:11:00Z" },
+        }),
+      ),
+    ).toEqual(["editada pelo contato", "reagiu com 👍"]);
+    // A entrada não tem entrega a mostrar.
+    expect(marcasDaMensagem(mensagem({}))).toEqual([]);
   });
 });

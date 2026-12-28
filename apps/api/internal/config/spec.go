@@ -190,6 +190,16 @@ var Spec = []Variable{
 		Set:     durationVar(func(cfg *Config, v time.Duration) { cfg.SessionAbsoluteTTL = v }),
 	},
 	{
+		Name: "POSSE_TTL", Group: "Inbox", When: "sempre", Required: sempre,
+		Accepts: "duração positiva (2m)",
+		Set:     duracaoPositiva(func(cfg *Config, v time.Duration) { cfg.PosseTTL = v }),
+	},
+	{
+		Name: "POSSE_VARREDURA_INTERVALO", Group: "Inbox", When: "sempre", Required: sempre,
+		Accepts: "duração positiva (15s)",
+		Set:     duracaoPositiva(func(cfg *Config, v time.Duration) { cfg.PosseVarreduraIntervalo = v }),
+	},
+	{
 		Name: "ALLOWED_ORIGIN", Group: "Acesso", When: "sempre", Required: sempre,
 		Accepts: "URL http(s)",
 		Set: func(cfg *Config, raw string) error {
@@ -240,18 +250,41 @@ func boolVar(destino func(*Config, bool)) func(*Config, string) error {
 
 func durationVar(destino func(*Config, time.Duration)) func(*Config, string) error {
 	return func(cfg *Config, raw string) error {
-		// Aceita "3000" (milissegundos) ou duração Go ("3s", "30m").
-		if n, err := strconv.Atoi(raw); err == nil {
-			destino(cfg, time.Duration(n)*time.Millisecond)
-			return nil
-		}
-		d, err := time.ParseDuration(raw)
+		d, err := duracaoDe(raw)
 		if err != nil {
-			return fmt.Errorf("%q não é duração (ex. 30m) nem número em ms", raw)
+			return err
 		}
 		destino(cfg, d)
 		return nil
 	}
+}
+
+// duracaoPositiva recusa zero e negativo: prazo que vence na hora não protege nada, e a posse com
+// prazo negativo nasceria vencida — erro de configuração, dito na subida e não descoberto em uso.
+func duracaoPositiva(destino func(*Config, time.Duration)) func(*Config, string) error {
+	return func(cfg *Config, raw string) error {
+		d, err := duracaoDe(raw)
+		if err != nil {
+			return err
+		}
+		if d <= 0 {
+			return fmt.Errorf("%q não é duração positiva", raw)
+		}
+		destino(cfg, d)
+		return nil
+	}
+}
+
+// duracaoDe lê duração do ambiente. Aceita "3000" (milissegundos) ou duração Go ("3s", "30m").
+func duracaoDe(raw string) (time.Duration, error) {
+	if n, err := strconv.Atoi(raw); err == nil {
+		return time.Duration(n) * time.Millisecond, nil
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil {
+		return 0, fmt.Errorf("%q não é duração (ex. 30m) nem número em ms", raw)
+	}
+	return d, nil
 }
 
 func urlValida(raw string, esquemas ...string) error {

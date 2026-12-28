@@ -16,11 +16,6 @@ import (
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/whatsapp"
 )
 
-// TTLDaPosse é quanto a posse vale sem heartbeat (ADR-005). A tela manda o heartbeat a cada 30
-// segundos: três perdidos pela rede não derrubam a posse, e a conversa abandonada volta à fila
-// em até 2 minutos, folgado dentro do SLA de 20.
-const TTLDaPosse = 2 * time.Minute
-
 // Conversas é o que a inbox lê e a posse da conversa.
 type Conversas interface {
 	Conversa(ctx context.Context, id string) (store.Conversa, error)
@@ -132,7 +127,7 @@ func (a *authenticator) claimConversation(c echo.Context) error {
 	if !ok {
 		return conversaNaoEncontrada(c)
 	}
-	conversa, err := a.conversas.AssumirConversa(c.Request().Context(), id, TTLDaPosse, a.autor(c))
+	conversa, err := a.conversas.AssumirConversa(c.Request().Context(), id, a.ttlDaPosse, a.autor(c))
 	return a.respostaDaPosse(c, conversa, err, "assumir")
 }
 
@@ -142,7 +137,7 @@ func (a *authenticator) renewConversationClaim(c echo.Context) error {
 	if !ok {
 		return conversaNaoEncontrada(c)
 	}
-	conversa, err := a.conversas.RenovarPosse(c.Request().Context(), id, atorDaSessao(c), TTLDaPosse)
+	conversa, err := a.conversas.RenovarPosse(c.Request().Context(), id, atorDaSessao(c), a.ttlDaPosse)
 	return a.respostaDaPosse(c, conversa, err, "renovar a posse")
 }
 
