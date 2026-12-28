@@ -192,6 +192,13 @@ migrate-down: ## Reverte a última migração
 migrate-status: ## Mostra o estado das migrações
 	cd $(API_DIR) && go run ./cmd/migrate status
 
+# Conversas de exemplo para olhar a inbox e a conversa com dado dentro. Elas entram pelo caminho
+# de escrita do produto — a ingestão e o envio, com canal falso —, e o comando recusa qualquer
+# ambiente que não seja `development`.
+.PHONY: db-seed
+db-seed: ## Popula o banco local com conversas de exemplo (requer banco migrado)
+	@$(call com-banco,cd $(API_DIR) && go run ./cmd/seed)
+
 .PHONY: db-reset
 db-reset: ## Recria o banco local do zero (apaga os dados locais)
 	@echo "Isto apaga o volume do Postgres local e todos os dados de desenvolvimento."

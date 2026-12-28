@@ -258,6 +258,83 @@ export async function listarConversas(pagina = 1): Promise<PaginaDaFila> {
   return { conversas: corpo.data, total: corpo.meta.total };
 }
 
+/** A conversa com a janela de 24h: é o que a tela da conversa lê para saber se o texto livre sai. */
+export type ConversaDetalhe = components["schemas"]["ConversaDetalhe"];
+/** Uma mensagem da thread, com direção, origem, autor e o estado da edição. */
+export type Mensagem = components["schemas"]["Mensagem"];
+/** De onde saiu a mensagem nossa: o app do atendente, ou a nossa API (o bot incluído). */
+export type OrigemDaMensagem = components["schemas"]["OrigemDaMensagem"];
+/** A entrega da mensagem nossa: pendente até a primeira entrega do canal. */
+export type StatusDaMensagem = components["schemas"]["StatusDaMensagem"];
+/** O marcador do anexo; o conteúdo não vem pela API (ADR-017). */
+export type MidiaDaMensagem = components["schemas"]["MidiaDaMensagem"];
+
+/** A página da thread e o cursor da anterior, nulo no começo da conversa. */
+export type PaginaDaThread = { mensagens: Mensagem[]; anterior: string | null };
+
+/** lerConversa abre a conversa com a janela de mensagem livre (ADR-017). */
+export async function lerConversa(id: string): Promise<ConversaDetalhe> {
+  return ler(() => api.GET("/api/v1/conversas/{id}", { params: { path: { id } } }));
+}
+
+/**
+ * listarMensagens lê uma página da thread. Sem `antes`, as mais recentes; com o cursor que a página
+ * anterior devolveu, as anteriores a ela. O cursor é **chave**, e não deslocamento: mensagem
+ * chegando no meio não repete nem pula nada.
+ */
+export async function listarMensagens(id: string, antes?: string): Promise<PaginaDaThread> {
+  const corpo = await ler(() =>
+    api.GET("/api/v1/conversas/{id}/mensagens", { params: { path: { id }, query: { antes } } }),
+  );
+  return { mensagens: corpo.data, anterior: corpo.meta.anterior };
+}
+
+/** O resultado de uma ação de posse: a conversa como o servidor a devolveu, ou a recusa. */
+export type ResultadoDaPosse = { ok: true; conversa: Conversa } | Falha;
+
+/** As quatro rotas da posse: mesma resposta, mesmas recusas (ADR-005). */
+type RotaDaPosse =
+  | "/api/v1/conversas/{id}/assumir"
+  | "/api/v1/conversas/{id}/heartbeat"
+  | "/api/v1/conversas/{id}/liberar"
+  | "/api/v1/conversas/{id}/encerrar";
+
+/**
+ * acaoDaPosse é a chamada das quatro. A recusa chega como `409` com o código
+ * (`POSSE_DE_OUTRO`, `SEM_POSSE`, `CONVERSA_ENCERRADA`) e o texto do corpo, que já diz quem
+ * chegou antes — a tela mostra esse texto, e não uma cópia dele.
+ */
+async function acaoDaPosse(rota: RotaDaPosse, id: string): Promise<ResultadoDaPosse> {
+  const resposta = await pedir(() => api.POST(rota, { params: { path: { id } } }));
+  if (!resposta) {
+    return falhaSemResposta();
+  }
+  if (!resposta.response.ok || !resposta.data) {
+    return falhaDe(resposta.error);
+  }
+  return { ok: true as const, conversa: resposta.data };
+}
+
+/** assumirConversa toma a posse da conversa para quem está na sessão. */
+export function assumirConversa(id: string): Promise<ResultadoDaPosse> {
+  return acaoDaPosse("/api/v1/conversas/{id}/assumir", id);
+}
+
+/** renovarPosse é o heartbeat da tela aberta: estende o prazo sem nova linha na trilha. */
+export function renovarPosse(id: string): Promise<ResultadoDaPosse> {
+  return acaoDaPosse("/api/v1/conversas/{id}/heartbeat", id);
+}
+
+/** liberarConversa devolve a conversa à fila sem perder o lugar na espera. */
+export function liberarConversa(id: string): Promise<ResultadoDaPosse> {
+  return acaoDaPosse("/api/v1/conversas/{id}/liberar", id);
+}
+
+/** encerrarConversa fecha a conversa que o dono resolveu; nada é apagado. */
+export function encerrarConversa(id: string): Promise<ResultadoDaPosse> {
+  return acaoDaPosse("/api/v1/conversas/{id}/encerrar", id);
+}
+
 /** trocarSenha devolve a falha com o texto do corpo, como o login. */
 export async function trocarSenha(
   current_password: string,

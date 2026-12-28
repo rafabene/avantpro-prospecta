@@ -18,10 +18,16 @@ export type Papel = "admin" | "atendente" | "professora";
  * e não por SQL direto: se o caminho quebrar, o teste quebra, que é o ponto. A senha temporária
  * não fica em lugar nenhum (o banco guarda o hash), então ela é lida da saída do comando, que é
  * onde ela aparece uma única vez.
+ *
+ * O comando é chamado **direto**, e não pelo alvo `make user-create`: o alvo arrasta `db-up` (pelo
+ * `com-banco`), que é o Postgres de **desenvolvimento** — nenhum teste o usa, porque o banco do e2e
+ * é o container do `globalSetup`. Com a suíte em paralelo, subir um container que ninguém usa a
+ * cada caso é uma corrida de `docker compose up`: os quatro trabalhadores colidem no nome do
+ * container, e o `make` sai com erro no meio do teste.
  */
 export function criarUsuarioDeOperacao(email: string, papel: Papel = "admin"): string {
-  const saida = execFileSync("make", ["user-create", `EMAIL=${email}`, `ROLE=${papel}`], {
-    cwd: raiz,
+  const saida = execFileSync("go", ["run", "./cmd/useradd", "-email", email, "-role", papel], {
+    cwd: `${raiz}/apps/api`,
     encoding: "utf8",
     // O DSN vai por ambiente: o comando lê o `.env`, e o `godotenv` não sobrescreve o que já
     // está no ambiente — então o banco do e2e ganha.

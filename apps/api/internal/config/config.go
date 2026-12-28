@@ -43,6 +43,11 @@ type Config struct {
 	SessionIdleTTL     time.Duration
 	SessionAbsoluteTTL time.Duration
 	CORSOrigin         string
+
+	// PosseTTL é quanto a posse da conversa vale sem heartbeat, e PosseVarreduraIntervalo é de
+	// quanto em quanto a vencida volta à fila (ADR-005).
+	PosseTTL                time.Duration
+	PosseVarreduraIntervalo time.Duration
 }
 
 // ValidationErrors agrega os problemas encontrados na validação.
