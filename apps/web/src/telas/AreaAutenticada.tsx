@@ -1,7 +1,8 @@
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
-import { useQueryClient } from "@tanstack/react-query";
-import { quemSouEu, sair } from "../api/client";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { estadoDoCanal, quemSouEu, sair } from "../api/client";
 import { useSessao } from "../sessao";
+import { useTempoReal } from "../tempoReal";
 import { ROTULO_DO_PAPEL } from "./dicionario";
 import { menuDe } from "./navegacao";
 import { Mensagem, useAviso } from "./Mensagem";
@@ -19,6 +20,10 @@ export default function AreaAutenticada() {
   const cache = useQueryClient();
   const { pathname } = useLocation();
   const { texto: aviso, severidade } = useAviso();
+  // O tempo real mantém a tela viva; a faixa abaixo diz quando ele caiu (#82).
+  const tempoReal = useTempoReal();
+  // A conexão do número é do servidor, e muda por fora do app: a faixa a relê de vez em quando.
+  const canal = useQuery({ queryKey: ["canal"], queryFn: estadoDoCanal, refetchInterval: 30_000 });
 
   async function encerrar() {
     // Sair encerra a sessão **no servidor** — apagar o cookie no navegador não encerraria nada.
@@ -62,6 +67,30 @@ export default function AreaAutenticada() {
         <div className="mx-auto max-w-5xl px-4 pb-4">
           <Mensagem ancora="tela" severidade={severidade} texto={aviso} />
         </div>
+        {tempoReal === "desconectado" && (
+          <div className="mx-auto max-w-5xl px-4 pb-4">
+            {/* Sem o stream, o que está na tela pode ter envelhecido — e dizer isso é melhor do
+                que mostrar dado velho como se fosse novo (interface.md, "SSE desconectado"). */}
+            <p
+              role="status"
+              className="rounded border border-amber-800 bg-amber-950/40 px-3 py-2 text-sm text-amber-200"
+            >
+              Tempo real desconectado — a inbox pode estar desatualizada.
+            </p>
+          </div>
+        )}
+        {canal.data?.state === "disconnected" && (
+          <div className="mx-auto max-w-5xl px-4 pb-4">
+            {/* O número fora do ar atrasa os eventos do **canal**, e não os nossos: a faixa diz
+                isso, com o motivo que o servidor guardou (interface.md, "Webhook pausado"). */}
+            <p
+              role="status"
+              className="rounded border border-amber-800 bg-amber-950/40 px-3 py-2 text-sm text-amber-200"
+            >
+              Canal instável, eventos podem estar atrasados{canal.data.reason ? `: ${canal.data.reason}` : ""}.
+            </p>
+          </div>
+        )}
       </header>
       <main className="mx-auto max-w-5xl p-4">
         <Outlet />

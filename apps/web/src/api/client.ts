@@ -63,6 +63,23 @@ export async function checkHealth(): Promise<HealthStatus> {
   return data.status === "ok" ? "ok" : "unavailable";
 }
 
+/** RelatorioDoCanal é o que o servidor sabe da conexão do número (ADR-019). */
+export type RelatorioDoCanal = components["schemas"]["ChannelReport"];
+export type EstadoDoCanal = RelatorioDoCanal["state"];
+
+/**
+ * estadoDoCanal pergunta o que o servidor sabe da conexão do número — é o que sustenta a faixa
+ * "canal instável". `null` quando a pergunta não foi respondida: a faixa é sobre o **canal**, e
+ * não sobre a nossa rede, então não saber não é motivo para alarme.
+ */
+export async function estadoDoCanal(): Promise<RelatorioDoCanal | null> {
+  const resposta = await pedir(() => api.GET("/health/channel"));
+  if (!resposta || !resposta.response.ok || !resposta.data) {
+    return null;
+  }
+  return resposta.data;
+}
+
 /**
  * A **única** mensagem que não vem da API: falha de transporte (rede caída, timeout, processo
  * morto) não tem corpo de onde tirar texto. Ver `standards/frontend.md`, seção Mensagens.

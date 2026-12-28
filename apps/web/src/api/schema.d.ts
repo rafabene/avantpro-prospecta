@@ -568,15 +568,15 @@ export interface components {
                 [key: string]: string;
             };
         };
-        /** @description O `data` de cada evento do SSE. `conversa.mensagem`: mensagem nova na thread ou mudança numa que já estava lá (status de entrega, edição, exclusão, reação). `conversa.posse`: a posse mudou de mãos (assumir, liberar, expirar; o heartbeat não gera evento). `conversa.encerrada`: o dono encerrou a conversa. */
+        /** @description O `data` de cada evento do SSE. `conversa.mensagem`: mensagem nova na thread ou mudança numa que já estava lá (status de entrega, edição, exclusão, reação). `conversa.posse`: a posse mudou de mãos (assumir, liberar, expirar; o heartbeat não gera evento). `conversa.encerrada`: o dono encerrou a conversa. `auditoria.registro`: uma linha nova na trilha; é do `admin`, e não traz `id` — quem o recebe recarrega a trilha, e não um objeto. */
         EventoDeTempoReal: {
             /** @enum {string} */
-            tipo: "conversa.mensagem" | "conversa.posse" | "conversa.encerrada";
+            tipo: "conversa.mensagem" | "conversa.posse" | "conversa.encerrada" | "auditoria.registro";
             /**
              * Format: uuid
-             * @description o id da conversa
+             * @description o id da conversa; ausente no `auditoria.registro`
              */
-            id: string;
+            id?: string;
         };
         /**
          * @description a categoria do canal, que decide o custo (ADR-001); `outra` é a que ainda não conhecemos
