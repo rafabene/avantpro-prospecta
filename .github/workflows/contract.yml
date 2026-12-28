@@ -23,6 +23,6 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: package-lock.json
-      - run: npm ci
+      - run: npm ci --no-audit --no-fund
       - name: Código gerado está atualizado
         run: make generate-check

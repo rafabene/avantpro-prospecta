@@ -23,6 +23,6 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: package-lock.json
-      - run: npm ci
+      - run: npm ci --no-audit --no-fund
       # `make test` cobre a API e o front: teste de app sem app é cobertura de mentira.
       - run: make test

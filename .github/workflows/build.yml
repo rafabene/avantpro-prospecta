@@ -26,7 +26,7 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: package-lock.json
-      - run: npm ci
+      - run: npm ci --no-audit --no-fund
       # O .env.example é o contrato de desenvolvimento: se ele não passa na validação, o
       # clone novo quebra no primeiro `make dev`.
       - name: .env.example é configuração válida
