@@ -51,12 +51,12 @@ type PendenciaFiltro struct {
 // útil primeiro, porque quem entrou antes esperou ao menos tanto quanto quem entrou depois (a útil
 // é monótona na chegada).
 //
-// O custo: a consulta traz a fila que espera há mais de 20 min de parede e, no pior caso — depois
+// O custo: a consulta traz a fila que espera há mais de um SLA de parede e, no pior caso — depois
 // de um fim de semana fechado, com o relógio útil parado —, isso é a fila inteira. Na v0.1 é uma
 // escola-piloto: dezenas. Não há teto porque cortar a fila mais antiga esconderia exatamente a
 // pendência que a tela existe para mostrar.
 func (p *Postgres) ListarPendencias(ctx context.Context, f PendenciaFiltro, loc *time.Location) ([]Pendencia, int, *PosicaoNaFila, error) {
-	horario, err := p.HorarioDeAtendimento(ctx, loc)
+	politica, err := p.PoliticaDeAtendimento(ctx, loc)
 	if err != nil {
 		return nil, 0, nil, err
 	}
@@ -67,7 +67,7 @@ func (p *Postgres) ListarPendencias(ctx context.Context, f PendenciaFiltro, loc 
 		where c.estado = 'aguardando_humano'
 		  and c.aguardando_desde is not null
 		  and c.aguardando_desde <= $1
-		order by c.aguardando_desde, c.id`, f.Agora.Add(-SLADeAtendimento))
+		order by c.aguardando_desde, c.id`, f.Agora.Add(-politica.SLA))
 	if err != nil {
 		return nil, 0, nil, fmt.Errorf("listar candidatas a pendência: %w", err)
 	}
@@ -82,8 +82,8 @@ func (p *Postgres) ListarPendencias(ctx context.Context, f PendenciaFiltro, loc 
 		if c.AguardandoDesde == nil {
 			continue
 		}
-		espera := horario.EsperaUtil(*c.AguardandoDesde, f.Agora)
-		if espera <= SLADeAtendimento {
+		espera := politica.EsperaUtil(*c.AguardandoDesde, f.Agora)
+		if espera <= politica.SLA {
 			continue
 		}
 		pendencias = append(pendencias, Pendencia{Conversa: c, Tipo: TipoSLAEstourando, EsperaUtil: espera})

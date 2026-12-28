@@ -426,6 +426,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/politica-de-atendimento": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lê a política de atendimento da escola
+         * @description Só `admin` (ADR-018). O que a escola decide sobre o próprio atendimento: as **faixas** de atendimento por dia da semana (o horário) e o **SLA** de atendimento, em minutos. É a fonte do "está aberto?" e do relógio útil que mede o SLA (ADR-005). O valor é lido a cada requisição, então mudá-lo vale sem restart.
+         */
+        get: operations["getPoliticaDeAtendimento"];
+        /**
+         * Substitui a política de atendimento da escola
+         * @description Só `admin` (ADR-018). Substituição **completa**: o corpo é a política inteira — as faixas e o SLA —, e o que não vem nele deixa de existir; **dia sem faixa é fechado**. É `PUT` do conjunto, e não operações por faixa: a tela edita a política toda, a validação é de uma vez, e o banco não fica num estado meio-editado. `fim` é **exclusivo**, e um expediente que não começa antes de terminar ou que sobrepõe outra faixa do mesmo dia é recusado com `422` e texto (`errors[]`). A mudança entra na trilha (ADR-018) e vale sem deploy.
+         */
+        put: operations["substituirPoliticaDeAtendimento"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/webhooks/whatsapp": {
         parameters: {
             query?: never;
@@ -548,6 +572,22 @@ export interface components {
             espera_util_segundos: number;
             /** @description o recurso que resolve a pendência; assumi-lo a tira da lista */
             conversa: components["schemas"]["Conversa"];
+        };
+        /** @description O que a escola decide sobre o próprio atendimento (#228): as faixas do horário de atendimento e o SLA, em minutos. São o mesmo animal — política da escola —, e por isso moram juntos e são editados juntos. O SLA é o prazo para um humano assumir a conversa em horário comercial (ADR-005), medido pela **espera útil**: o relógio que só corre em horário de atendimento. */
+        PoliticaDeAtendimento: {
+            /** @description as faixas de atendimento, sem teto. Várias no mesmo dia são o intervalo (o almoço), e um dia sem faixa é **fechado** */
+            faixas: components["schemas"]["FaixaDeAtendimento"][];
+            /** @description o prazo para alguém assumir a conversa na fila, em minutos. O prazo só corre dentro do **horário de atendimento** (as `faixas`): fora dele, o relógio para — não é um prazo de relógio de parede */
+            sla_minutos: number;
+        };
+        /** @description Uma janela de atendimento num dia da semana, no relógio da escola. `inicio` e `fim` são minutos desde a meia-noite; `fim` é **exclusivo** — às 18:00 a escola já fechou —, e 1440 é a meia-noite seguinte. */
+        FaixaDeAtendimento: {
+            /** @description 0=domingo .. 6=sábado, como o `time.Weekday` do Go */
+            dia_da_semana: number;
+            /** @description minutos desde a meia-noite (`8*60` é 08:00) */
+            inicio: number;
+            /** @description minutos desde a meia-noite; exclusivo, e 1440 é a meia-noite seguinte */
+            fim: number;
         };
         /** @description O `409` das ações de posse: o Problem, com quem tem a posse quando é alguém da inbox. */
         PosseDeOutro: components["schemas"]["Problem"] & {
@@ -1509,6 +1549,64 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+        };
+    };
+    getPoliticaDeAtendimento: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A política de atendimento da escola */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PoliticaDeAtendimento"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+        };
+    };
+    substituirPoliticaDeAtendimento: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PoliticaDeAtendimento"];
+            };
+        };
+        responses: {
+            /** @description A política gravada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PoliticaDeAtendimento"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            /** @description `HORARIO_INVALIDO` (faixa que não começa antes de terminar, ou fora de 0..1440) ou `HORARIO_SOBREPOSTO` (duas faixas do mesmo dia se sobrepõem), com os campos em `errors[]` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     verifyWebhook: {

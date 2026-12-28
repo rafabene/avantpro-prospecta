@@ -197,10 +197,11 @@ var intervaloDaLimpezaDeEventos = time.Hour
 
 // varrerInbox devolve à fila, a cada intervalo, as conversas cuja posse venceu, avisa as que
 // cruzaram o SLA de atendimento (F0.7) e aplica a retenção dos eventos de tempo real espaçadamente,
-// no mesmo laço — sem processo novo. O alerta de SLA pega carona no tique da posse: o SLA é de 20
-// minutos, e um tique de segundos já o acerta de perto — um intervalo próprio seria mais uma
-// configuração para o mesmo trabalho, e a garantia de "um evento só" é o `sla_alertado_em`, não a
-// frequência. Falha de uma rodada não para a varredura: a próxima tenta de novo.
+// no mesmo laço — sem processo novo. O alerta de SLA pega carona no tique da posse: o SLA é da
+// política da escola (#228), tipicamente vinte minutos, e um tique de segundos já o acerta de perto
+// — um intervalo próprio seria mais uma configuração para o mesmo trabalho, e a garantia de "um
+// evento só" é o `sla_alertado_em`, não a frequência. Falha de uma rodada não para a varredura: a
+// próxima tenta de novo.
 func varrerInbox(ctx context.Context, banco varredor, log *slog.Logger, posseIntervalo, retencao time.Duration, loc *time.Location) {
 	posse := time.NewTicker(posseIntervalo)
 	defer posse.Stop()

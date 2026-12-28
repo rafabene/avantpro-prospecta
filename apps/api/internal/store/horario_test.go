@@ -136,10 +136,11 @@ func TestEsperaUtilDeQuemChegouAntesDaAbertura(t *testing.T) {
 }
 
 // O SLA estoura pela espera **útil**, e só na fila: a conversa que alguém assumiu, a do bot e a
-// sem espera nunca estouram. É a mesma condição da varredura do alerta (F0.7).
+// sem espera nunca estouram. É a mesma condição da varredura do alerta (F0.7), e o SLA vem da
+// política — o teste fixa 20 min para reproduzir o valor que a migração traz.
 func TestSLAEstourandoSoNaFilaEPelaEsperaUtil(t *testing.T) {
 	fuso := escola(t, "America/Sao_Paulo")
-	h := horarioDaSemana(t, fuso)
+	politica := PoliticaDeAtendimento{Horario: horarioDaSemana(t, fuso), SLA: 20 * time.Minute}
 	em := func(dia, hora, minuto int) time.Time {
 		return time.Date(2026, 3, dia, hora, minuto, 0, 0, fuso)
 	}
@@ -163,7 +164,7 @@ func TestSLAEstourandoSoNaFilaEPelaEsperaUtil(t *testing.T) {
 	}
 	for _, c := range casos {
 		t.Run(c.nome, func(t *testing.T) {
-			if veio := h.SLAEstourando(c.estado, c.desde, c.agora); veio != c.quero {
+			if veio := politica.SLAEstourando(c.estado, c.desde, c.agora); veio != c.quero {
 				t.Errorf("SLAEstourando(%q, %v, %s) = %v; queria %v", c.estado, c.desde, c.agora, veio, c.quero)
 			}
 		})

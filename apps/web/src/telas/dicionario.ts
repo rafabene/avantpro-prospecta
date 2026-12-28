@@ -95,6 +95,9 @@ export const ROTULO_DA_ACAO: Record<string, string> = {
   conversation_closed: "Conversa encerrada",
   // Sem ator: quem devolve à fila é a varredura, e o detalhe diz de quem era a posse.
   conversation_claim_expired: "Posse da conversa expirada",
+  // O ato de mudar a política da escola (#228): o horário de atendimento e o SLA. O alvo é vazio —
+  // a política é uma só, e o ato já diz sobre o que ele foi; o detalhe traz o antes → depois.
+  attendance_policy_changed: "Política de atendimento alterada",
 };
 
 /** As ações do filtro, em ordem alfabética do rótulo. */
@@ -144,6 +147,7 @@ const RECURSO_DO_CAMINHO: Record<string, string> = {
   users: "Usuários",
   conversas: "Conversa",
   pendencias: "Pendências",
+  "politica-de-atendimento": "Política de atendimento",
   auditoria: "Auditoria",
   templates: "Templates",
   eventos: "Tempo real",
@@ -452,3 +456,72 @@ export function agruparPorTipo(pendencias: Pendencia[]): GrupoDePendencias[] {
   }
   return grupos;
 }
+
+/**
+ * A seção da tela da **política da escola** (#228): o horário de atendimento e o SLA. O dia da
+ * semana e os minutos desde a meia-noite são o formato do contrato; a tela os traduz para o nome
+ * do dia e para o `HH:MM` do input.
+ */
+
+/** Rótulo de cada dia da semana. O valor cru (`1`) nunca vai à tela. */
+export const ROTULO_DO_DIA_DA_SEMANA: Record<number, string> = {
+  0: "Domingo",
+  1: "Segunda",
+  2: "Terça",
+  3: "Quarta",
+  4: "Quinta",
+  5: "Sexta",
+  6: "Sábado",
+};
+
+/**
+ * A ordem em que os dias aparecem: a **semana da escola**, de segunda a domingo. O contrato guarda
+ * `0=domingo .. 6=sábado` (o `time.Weekday`), mas quem edita pensa a semana começando na segunda.
+ */
+export const DIAS_DA_SEMANA: number[] = [1, 2, 3, 4, 5, 6, 0];
+
+/**
+ * minutosParaHora traduz minutos desde a meia-noite para o `HH:MM` de um input `time`. O input não
+ * aceita `24:00`, então 1440 — a meia-noite seguinte — vira `00:00`; quem o lê de volta como fim
+ * sabe a diferença (horaDoFimParaMinutos).
+ */
+export function minutosParaHora(minutos: number): string {
+  if (minutos >= 1440) {
+    return "00:00";
+  }
+  const hora = Math.floor(minutos / 60);
+  const minuto = minutos % 60;
+  return `${String(hora).padStart(2, "0")}:${String(minuto).padStart(2, "0")}`;
+}
+
+/** horaParaMinutos traduz o `HH:MM` de um input `time` para minutos desde a meia-noite. */
+export function horaParaMinutos(hora: string): number {
+  const [h = 0, m = 0] = hora.split(":").map(Number);
+  return h * 60 + m;
+}
+
+/**
+ * horaDoFimParaMinutos lê o **fim** de uma faixa. O fim é exclusivo, e `00:00` é a meia-noite
+ * seguinte (1440), e não o zero — que seria uma faixa que termina antes de começar. Não há
+ * ambiguidade: uma faixa cujo fim é zero nunca é válida (o início tem de ser menor).
+ */
+export function horaDoFimParaMinutos(hora: string): number {
+  return hora === "00:00" ? 1440 : horaParaMinutos(hora);
+}
+
+/** Uma linha de faixa no formulário: o início e o fim como o input `time` os mostra. */
+export type LinhaDeFaixa = { inicio: string; fim: string };
+
+/**
+ * posicoesDasFaixas dá, para cada faixa na ordem em que o PUT a envia (a ordem de `DIAS_DA_SEMANA`
+ * e, dentro do dia, a das linhas), o dia e a posição na tela. É o que liga o `faixas[i]` do erro do
+ * servidor à linha que o admin vê — o servidor conta a lista achatada, e a tela a mostra agrupada.
+ */
+export function posicoesDasFaixas(dias: Record<number, LinhaDeFaixa[]>): { dia: number; posicao: number }[] {
+  const posicoes: { dia: number; posicao: number }[] = [];
+  for (const dia of DIAS_DA_SEMANA) {
+    (dias[dia] ?? []).forEach((_, posicao) => posicoes.push({ dia, posicao }));
+  }
+  return posicoes;
+}
+

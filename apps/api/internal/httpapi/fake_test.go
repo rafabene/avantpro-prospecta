@@ -75,6 +75,12 @@ type fakeBanco struct {
 	envioErr       error
 	pedidosDeEnvio []store.EnvioDaInbox
 	enviadas       map[string]store.Mensagem
+
+	// A política da escola (#228): a leitura devolve o que o teste pôs; a escrita valida como o
+	// store (chama a mesma função) e guarda o ato, para o handler ser testado na tradução.
+	politica        store.PoliticaDeAtendimento
+	politicaErr     error
+	autorDaPolitica store.AuditEvent
 }
 
 // chamadaDePosse é o que o handler pediu ao banco: a ação, a conversa, o ator e o prazo.
@@ -597,6 +603,22 @@ func (f *fakeBanco) EnviarPelaInbox(ctx context.Context, envio store.EnvioDaInbo
 func (f *fakeBanco) ListarMensagens(_ context.Context, conversaID string, filtro store.MensagemFiltro) ([]store.Mensagem, *store.PosicaoNaThread, error) {
 	f.conversaDaThread, f.filtroDaThread = conversaID, &filtro
 	return f.mensagens, f.mensagemAnterior, f.conversaErr
+}
+
+// PoliticaDeAtendimento devolve o que o teste pôs: a leitura real é do banco (integração).
+func (f *fakeBanco) PoliticaDeAtendimento(context.Context, *time.Location) (store.PoliticaDeAtendimento, error) {
+	return f.politica, f.politicaErr
+}
+
+// SubstituirPoliticaDeAtendimento valida como o store — chama a **mesma** função — e guarda o ato,
+// para o teste do handler conferir o 422 com texto sem um banco de verdade.
+func (f *fakeBanco) SubstituirPoliticaDeAtendimento(_ context.Context, faixas []store.Faixa, sla time.Duration, autor store.AuditEvent) error {
+	if violacoes := store.ValidarPoliticaDeAtendimento(faixas); len(violacoes) > 0 {
+		return &store.PoliticaInvalida{Violacoes: violacoes}
+	}
+	f.autorDaPolitica = autor
+	f.politica = store.PoliticaDeAtendimento{Horario: store.NovoHorario(time.UTC, faixas), SLA: sla}
+	return nil
 }
 
 var _ Banco = (*fakeBanco)(nil)
