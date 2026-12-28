@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Mensagem } from "../api/client";
 import {
@@ -11,6 +12,7 @@ import {
   marcasDaMensagem,
   rotuloDaAcao,
   rotuloDoAlvo,
+  rotuloDoCaminho,
   restanteDaJanela,
   rotuloDoDetalhe,
   textoDaMensagem,
@@ -56,8 +58,9 @@ describe("rotuloDoAlvo", () => {
     expect(rotuloDoAlvo("user_deactivated", "ana@escola.test", "0f3b6e5c")).toBe("ana@escola.test");
   });
 
-  it("rotula o caminho pedido e a conta sondada", () => {
-    expect(rotuloDoAlvo("forbidden", null, "/api/v1/users")).toBe("caminho /api/v1/users");
+  it("rotula o recurso pedido e a conta sondada", () => {
+    // O alvo da negativa é o caminho da API; a tela o diz pelo **recurso**, e não pela rota.
+    expect(rotuloDoAlvo("forbidden", null, "/api/v1/users")).toBe("Usuários");
     expect(rotuloDoAlvo("login_failed", null, "alguem@escola.test")).toBe("conta alguem@escola.test");
   });
 
@@ -227,5 +230,35 @@ describe("o compositor", () => {
     expect(ROTULO_DA_CATEGORIA.outra).toBe("Outra");
     // O motivo do template que não sai é frase, e não código.
     expect(ROTULO_DO_MOTIVO.sem_opt_in).toBe("o contato ainda não aceitou receber ofertas");
+  });
+});
+
+describe("rotuloDoCaminho", () => {
+  it("nomeia o recurso pelo segmento da API, em qualquer profundidade", () => {
+    expect(rotuloDoCaminho("/api/v1/users")).toBe("Usuários");
+    expect(rotuloDoCaminho("/api/v1/users/me")).toBe("Usuários");
+    expect(rotuloDoCaminho("/api/v1/conversas/0190a000/assumir")).toBe("Conversa");
+  });
+
+  it("cai no caminho cru quando não conhece o recurso", () => {
+    expect(rotuloDoCaminho("/api/v1/desconhecido")).toBe("caminho /api/v1/desconhecido");
+    expect(rotuloDoCaminho("/health/live")).toBe("caminho /health/live");
+  });
+
+  it("cobre todo recurso de /api/v1 do contrato", () => {
+    // O mapa é um segundo lugar a acompanhar as rotas: recurso novo sem nome aparece cru na trilha,
+    // e é este teste que denuncia. O contrato é a fonte das rotas.
+    const contrato = readFileSync(
+      new URL("../../../../packages/contracts/openapi.yaml", import.meta.url),
+      "utf8",
+    );
+    const recursos = new Set([...contrato.matchAll(/^ {2}\/api\/v1\/([^/:{}\s]+)/gm)].map((m) => m[1]));
+    // Se o contrato mudar de forma (ou este regex quebrar), o teste falha aqui em vez de passar
+    // vazio: uma cobertura que não lê nada é pior que não existir.
+    expect(recursos.size).toBeGreaterThan(5);
+    const semNome = [...recursos].filter((recurso) =>
+      rotuloDoCaminho(`/api/v1/${recurso}`).startsWith("caminho "),
+    );
+    expect(semNome, `recurso de /api/v1 sem nome no dicionário: ${semNome.join(", ")}`).toEqual([]);
   });
 });

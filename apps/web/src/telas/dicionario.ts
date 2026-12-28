@@ -128,12 +128,35 @@ const TIPO_DO_ALVO: Record<string, "caminho" | "numero" | "mensagem" | "conta" |
 };
 
 const PREFIXO_DO_ALVO: Record<string, string> = {
-  caminho: "caminho",
   numero: "número",
   mensagem: "mensagem",
   conta: "conta",
   conversa: "conversa",
 };
+
+/**
+ * O recurso pedido, pelo segmento que a API usa: `/api/v1/users` é "Usuários". É o vocabulário da
+ * tela — o mesmo do menu —, para a trilha não falar em rota: quem lê a linha pergunta **o que** foi
+ * negado, e não por que caminho. O caminho continua sendo o que fica gravado (ADR-018).
+ */
+const RECURSO_DO_CAMINHO: Record<string, string> = {
+  users: "Usuários",
+  conversas: "Conversa",
+  auditoria: "Auditoria",
+  templates: "Templates",
+  eventos: "Tempo real",
+  login: "Sessão",
+  logout: "Sessão",
+};
+
+/**
+ * rotuloDoCaminho é o recurso pedido pelo nome, e o caminho cru quando ele não está no mapa: a linha
+ * nunca fica pior do que estava, só menos bonita para o recurso que ainda não tem nome.
+ */
+export function rotuloDoCaminho(caminho: string): string {
+  const recurso = RECURSO_DO_CAMINHO[caminho.split("/")[3] ?? ""];
+  return recurso ?? `caminho ${caminho}`;
+}
 
 /** rotuloDoAlvo diz **sobre o que** o ato foi: o e-mail do usuário, ou a referência rotulada. */
 export function rotuloDoAlvo(acao: string, alvoEmail: string | null | undefined, alvo: string): string {
@@ -144,6 +167,9 @@ export function rotuloDoAlvo(acao: string, alvoEmail: string | null | undefined,
     return "—";
   }
   const tipo = TIPO_DO_ALVO[acao];
+  if (tipo === "caminho") {
+    return rotuloDoCaminho(alvo);
+  }
   return tipo ? `${PREFIXO_DO_ALVO[tipo]} ${alvo}` : alvo;
 }
 
