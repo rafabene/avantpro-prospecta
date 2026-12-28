@@ -3,6 +3,7 @@ import {
   SENHA_DEFINITIVA,
   criarUsuarioDeOperacao,
   entrar,
+  expectSenhaAtualizada,
   preencherTroca,
   sessaoDeAdmin,
   trocarSenha,
@@ -88,7 +89,7 @@ test("redefine a senha: a sessão de antes cai, e a temporária leva à troca", 
   await entrar(pessoa, email, temporaria);
   await preencherTroca(pessoa, temporaria, SENHA_DEFINITIVA);
   await trocarSenha(pessoa);
-  await expect(pessoa.getByRole("status")).toHaveText("Senha atualizada.");
+  await expectSenhaAtualizada(pessoa);
 
   await sessaoDeAdmin(page, admin);
   await page.getByRole("link", { name: "Usuários", exact: true }).click();

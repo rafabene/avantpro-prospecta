@@ -10,10 +10,12 @@ test("o menu leva às telas do papel, e sair encerra a sessão no servidor", asy
   const email = "shell@escola.test";
   await sessaoDeAdmin(page, email);
 
-  // O cabeçalho diz quem entrou, e o menu traz o que o admin alcança — a casa como item atual.
+  // O cabeçalho diz quem entrou, e o menu traz o que o admin alcança — a casa como item atual. A
+  // casa de quem atende é a **inbox** (F0.4): é ela que abre no login, e é ela o item atual.
   await expect(page.getByText(email)).toBeVisible();
   const menu = page.getByRole("navigation", { name: "Área autenticada" });
-  await expect(menu.getByText("Início")).toBeVisible();
+  await expect(menu.getByText("Inbox")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
   await expect(menu.getByRole("link", { name: "Usuários", exact: true })).toHaveCount(1);
   await expect(menu.getByRole("link", { name: "Auditoria" })).toHaveCount(1);
 
@@ -29,8 +31,8 @@ test("o menu leva às telas do papel, e sair encerra a sessão no servidor", asy
   await expect(page.getByText("Senha atualizada.")).toHaveCount(0);
 
   // E a volta para a casa também é pelo menu.
-  await menu.getByRole("link", { name: "Início" }).click();
-  await expect(page.getByRole("heading", { name: "Início" })).toBeVisible();
+  await menu.getByRole("link", { name: "Inbox" }).click();
+  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
 
   // Sair invalida a sessão **no servidor**: guardar o cookie antes e devolvê-lo depois do logout é o
   // que separa "o servidor encerrou" de "o navegador esqueceu". Com o cookie de volta, o servidor

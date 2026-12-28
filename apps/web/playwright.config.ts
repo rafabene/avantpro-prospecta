@@ -1,5 +1,6 @@
 import { defineConfig } from "@playwright/test";
 import { DSN_DO_E2E } from "./e2e/global-setup";
+import { ID_DO_NUMERO, SEGREDO_DO_WEBHOOK } from "./e2e/canal";
 
 const CI = Boolean(process.env.CI);
 
@@ -45,7 +46,20 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 90_000,
       // O banco (5433) e a porta (8081) são do e2e, e não do `make dev` (5432 e 8080).
-      env: { DATABASE_URL: DSN_DO_E2E, PORT: PORTA_DA_API },
+      //
+      // O canal é ligado aqui por **um** motivo: sem ele a rota do webhook não existe, e não há
+      // como o teste criar conversa. O provedor de verdade não é chamado — a fila não consulta
+      // janela —, e o segredo é o combinado com `e2e/canal.ts`. O provedor falso, para as telas que
+      // falam com o canal, vem com a #83.
+      env: {
+        DATABASE_URL: DSN_DO_E2E,
+        PORT: PORTA_DA_API,
+        WA_PROVIDER: "pilot",
+        WA_PHONE_NUMBER_ID: ID_DO_NUMERO,
+        WA_WABA_ID: "980198427658004",
+        WA_TOKEN: "token-do-canal-no-e2e",
+        WA_HMAC_SECRETS: SEGREDO_DO_WEBHOOK,
+      },
     },
     {
       // Porta própria e `strictPort`: se a 5174 estiver ocupada, falhar é melhor do que o Vite

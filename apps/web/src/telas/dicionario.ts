@@ -1,4 +1,4 @@
-import type { Papel } from "../api/client";
+import type { EstadoDaConversa, Papel } from "../api/client";
 
 /**
  * O fuso do negócio (padrão de tempo e fuso): data de tela é a data da escola, não a do
@@ -15,6 +15,42 @@ export const ROTULO_DO_PAPEL: Record<Papel, string> = {
 };
 
 export const PAPEIS: Papel[] = ["admin", "atendente", "professora"];
+
+/** Rótulo de cada estado da conversa (ADR-005). Nunca exibir o valor cru (`aguardando_humano`). */
+export const ROTULO_DO_ESTADO: Record<EstadoDaConversa, string> = {
+  bot: "Com o bot",
+  aguardando_humano: "Aguardando atendimento",
+  humano: "Em atendimento",
+  encerrada: "Encerrada",
+};
+
+// `always` de propósito: na coluna da fila, "há 2 dias" diz o que "anteontem" não diz — há quanto
+// tempo alguém espera —, e a mesma forma vale para minutos e horas.
+const RELATIVO = new Intl.RelativeTimeFormat("pt-BR", { numeric: "always" });
+
+/**
+ * esperaDesde diz há quanto tempo a conversa espera, para a fila mostrar o SLA correndo. É data
+ * **relativa**, e só a lista a usa — o detalhe mostra data absoluta. O maior período cabível é o
+ * escolhido: "há 2 horas" diz mais que "há 130 minutos", e o valor sai do fuso do negócio porque
+ * o que se mede é uma diferença, não um instante.
+ */
+export function esperaDesde(desde: string | null | undefined, agora: Date = new Date()): string {
+  if (!desde) {
+    return "—";
+  }
+  const minutos = Math.floor((agora.getTime() - new Date(desde).getTime()) / 60_000);
+  if (minutos < 1) {
+    return "agora";
+  }
+  if (minutos < 60) {
+    return RELATIVO.format(-minutos, "minute");
+  }
+  const horas = Math.floor(minutos / 60);
+  if (horas < 24) {
+    return RELATIVO.format(-horas, "hour");
+  }
+  return RELATIVO.format(-Math.floor(horas / 24), "day");
+}
 
 /**
  * Rótulo de cada ação da trilha. O valor cru (`user_created`) nunca vai à tela: rótulo de enum

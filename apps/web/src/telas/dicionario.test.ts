@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rotuloDaAcao, rotuloDoAlvo, rotuloDoDetalhe } from "./dicionario";
+import { ROTULO_DO_ESTADO, esperaDesde, rotuloDaAcao, rotuloDoAlvo, rotuloDoDetalhe } from "./dicionario";
 
 describe("rotuloDoDetalhe", () => {
   it("traduz o código da reação, que é nosso", () => {
@@ -64,5 +64,33 @@ describe("rotuloDaAcao", () => {
 
   it("não diz 'pelo admin' onde a reemissão também vem da operação", () => {
     expect(rotuloDaAcao("user_password_reset")).toBe("Senha redefinida");
+  });
+});
+
+describe("esperaDesde", () => {
+  const agora = new Date("2026-12-28T15:00:00Z");
+
+  it("conta em minutos, horas e dias, e usa o maior cabível", () => {
+    expect(esperaDesde("2026-12-28T14:50:00Z", agora)).toBe("há 10 minutos");
+    expect(esperaDesde("2026-12-28T12:00:00Z", agora)).toBe("há 3 horas");
+    expect(esperaDesde("2026-12-26T15:00:00Z", agora)).toBe("há 2 dias");
+  });
+
+  it("o minuto ainda em curso não vira 'há 0 minutos'", () => {
+    expect(esperaDesde("2026-12-28T14:59:40Z", agora)).toBe("agora");
+  });
+
+  it("sem início de espera — conversa em atendimento — o valor é travessão", () => {
+    expect(esperaDesde(null, agora)).toBe("—");
+    expect(esperaDesde(undefined, agora)).toBe("—");
+  });
+});
+
+describe("ROTULO_DO_ESTADO", () => {
+  it("traduz os quatro estados da conversa, nunca o valor cru", () => {
+    expect(ROTULO_DO_ESTADO.aguardando_humano).toBe("Aguardando atendimento");
+    expect(ROTULO_DO_ESTADO.humano).toBe("Em atendimento");
+    expect(ROTULO_DO_ESTADO.encerrada).toBe("Encerrada");
+    expect(ROTULO_DO_ESTADO.bot).toBe("Com o bot");
   });
 });
