@@ -672,6 +672,11 @@ export interface components {
             alvo_email?: string | null;
             /** @description e-mail do usuário que o motivo guarda pelo id — na expiração da posse, quem a tinha; nulo quando o motivo não é um usuário, que fica em `reason` como foi gravado */
             motivo_email?: string | null;
+            /**
+             * Format: uuid
+             * @description id da conversa da mensagem, resolvido na leitura do wamid que está em `target`. É conveniência de navegação, e o `target` continua sendo o wamid; nulo quando a linha não é de mensagem, ou quando a mensagem não está entre as nossas.
+             */
+            conversa_id?: string | null;
             action: string;
             target: string;
             reason: string;

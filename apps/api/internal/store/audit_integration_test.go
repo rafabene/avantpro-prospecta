@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/auth"
+	"github.com/rafabene/avantpro-prospecta/apps/api/internal/whatsapp"
 )
 
 func TestAuditoriaEhAppendOnlyNoBanco(t *testing.T) {
@@ -303,5 +304,62 @@ func TestUltimoLoginEhGravado(t *testing.T) {
 	}
 	if !depois.UTC().Equal(agora) {
 		t.Fatalf("último login deveria ser %v, veio %v", agora, depois.UTC())
+	}
+}
+
+// A leitura da trilha resolve o wamid da mensagem para a conversa, e é o que a tela usa para
+// linkar a linha: o alvo continua sendo o wamid, e a conversa é o campo novo (conveniência de
+// navegação). Vale para edição, reação e exclusão — esta também, porque a linha da mensagem não é
+// apagada (ADR-016). O que não é mensagem, e a mensagem que não é nossa, ficam sem conversa.
+func TestListAuditResolveAConversaDaMensagem(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+	conversa := mensagemDe(t, ctx, db, "wamid.alvo", "+5511999999999", instanteDoTeste)
+
+	alterarMensagem(t, ctx, db, whatsapp.AlteracaoDeMensagem{
+		Alvo: "wamid.alvo", Tipo: whatsapp.MensagemEditada, TipoDoConteudo: "text",
+		Texto: "sexta as 19h?", Quando: instanteDoTeste,
+	})
+	alterarMensagem(t, ctx, db, whatsapp.AlteracaoDeMensagem{
+		Alvo: "wamid.alvo", Tipo: whatsapp.MensagemReagida, Emoji: "\U0001F44D", Quando: instanteDoTeste,
+	})
+	alterarMensagem(t, ctx, db, whatsapp.AlteracaoDeMensagem{
+		Alvo: "wamid.alvo", Tipo: whatsapp.MensagemExcluida, Quando: instanteDoTeste,
+	})
+
+	// Uma linha que não é de mensagem, e uma de mensagem cuja mensagem não é nossa.
+	if err := db.RecordAudit(ctx, AuditEvent{Acao: ActionForbidden, Alvo: "/api/v1/users"}); err != nil {
+		t.Fatalf("registrar a negativa: %v", err)
+	}
+	if err := db.RecordAudit(ctx, AuditEvent{Acao: ActionMessageEdited, Alvo: "wamid.desconhecida"}); err != nil {
+		t.Fatalf("registrar mensagem desconhecida: %v", err)
+	}
+
+	eventos, _, err := db.ListAudit(ctx, AuditFiltro{Limit: 100})
+	if err != nil {
+		t.Fatalf("listar a trilha: %v", err)
+	}
+	porAcaoEAlvo := make(map[string]*string, len(eventos))
+	for _, e := range eventos {
+		porAcaoEAlvo[e.Acao+"|"+e.Alvo] = e.ConversaID
+	}
+
+	// As três ações de mensagem sobre a mensagem que temos vêm com a conversa resolvida.
+	for _, acao := range []string{ActionMessageEdited, ActionMessageRevoked, ActionMessageReacted} {
+		chave := acao + "|wamid.alvo"
+		resolvida, ok := porAcaoEAlvo[chave]
+		if !ok {
+			t.Fatalf("a trilha não tem %s", chave)
+		}
+		if resolvida == nil || *resolvida != conversa {
+			t.Fatalf("%s deveria resolver a conversa %s, veio %v", acao, conversa, resolvida)
+		}
+	}
+
+	// O que não é mensagem não tem conversa — e mensagem que não é nossa também não.
+	if c := porAcaoEAlvo[ActionForbidden+"|/api/v1/users"]; c != nil {
+		t.Fatalf("a negativa não é de mensagem, e não deveria ter conversa: %v", *c)
+	}
+	if c := porAcaoEAlvo[ActionMessageEdited+"|wamid.desconhecida"]; c != nil {
+		t.Fatalf("mensagem que não é nossa não resolve conversa: %v", *c)
 	}
 }
