@@ -1,0 +1,91 @@
+import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import type { components } from "./api/schema";
+
+type EventoTempoReal = components["schemas"]["EventoDeTempoReal"];
+
+/** O que a tela precisa saber da conexão do tempo real. */
+export type EstadoDoTempoReal = "conectando" | "conectado" | "desconectado";
+
+/** O atraso da primeira reconexão nossa; dobra a cada falha, até o teto. */
+const ESPERA_INICIAL = 1000;
+const ESPERA_MAXIMA = 30_000;
+
+/**
+ * useTempoReal abre o stream de eventos (SSE, ADR-006) e mantém o cache vivo: cada evento
+ * **invalida** o que ele mudou, e a tela se atualiza sozinha — é o que aposenta o clicar em
+ * "Atualizar".
+ *
+ * O `EventSource` reconecta sozinho quando a queda é passageira (rede, proxy) e manda o
+ * `Last-Event-ID` do último evento visto, de modo que o servidor entrega o que se perdeu, sem
+ * repetir. Quando o servidor **recusa** (sessão fora, papel perdido), a conexão fecha de vez e a
+ * reconexão passa a ser nossa, com espera crescente. Enquanto está fora, o estado é
+ * "desconectado", e a tela avisa que pode estar desatualizada.
+ */
+export function useTempoReal(): EstadoDoTempoReal {
+  const cache = useQueryClient();
+  const [estado, setEstado] = useState<EstadoDoTempoReal>("conectando");
+
+  useEffect(() => {
+    let parado = false;
+    let espera = ESPERA_INICIAL;
+    let temporizador: number | undefined;
+    let fonte: EventSource | undefined;
+
+    function invalidar(evento: EventoTempoReal) {
+      switch (evento.tipo) {
+        case "conversa.mensagem":
+        case "conversa.posse":
+        case "conversa.encerrada":
+          // A fila muda de ordem e de conteúdo a cada evento de conversa.
+          void cache.invalidateQueries({ queryKey: ["conversas"] });
+          if (evento.id) {
+            void cache.invalidateQueries({ queryKey: ["conversa", evento.id] });
+            void cache.invalidateQueries({ queryKey: ["mensagens", evento.id] });
+          }
+          break;
+        case "auditoria.registro":
+          // O evento da trilha não tem conversa: o que ele atualiza é a própria trilha (#209).
+          void cache.invalidateQueries({ queryKey: ["auditoria"] });
+          break;
+      }
+    }
+
+    function abrir() {
+      if (parado) {
+        return;
+      }
+      fonte = new EventSource("/api/v1/eventos");
+      fonte.onopen = () => {
+        espera = ESPERA_INICIAL;
+        setEstado("conectado");
+      };
+      fonte.onmessage = (mensagem) => {
+        try {
+          invalidar(JSON.parse(mensagem.data) as EventoTempoReal);
+        } catch {
+          // Evento que não é JSON não deveria acontecer: o produtor é o nosso servidor.
+        }
+      };
+      fonte.onerror = () => {
+        setEstado("desconectado");
+        if (fonte?.readyState === EventSource.CLOSED) {
+          // CLOSED é a queda definitiva (o servidor recusou): o navegador não volta sozinho.
+          fonte.close();
+          temporizador = window.setTimeout(abrir, espera);
+          espera = Math.min(espera * 2, ESPERA_MAXIMA);
+        }
+        // CONNECTING é a queda passageira: o `EventSource` reconecta e reenvia o Last-Event-ID.
+      };
+    }
+
+    abrir();
+    return () => {
+      parado = true;
+      window.clearTimeout(temporizador);
+      fonte?.close();
+    };
+  }, [cache]);
+
+  return estado;
+}

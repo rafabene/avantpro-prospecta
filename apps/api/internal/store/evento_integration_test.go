@@ -31,11 +31,23 @@ func exigirEventos(t *testing.T, ctx context.Context, db *Postgres, depois *int6
 		t.Fatalf("%s: esperava %d eventos, vieram %+v", passo, len(esperados), lidos)
 	}
 	for i, e := range esperados {
-		if lidos[i].Tipo != e.Tipo || lidos[i].ConversaID != e.ConversaID {
+		if lidos[i].Tipo != e.Tipo || !mesmaConversa(lidos[i].ConversaID, e.ConversaID) {
 			t.Fatalf("%s: evento %d, esperava %+v, veio %+v", passo, i, e, lidos[i])
 		}
 	}
 }
+
+// mesmaConversa compara o id por **valor**: o campo é ponteiro, e comparar o struct inteiro
+// compararia o endereço, não o que ele aponta.
+func mesmaConversa(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
+
+// auditoria() é o evento que **toda** linha da trilha gera (#209): sem conversa, ele só diz o tipo.
+func auditoria() Evento { return Evento{Tipo: EventoAuditoriaRegistro} }
 
 // Mensagem recebida, posse e encerramento geram evento, e só quando algo muda: entrega repetida,
 // status que não anda e heartbeat não avisam ninguém.
@@ -44,7 +56,7 @@ func TestAcoesDaInboxGeramEventos(t *testing.T) {
 	var cursor int64
 
 	conversa := conversaNaFila(t, ctx, db, "+5511999999999")
-	exigirEventos(t, ctx, db, &cursor, "mensagem recebida", Evento{Tipo: EventoConversaMensagem, ConversaID: conversa})
+	exigirEventos(t, ctx, db, &cursor, "mensagem recebida", Evento{Tipo: EventoConversaMensagem, ConversaID: &conversa})
 	if err := db.IngerirEvento(ctx, eventoDeTexto("wamid.+5511999999999", "+5511999999999", "oi")); err != nil {
 		t.Fatalf("ingerir de novo: %v", err)
 	}
@@ -54,7 +66,7 @@ func TestAcoesDaInboxGeramEventos(t *testing.T) {
 	if _, err := db.AssumirConversa(ctx, conversa, ttlDoTeste, AuditEvent{AtorID: ana}); err != nil {
 		t.Fatalf("assumir: %v", err)
 	}
-	exigirEventos(t, ctx, db, &cursor, "assumir", Evento{Tipo: EventoConversaPosse, ConversaID: conversa})
+	exigirEventos(t, ctx, db, &cursor, "assumir", auditoria(), Evento{Tipo: EventoConversaPosse, ConversaID: &conversa})
 	if _, err := db.AssumirConversa(ctx, conversa, ttlDoTeste, AuditEvent{AtorID: ana}); err != nil {
 		t.Fatalf("assumir de novo: %v", err)
 	}
@@ -67,7 +79,7 @@ func TestAcoesDaInboxGeramEventos(t *testing.T) {
 	if _, _, err := db.EnviarPelaInbox(ctx, EnvioDaInbox{ConversaID: conversa, AutorID: ana, Texto: "olá", Chave: "k1"}, canal.despachar); err != nil {
 		t.Fatalf("enviar: %v", err)
 	}
-	exigirEventos(t, ctx, db, &cursor, "envio", Evento{Tipo: EventoConversaMensagem, ConversaID: conversa})
+	exigirEventos(t, ctx, db, &cursor, "envio", Evento{Tipo: EventoConversaMensagem, ConversaID: &conversa})
 
 	status := func(s whatsapp.StatusDeEnvio) {
 		t.Helper()
@@ -76,14 +88,14 @@ func TestAcoesDaInboxGeramEventos(t *testing.T) {
 		}
 	}
 	status(whatsapp.StatusDeEnvio{ID: "wamid.nossa", InternalID: "msg_1", Status: whatsapp.StatusEntregue})
-	exigirEventos(t, ctx, db, &cursor, "entregue", Evento{Tipo: EventoConversaMensagem, ConversaID: conversa})
+	exigirEventos(t, ctx, db, &cursor, "entregue", Evento{Tipo: EventoConversaMensagem, ConversaID: &conversa})
 	status(whatsapp.StatusDeEnvio{ID: "wamid.nossa", Status: whatsapp.StatusEnviado})
 	exigirEventos(t, ctx, db, &cursor, "status que volta")
 
 	if _, err := db.LiberarConversa(ctx, conversa, AuditEvent{AtorID: ana}); err != nil {
 		t.Fatalf("liberar: %v", err)
 	}
-	exigirEventos(t, ctx, db, &cursor, "liberar", Evento{Tipo: EventoConversaPosse, ConversaID: conversa})
+	exigirEventos(t, ctx, db, &cursor, "liberar", auditoria(), Evento{Tipo: EventoConversaPosse, ConversaID: &conversa})
 
 	if _, err := db.AssumirConversa(ctx, conversa, ttlDoTeste, AuditEvent{AtorID: ana}); err != nil {
 		t.Fatalf("assumir: %v", err)
@@ -95,7 +107,8 @@ func TestAcoesDaInboxGeramEventos(t *testing.T) {
 		t.Fatalf("expirar: %d %v", n, err)
 	}
 	exigirEventos(t, ctx, db, &cursor, "assumir e expirar",
-		Evento{Tipo: EventoConversaPosse, ConversaID: conversa}, Evento{Tipo: EventoConversaPosse, ConversaID: conversa})
+		auditoria(), Evento{Tipo: EventoConversaPosse, ConversaID: &conversa},
+		auditoria(), Evento{Tipo: EventoConversaPosse, ConversaID: &conversa})
 
 	if _, err := db.AssumirConversa(ctx, conversa, ttlDoTeste, AuditEvent{AtorID: ana}); err != nil {
 		t.Fatalf("assumir: %v", err)
@@ -104,7 +117,8 @@ func TestAcoesDaInboxGeramEventos(t *testing.T) {
 		t.Fatalf("encerrar: %v", err)
 	}
 	exigirEventos(t, ctx, db, &cursor, "assumir e encerrar",
-		Evento{Tipo: EventoConversaPosse, ConversaID: conversa}, Evento{Tipo: EventoConversaEncerrada, ConversaID: conversa})
+		auditoria(), Evento{Tipo: EventoConversaPosse, ConversaID: &conversa},
+		auditoria(), Evento{Tipo: EventoConversaEncerrada, ConversaID: &conversa})
 
 	// A recusa não muda nada, e não avisa.
 	if _, err := db.EncerrarConversa(ctx, conversa, AuditEvent{AtorID: ana}); err == nil {
@@ -206,6 +220,29 @@ func TestCursorNaoPulaEventoQueCommitaDepois(t *testing.T) {
 	if len(todos) != 2 || !slices.Equal(vistos, todos) {
 		t.Fatalf("o cursor viu %v, o banco tem %v", vistos, todos)
 	}
+}
+
+// Cada linha da trilha também vira evento de tempo real (#209), e é o que mantém a tela do admin
+// viva. Vale para o ato isolado (falha de login, sem transação de negócio) e para o ato
+// privilegiado (assumir, cuja linha entra na transação do ato).
+func TestAuditoriaGeraEvento(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+	var cursor int64
+
+	if err := db.RecordAudit(ctx, AuditEvent{Acao: ActionLoginFailed, Alvo: "ana@escola.test"}); err != nil {
+		t.Fatalf("registrar auditoria: %v", err)
+	}
+	exigirEventos(t, ctx, db, &cursor, "falha de login", auditoria())
+
+	conversa := conversaNaFila(t, ctx, db, "+5511999999999")
+	eventosNovos(t, ctx, db, &cursor) // a mensagem do contato, que abre a conversa
+	ana := inserirUsuario(t, db, "ana@escola.test", "atendente", true)
+	if _, err := db.AssumirConversa(ctx, conversa, ttlDoTeste, AuditEvent{AtorID: ana}); err != nil {
+		t.Fatalf("assumir: %v", err)
+	}
+	// O ato privilegiado gera os **dois**: a linha da trilha e o evento de posse, nessa ordem.
+	exigirEventos(t, ctx, db, &cursor, "assumir com auditoria",
+		auditoria(), Evento{Tipo: EventoConversaPosse, ConversaID: &conversa})
 }
 
 // O LISTEN avisa o evento gravado por qualquer conexão, e avisa uma vez ao começar, para quem

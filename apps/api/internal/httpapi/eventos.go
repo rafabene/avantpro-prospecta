@@ -23,9 +23,23 @@ type Eventos interface {
 	EventosDepois(ctx context.Context, depois int64, limite int) ([]store.Evento, error)
 }
 
-// papeisDoTempoReal é quem recebe o SSE: todo evento hoje é de conversa, e conversa é de quem
-// atende (ADR-018). A rota e a conferência periódica da sessão usam a mesma lista.
+// papeisDoTempoReal é quem recebe o SSE de conversa: conversa é de quem atende (ADR-018). A rota e
+// a conferência periódica da sessão usam a mesma lista. O evento de auditoria é a exceção, e quem
+// o decide é eventoDoPapel.
 var papeisDoTempoReal = []role{roleAdmin, roleAtendente}
+
+// eventoDoPapel diz se o papel recebe este tipo de evento. O de conversa vai para quem atende; o
+// de auditoria é leitura do admin (ADR-018, a mesma regra da tela da trilha), e o atendente **não**
+// o recebe.
+func eventoDoPapel(tipo string, papel role) bool {
+	if !slices.Contains(papeisDoTempoReal, papel) {
+		return false
+	}
+	if tipo == store.EventoAuditoriaRegistro {
+		return papel == roleAdmin
+	}
+	return true
+}
 
 // pulsoDoTempoReal é o intervalo do comentário que mantém a conexão viva em proxies, e também o
 // de conferir a sessão e o banco quando nenhum aviso chega. Variável para o teste encurtar.
@@ -80,9 +94,11 @@ func (a *Avisos) assinar() (<-chan struct{}, func()) {
 }
 
 // eventoDoStream é o `data` de cada evento: o tipo e o id da conversa, e o cliente busca o resto.
+// O id falta no evento de auditoria — a trilha não tem conversa —, e é o tipo que diz ao cliente o
+// que recarregar.
 type eventoDoStream struct {
-	Tipo string `json:"tipo"`
-	ID   string `json:"id"`
+	Tipo string  `json:"tipo"`
+	ID   *string `json:"id,omitempty"`
 }
 
 // streamEvents atende GET /api/v1/eventos (SSE, ADR-006). Com `Last-Event-ID`, entrega primeiro
@@ -90,6 +106,14 @@ type eventoDoStream struct {
 // quem perde o papel, é desativado ou deixa a sessão expirar tem o stream fechado.
 func (a *authenticator) streamEvents(c echo.Context) error {
 	ctx := c.Request().Context()
+	// O papel decide o que este stream recebe (a trilha é do admin), e vem da sessão que o
+	// middleware já pôs no contexto.
+	sessao, ok := sessaoDoContexto(c)
+	if !ok {
+		return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Sua sessão expirou. Entre de novo.")
+	}
+	papel := role(sessao.Role)
+
 	ultimo, err := a.inicioDoStream(ctx, c.Request().Header.Get("Last-Event-ID"))
 	if errors.Is(err, errLastEventIDInvalido) {
 		return problem(c, http.StatusBadRequest, "VALIDATION_FAILED", "Last-Event-ID inválido: use o id de um evento.")
@@ -114,7 +138,7 @@ func (a *authenticator) streamEvents(c echo.Context) error {
 	defer pulso.Stop()
 
 	for {
-		ultimo, err = a.entregarEventos(c, ultimo)
+		ultimo, err = a.entregarEventos(c, ultimo, papel)
 		if err != nil {
 			// O cabeçalho já saiu: não há resposta de erro a dar. Fechar faz o EventSource
 			// reconectar com o último id que recebeu, e nada se perde.
@@ -128,9 +152,13 @@ func (a *authenticator) streamEvents(c echo.Context) error {
 			return nil
 		case <-avisos:
 		case <-pulso.C:
-			if !a.sessaoDoStreamValida(c) {
+			// O papel pode ter mudado desde a conexão: quem foi rebaixado de admin deixa de
+			// receber a trilha na mesma conexão, sem precisar reconectar.
+			novo, continua := a.papelDoStream(c)
+			if !continua {
 				return nil
 			}
+			papel = novo
 			if _, err := fmt.Fprint(resp, ": pulso\n\n"); err != nil {
 				return nil
 			}
@@ -159,8 +187,10 @@ func (a *authenticator) inicioDoStream(ctx context.Context, cabecalho string) (i
 	return min(visto, maior), nil
 }
 
-// entregarEventos escreve tudo o que há depois de `ultimo` e devolve o novo último.
-func (a *authenticator) entregarEventos(c echo.Context, ultimo int64) (int64, error) {
+// entregarEventos escreve tudo o que há depois de `ultimo` e devolve o novo último. O tipo que o
+// papel não pode ver é pulado — mas o `ultimo` anda mesmo assim: o evento não entregue não pode
+// voltar na reconexão seguinte.
+func (a *authenticator) entregarEventos(c echo.Context, ultimo int64, papel role) (int64, error) {
 	resp := c.Response()
 	for {
 		lote, err := a.eventos.EventosDepois(c.Request().Context(), ultimo, loteDeEventos)
@@ -168,6 +198,10 @@ func (a *authenticator) entregarEventos(c echo.Context, ultimo int64) (int64, er
 			return ultimo, err
 		}
 		for _, e := range lote {
+			ultimo = e.ID
+			if !eventoDoPapel(e.Tipo, papel) {
+				continue
+			}
 			dado, err := json.Marshal(eventoDoStream{Tipo: e.Tipo, ID: e.ConversaID})
 			if err != nil {
 				return ultimo, err
@@ -175,7 +209,6 @@ func (a *authenticator) entregarEventos(c echo.Context, ultimo int64) (int64, er
 			if _, err := fmt.Fprintf(resp, "id: %d\ndata: %s\n\n", e.ID, dado); err != nil {
 				return ultimo, err
 			}
-			ultimo = e.ID
 		}
 		if len(lote) > 0 {
 			resp.Flush()
@@ -186,14 +219,20 @@ func (a *authenticator) entregarEventos(c echo.Context, ultimo int64) (int64, er
 	}
 }
 
-// sessaoDoStreamValida confere a sessão sem renová-la: o stream aberto não é atividade.
-func (a *authenticator) sessaoDoStreamValida(c echo.Context) bool {
+// papelDoStream confere a sessão sem renová-la — o stream aberto não é atividade — e devolve o
+// papel, que decide o que ele recebe. Quem perde o papel, é desativado ou deixa a sessão expirar
+// para de receber: o stream é fechado, e a reconexão leva `401` ou `403`.
+func (a *authenticator) papelDoStream(c echo.Context) (role, bool) {
 	sessao, err := a.sessions.Check(c.Request().Context(), sessionTokenFromCookie(c))
 	if err != nil {
 		if !errors.Is(err, auth.ErrInvalidSession) && !errors.Is(err, auth.ErrExpiredSession) {
 			a.logger.ErrorContext(c.Request().Context(), "falha ao conferir a sessão do tempo real", "error", err)
 		}
-		return false
+		return "", false
 	}
-	return !sessao.MustChangePassword && slices.Contains(papeisDoTempoReal, role(sessao.Role))
+	papel := role(sessao.Role)
+	if sessao.MustChangePassword || !slices.Contains(papeisDoTempoReal, papel) {
+		return "", false
+	}
+	return papel, true
 }

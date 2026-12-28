@@ -20,7 +20,28 @@ import (
 func (f *fakeBanco) novoEvento(tipo, conversaID string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.eventos = append(f.eventos, store.Evento{ID: int64(len(f.eventos) + 1), Tipo: tipo, ConversaID: conversaID})
+	f.eventos = append(f.eventos, store.Evento{ID: int64(len(f.eventos) + 1), Tipo: tipo, ConversaID: idDe(conversaID)})
+}
+
+// idDe é o id de conversa que o evento carrega, e nulo no evento de auditoria — que não é de
+// conversa nenhuma.
+func idDe(conversa string) *string {
+	if conversa == "" {
+		return nil
+	}
+	return &conversa
+}
+
+// mesmoEvento compara o `data` por **valor**: o id é ponteiro, e comparar struct com ponteiro
+// compara endereço, não o que ele aponta.
+func mesmoEvento(dados eventoDoStream, tipo, conversa string) bool {
+	if dados.Tipo != tipo {
+		return false
+	}
+	if conversa == "" {
+		return dados.ID == nil
+	}
+	return dados.ID != nil && *dados.ID == conversa
 }
 
 // mudarPapelDaSessao troca o papel de todas as sessões, como o banco faz ao ler o papel do usuário.
@@ -142,10 +163,10 @@ func TestStreamComLastEventIDEntregaOsPerdidosSemDuplicar(t *testing.T) {
 	if ct := s.resp.Header.Get("Content-Type"); ct != "text/event-stream" {
 		t.Fatalf("Content-Type: %q", ct)
 	}
-	if e := s.proximo(t); e.id != "2" || e.dados != (eventoDoStream{Tipo: "conversa.mensagem", ID: conversaDoTeste}) {
+	if e := s.proximo(t); e.id != "2" || !mesmoEvento(e.dados, "conversa.mensagem", conversaDoTeste) {
 		t.Fatalf("primeiro perdido: %+v", e)
 	}
-	if e := s.proximo(t); e.id != "3" || e.dados != (eventoDoStream{Tipo: "conversa.encerrada", ID: outraConversa}) {
+	if e := s.proximo(t); e.id != "3" || !mesmoEvento(e.dados, "conversa.encerrada", outraConversa) {
 		t.Fatalf("segundo perdido: %+v", e)
 	}
 
@@ -292,6 +313,48 @@ func TestStreamComLastEventIDInvalidoResponde400(t *testing.T) {
 			t.Fatalf("%q: esperava 400, veio %d (%s)", valor, rec.Code, rec.Body.String())
 		}
 		assertProblemCode(t, rec, "VALIDATION_FAILED")
+	}
+}
+
+// O evento de auditoria vai para o admin, e **sem** `id`: a trilha não é de conversa nenhuma
+// (#209), e é o tipo que diz ao cliente o que recarregar.
+func TestStreamEntregaAuditoriaParaOAdmin(t *testing.T) {
+	bank, _, srv, login := servidorDeEventos(t, "admin")
+	bank.novoEvento(store.EventoAuditoriaRegistro, "")
+
+	s := abrirStream(t, srv, login, "0")
+	if e := s.proximo(t); e.id != "1" || e.dados != (eventoDoStream{Tipo: store.EventoAuditoriaRegistro}) {
+		t.Fatalf("o evento de auditoria: %+v", e)
+	}
+}
+
+// A trilha é leitura do admin (ADR-018): o atendente não recebe `auditoria.registro` — mas o
+// evento pulado **não** trava o cursor, e o próximo, de conversa, chega.
+func TestStreamNaoEntregaAuditoriaParaOAtendente(t *testing.T) {
+	bank, avisos, srv, login := servidorDeEventos(t, "atendente")
+	bank.novoEvento(store.EventoAuditoriaRegistro, "")
+	bank.novoEvento(store.EventoConversaMensagem, conversaDoTeste)
+
+	s := abrirStream(t, srv, login, "0")
+	if e := s.proximo(t); e.id != "2" || !mesmoEvento(e.dados, "conversa.mensagem", conversaDoTeste) {
+		t.Fatalf("o atendente recebe só o de conversa: %+v", e)
+	}
+	avisos.Avisar()
+	s.nada(t, 100*time.Millisecond)
+}
+
+// O admin também recebe o evento de conversa: a trilha é a mais, e não a única.
+func TestStreamEntregaConversaEAuditoriaParaOAdmin(t *testing.T) {
+	bank, _, srv, login := servidorDeEventos(t, "admin")
+	bank.novoEvento(store.EventoConversaMensagem, conversaDoTeste)
+	bank.novoEvento(store.EventoAuditoriaRegistro, "")
+
+	s := abrirStream(t, srv, login, "0")
+	if e := s.proximo(t); e.dados.Tipo != "conversa.mensagem" {
+		t.Fatalf("primeiro: %+v", e)
+	}
+	if e := s.proximo(t); e.dados.Tipo != store.EventoAuditoriaRegistro {
+		t.Fatalf("segundo: %+v", e)
 	}
 }
 

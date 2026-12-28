@@ -7,8 +7,9 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Tipos de evento de tempo real (ADR-006). O id que vai junto é sempre o da conversa: o cliente
-// busca a conversa e a thread, e o evento não carrega dado de pessoa.
+// Tipos de evento de tempo real (ADR-006). O id que vai junto normalmente é o da conversa: o
+// cliente busca a conversa e a thread, e o evento não carrega dado de pessoa. O evento de
+// auditoria é a exceção: a trilha não tem conversa, e quem o recebe recarrega a lista.
 const (
 	// EventoConversaMensagem é mensagem nova na thread — recebida, enviada, eco do app — ou
 	// mudança numa que já estava lá: status de entrega, edição, exclusão, reação.
@@ -18,16 +19,21 @@ const (
 	EventoConversaPosse = "conversa.posse"
 	// EventoConversaEncerrada é a conversa que o dono encerrou.
 	EventoConversaEncerrada = "conversa.encerrada"
+	// EventoAuditoriaRegistro é uma linha nova na trilha (#209). É do **admin** — a trilha é
+	// leitura dele (ADR-018) —, e o `conversa_id` vai nulo: o evento é da trilha, não de uma
+	// conversa.
+	EventoAuditoriaRegistro = "auditoria.registro"
 )
 
 // canalDeEventos é o canal do LISTEN/NOTIFY que acorda quem transmite o SSE.
 const canalDeEventos = "evento"
 
-// Evento é uma linha da tabela de eventos de tempo real.
+// Evento é uma linha da tabela de eventos de tempo real. ConversaID é nulo no evento de
+// auditoria, que não é de conversa nenhuma.
 type Evento struct {
 	ID         int64
 	Tipo       string
-	ConversaID string
+	ConversaID *string
 }
 
 type eventoPendente struct{ tipo, conversaID string }
@@ -50,6 +56,10 @@ func (e *eventos) add(tipo, conversaID string) {
 // ser a ordem em que ficam visíveis — sem ele, o id 7 poderia aparecer depois de o leitor já ter
 // passado do 8. Por último também porque o lock tomado antes de travar linha de conversa abriria
 // espaço para deadlock com quem trava a linha e depois pede o lock.
+//
+// A auditoria foge à regra: ela grava o próprio evento na mesma transação do ato (ver
+// registrarAuditoria), e o lock é o mesmo — reentrante —, então continua tudo sob um dono só. O
+// que importa é que o lock não seja tomado **antes** de travar linha de conversa.
 func registrarEventos(ctx context.Context, tx pgx.Tx, pendentes eventos) error {
 	if len(pendentes) == 0 {
 		return nil
@@ -58,7 +68,12 @@ func registrarEventos(ctx context.Context, tx pgx.Tx, pendentes eventos) error {
 		return fmt.Errorf("travar a ordem dos eventos: %w", err)
 	}
 	for _, p := range pendentes {
-		if _, err := tx.Exec(ctx, `insert into evento (tipo, conversa_id) values ($1, $2)`, p.tipo, p.conversaID); err != nil {
+		// Conversa vazia é o evento que não é de conversa (auditoria): vai nulo.
+		var conversa any
+		if p.conversaID != "" {
+			conversa = p.conversaID
+		}
+		if _, err := tx.Exec(ctx, `insert into evento (tipo, conversa_id) values ($1, $2)`, p.tipo, conversa); err != nil {
 			return fmt.Errorf("registrar evento: %w", err)
 		}
 	}
