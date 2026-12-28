@@ -48,7 +48,6 @@ const (
 
 	// Endereço do provedor: é dele, e por isso mora no adaptador — não é configuração do
 	// produto. `Config.BaseURL` existe para o teste apontar para um servidor falso.
-	baseURLPadrao = "https://pilotstatus.com.br"
 
 	// O provedor recusa envio sem `markRead` explícito quando o número marca como lido por
 	// padrão. Mandamos `false`: o atendente precisa ver a conversa como nova (ADR-017).
@@ -82,7 +81,9 @@ type Pilot struct {
 // melhor que descobrir no primeiro envio.
 func New(cfg Config) (*Pilot, error) {
 	if cfg.BaseURL == "" {
-		cfg.BaseURL = baseURLPadrao
+		// Sem default no código: o endereço do provedor vem da configuração (ADR-022), e um
+		// endereço embutido aqui seria a segunda fonte da verdade dele.
+		return nil, errors.New("pilot: endereço do provedor é obrigatório")
 	}
 	if cfg.Token == "" {
 		return nil, errors.New("pilot: credencial do provedor é obrigatória")

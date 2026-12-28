@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { Mensagem } from "../api/client";
 import {
+  ROTULO_DA_CATEGORIA,
   ROTULO_DO_ESTADO,
+  ROTULO_DO_MOTIVO,
   autorDaMensagem,
+  dinheiro,
   esperaDesde,
   marcasDaMensagem,
   rotuloDaAcao,
   rotuloDoAlvo,
+  restanteDaJanela,
   rotuloDoDetalhe,
   textoDaMensagem,
 } from "./dicionario";
@@ -167,5 +171,38 @@ describe("a thread da conversa", () => {
     ).toEqual(["editada pelo contato", "reagiu com 👍"]);
     // A entrada não tem entrega a mostrar.
     expect(marcasDaMensagem(mensagem({}))).toEqual([]);
+  });
+});
+
+describe("o compositor", () => {
+  it("formata o custo do template em reais, e o sem preço como travessão", () => {
+    // O `Intl` separa com espaço **não separável** (U+00A0), que é o certo: "R$ 0,35" não quebra
+    // entre o símbolo e o número. O escape no teste é o que torna isso visível.
+    expect(dinheiro(35)).toBe("R$\u00A00,35");
+    expect(dinheiro(8)).toBe("R$\u00A00,08");
+    expect(dinheiro(1250)).toBe("R$\u00A012,50");
+    // Sem preço configurado a tela não inventa valor (ADR-001).
+    expect(dinheiro(null)).toBe("—");
+    expect(dinheiro(undefined)).toBe("—");
+  });
+
+  it("conta o que resta da janela de mensagem livre no formato curto da tela", () => {
+    const agora = new Date("2026-12-28T15:00:00Z");
+    const daqui = (minutos: number) => new Date(agora.getTime() + minutos * 60_000).toISOString();
+    expect(restanteDaJanela(daqui(12), agora)).toBe("12 min");
+    expect(restanteDaJanela(daqui(60), agora)).toBe("1 h");
+    expect(restanteDaJanela(daqui(105), agora)).toBe("1 h 45 min");
+    expect(restanteDaJanela(daqui(60 * 30), agora)).toBe("1 d");
+    expect(restanteDaJanela(daqui(-1), agora)).toBe("fechando agora");
+    expect(restanteDaJanela(null, agora)).toBe("sem prazo conhecido");
+  });
+
+  it("traduz a categoria do template, que é o que decide o custo", () => {
+    expect(ROTULO_DA_CATEGORIA.marketing).toBe("Marketing");
+    expect(ROTULO_DA_CATEGORIA.utilidade).toBe("Utilidade");
+    expect(ROTULO_DA_CATEGORIA.autenticacao).toBe("Autenticação");
+    expect(ROTULO_DA_CATEGORIA.outra).toBe("Outra");
+    // O motivo do template que não sai é frase, e não código.
+    expect(ROTULO_DO_MOTIVO.sem_opt_in).toBe("o contato ainda não aceitou receber ofertas");
   });
 });

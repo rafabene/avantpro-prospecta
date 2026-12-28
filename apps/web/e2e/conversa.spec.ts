@@ -65,10 +65,9 @@ test("só um atendente assume, e o outro vê quem chegou antes", async ({ page, 
   await page.getByRole("link", { name: "Diego Reis" }).click();
   const daConversa = page.url();
 
-  // Sem dono, o compositor está fora do ar **com o motivo**: a área existe desde a #80, e o envio
-  // entra com o compositor (#81).
-  await expect(page.getByLabel("Resposta")).toBeDisabled();
+  // Sem dono, o compositor está fora do ar **com o motivo**: quem responde é quem tem a posse.
   await expect(page.getByText("Assuma a conversa para responder.")).toBeVisible();
+  await expect(page.getByLabel("Mensagem")).toHaveCount(0);
 
   // O segundo atendente entra **antes** de a posse ser tomada, e vai vê-la chegar.
   const outro = await browser.newContext({ baseURL: test.info().project.use.baseURL });
@@ -79,12 +78,11 @@ test("só um atendente assume, e o outro vê quem chegou antes", async ({ page, 
   await page.getByRole("button", { name: "Assumir conversa" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Você assumiu a conversa." })).toBeVisible();
   await expect(page.getByText(/você está com a conversa/)).toBeVisible();
-  await expect(page.getByText("A resposta entra com o compositor.")).toBeVisible();
 
   // O outro vê **quem** chegou antes, e o compositor dele diz por que está fora do ar.
   await segunda.reload();
   await expect(segunda.getByText(/assumida por admin-conversa-a@escola\.test/)).toBeVisible();
-  await expect(segunda.getByLabel("Resposta")).toBeDisabled();
+  await expect(segunda.getByLabel("Mensagem")).toHaveCount(0);
   await expect(
     segunda.getByText("Assumida por admin-conversa-a@escola.test: quem responde é quem tem a posse."),
   ).toBeVisible();

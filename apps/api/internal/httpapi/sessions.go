@@ -68,6 +68,9 @@ type authenticator struct {
 	envio EnvioDoCanal
 	// templates é o catálogo do canal; nulo sem canal ligado, e aí o catálogo responde `503`.
 	templates CatalogoDoCanal
+	// custosDoTemplate é o preço estimado por categoria, em centavos, vindo da configuração
+	// (ADR-001); categoria fora do mapa não tem preço conhecido.
+	custosDoTemplate map[string]int
 	// eventos é o que o SSE lê; avisos acorda os streams (nil: o stream confere só no pulso).
 	eventos  Eventos
 	avisos   *Avisos

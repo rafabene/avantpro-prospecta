@@ -387,6 +387,50 @@ export function encerrarConversa(id: string): Promise<ResultadoDaPosse> {
   return acaoDaPosse("/api/v1/conversas/{id}/encerrar", id);
 }
 
+/** Um template do catálogo do canal, com o que a escolha precisa: texto, variáveis, custo. */
+export type TemplateDoCatalogo = components["schemas"]["Template"];
+/** A categoria do template, que decide o custo (ADR-001). */
+export type CategoriaDeTemplate = components["schemas"]["CategoriaDeTemplate"];
+
+/**
+ * catalogoDeTemplates lê o catálogo do canal: só o que ele aceita enviar, com o preço estimado da
+ * categoria. É ele que o compositor oferece fora da janela de mensagem livre.
+ */
+export async function catalogoDeTemplates(): Promise<TemplateDoCatalogo[]> {
+  const corpo = await ler(() => api.GET("/api/v1/templates"));
+  return corpo.data;
+}
+
+/** O pedido de envio: texto livre **ou** template, nunca os dois. */
+export type PedidoDeEnvio =
+  | { texto: string }
+  | { template: { nome: string; variaveis: Record<string, string> } };
+
+/**
+ * enviarMensagem manda a mensagem pelo dono da conversa. A `chave` é a `Idempotency-Key` do
+ * contrato: a mesma chave com o mesmo pedido devolve a mesma mensagem, sem enviar de novo — é o que
+ * faz o duplo clique não virar duas mensagens, e é por isso que a tela a guarda entre tentativas.
+ */
+export async function enviarMensagem(
+  conversaId: string,
+  pedido: PedidoDeEnvio,
+  chave: string,
+): Promise<{ ok: true; mensagem: Mensagem } | Falha> {
+  const resposta = await pedir(() =>
+    api.POST("/api/v1/conversas/{id}/mensagens", {
+      params: { path: { id: conversaId }, header: { "Idempotency-Key": chave } },
+      body: pedido,
+    }),
+  );
+  if (!resposta) {
+    return falhaSemResposta();
+  }
+  if (!resposta.response.ok || !resposta.data) {
+    return falhaDe(resposta.error);
+  }
+  return { ok: true as const, mensagem: resposta.data };
+}
+
 /** trocarSenha devolve a falha com o texto do corpo, como o login. */
 export async function trocarSenha(
   current_password: string,

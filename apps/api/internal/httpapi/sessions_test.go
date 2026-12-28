@@ -57,6 +57,9 @@ func sessionConfig() *config.Config {
 		SessionAbsoluteTTL: 168 * time.Hour,
 		// A posse é configuração desde a #80: o teste lê daqui o que espera ver pedido ao banco.
 		PosseTTL: 2 * time.Minute,
+		// O preço do template, da #202: `autenticacao` fica de fora de propósito, para o teste do
+		// catálogo provar o custo nulo de quem não tem preço configurado.
+		TemplateCosts: map[string]int{"marketing": 35, "utilidade": 8},
 	}
 }
 

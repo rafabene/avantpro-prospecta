@@ -595,6 +595,8 @@ export interface components {
             enviavel: boolean;
             /** @description por que não é enviável; nulo quando é */
             motivo: "sem_opt_in" | null;
+            /** @description o custo estimado do envio, em centavos de real, pela categoria do template. É **configuração** (`TEMPLATE_COST_*_CENTS`), e não a tabela do provedor, que muda sem avisar (ADR-001); nulo quando a categoria não tem preço configurado */
+            custo_centavos: number | null;
         };
         TemplateDaMensagem: {
             nome: string;

@@ -1,6 +1,6 @@
 import { defineConfig } from "@playwright/test";
 import { DSN_DO_E2E } from "./e2e/global-setup";
-import { ID_DO_NUMERO, SEGREDO_DO_WEBHOOK } from "./e2e/canal";
+import { ID_DO_NUMERO, SEGREDO_DO_WEBHOOK, URL_DO_PROVEDOR_FALSO } from "./e2e/canal";
 
 const CI = Boolean(process.env.CI);
 
@@ -67,6 +67,13 @@ export default defineConfig({
         WA_WABA_ID: "980198427658004",
         WA_TOKEN: "token-do-canal-no-e2e",
         WA_HMAC_SECRETS: SEGREDO_DO_WEBHOOK,
+        // O provedor de verdade é substituído pelo falso: é o único jeito de o envio ser aceito e
+        // de o catálogo responder.
+        WA_BASE_URL: URL_DO_PROVEDOR_FALSO,
+        // O preço do template (#202), para o compositor mostrar o custo antes de confirmar.
+        TEMPLATE_COST_MARKETING_CENTS: "35",
+        TEMPLATE_COST_UTILITY_CENTS: "8",
+        TEMPLATE_COST_AUTHENTICATION_CENTS: "8",
         // A posse da conversa em segundos, e não nos 2 minutos de produção (ADR-005): é o que deixa
         // o e2e provar o TTL e a varredura sem esperar minutos por execução. O front renova um
         // quarto do prazo que recebe, então ele se adapta aos dois valores sem constante de tela —
@@ -74,6 +81,14 @@ export default defineConfig({
         POSSE_TTL: "5s",
         POSSE_VARREDURA_INTERVALO: "500ms",
       },
+    },
+    {
+      // O provedor falso: o envio precisa de quem **aceite**, e o catálogo e a janela, de quem
+      // responda. O adaptador é o de verdade — o que muda é o endereço.
+      command: "cd ../../apps/api && go run ./cmd/provedor-falso -porta 8090",
+      url: `${URL_DO_PROVEDOR_FALSO}/health`,
+      reuseExistingServer: false,
+      timeout: 90_000,
     },
     {
       // Porta própria e `strictPort`: se a 5174 estiver ocupada, falhar é melhor do que o Vite

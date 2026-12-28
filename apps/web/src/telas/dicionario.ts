@@ -1,4 +1,12 @@
-import type { EstadoDaConversa, Mensagem, MidiaDaMensagem, OrigemDaMensagem, Papel, StatusDaMensagem } from "../api/client";
+import type {
+  CategoriaDeTemplate,
+  EstadoDaConversa,
+  Mensagem,
+  MidiaDaMensagem,
+  OrigemDaMensagem,
+  Papel,
+  StatusDaMensagem,
+} from "../api/client";
 
 /**
  * O fuso do negócio (padrão de tempo e fuso): data de tela é a data da escola, não a do
@@ -264,6 +272,52 @@ export function textoDaMensagem(mensagem: Mensagem): string {
     return "O canal não entregou esta mensagem.";
   }
   return "Mensagem sem conteúdo.";
+}
+
+/** Rótulo da categoria do template (ADR-001). Nunca exibir o valor cru (`autenticacao`). */
+export const ROTULO_DA_CATEGORIA: Record<CategoriaDeTemplate, string> = {
+  marketing: "Marketing",
+  utilidade: "Utilidade",
+  autenticacao: "Autenticação",
+  outra: "Outra",
+};
+
+/** Rótulo do motivo de o template não ser enviável: é o que a escolha mostra no lugar do botão. */
+export const ROTULO_DO_MOTIVO: Record<string, string> = {
+  sem_opt_in: "o contato ainda não aceitou receber ofertas",
+};
+
+/**
+ * dinheiro formata centavos no padrão brasileiro — a formatação é da borda de exibição, e o valor
+ * trafega inteiro (padrão de frontend). Nulo é "sem preço configurado", e vira travessão.
+ */
+export function dinheiro(centavos: number | null | undefined): string {
+  if (centavos === null || centavos === undefined) {
+    return "—";
+  }
+  return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(centavos / 100);
+}
+
+/**
+ * restanteDaJanela diz quanto falta para a janela de mensagem livre fechar, no formato curto da
+ * tela. A janela é do negócio, e o texto é do atendente: "18 h", "12 min", "menos de 1 min".
+ */
+export function restanteDaJanela(expiraEm: string | null | undefined, agora: Date = new Date()): string {
+  if (!expiraEm) {
+    return "sem prazo conhecido";
+  }
+  const minutos = Math.floor((new Date(expiraEm).getTime() - agora.getTime()) / 60_000);
+  if (minutos <= 0) {
+    return "fechando agora";
+  }
+  if (minutos < 60) {
+    return `${minutos} min`;
+  }
+  const horas = Math.floor(minutos / 60);
+  if (horas < 24) {
+    return minutos % 60 === 0 ? `${horas} h` : `${horas} h ${minutos % 60} min`;
+  }
+  return `${Math.floor(horas / 24)} d`;
 }
 
 /**
