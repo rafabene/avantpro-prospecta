@@ -101,16 +101,19 @@ export async function sair(page: Page): Promise<void> {
  * do cookie que a API escreveu para isso. A escrita sem o token responde `INVALID_CSRF`, e a
  * recusa que o teste quer provar é outra — daí o cuidado estar aqui, num lugar só.
  *
- * Serve ao que a tela ainda não faz: assumir, liberar e encerrar só ganham botão na #80.
+ * Serve ao caso que precisa montar o pedido **à mão**, com a sessão da página, em vez de passar pela
+ * tela. `cabecalhos` é o que o pedido precisa além do CSRF — hoje, a `Idempotency-Key` do envio, sem
+ * a qual a API recusaria por validação antes de olhar a posse, e o teste provaria a recusa errada.
  */
 export async function chamarComASessao(
   page: Page,
   metodo: string,
   caminho: string,
   corpo?: unknown,
+  cabecalhos?: Record<string, string>,
 ): Promise<{ status: number; corpo: unknown }> {
   return page.evaluate(
-    async ({ metodo, caminho, corpo }) => {
+    async ({ metodo, caminho, corpo, cabecalhos }) => {
       const csrf = document.cookie
         .split("; ")
         .find((parte) => parte.startsWith("__Host-csrf="))
@@ -120,12 +123,13 @@ export async function chamarComASessao(
         headers: {
           "Content-Type": "application/json",
           "X-CSRF-Token": csrf ? decodeURIComponent(csrf) : "",
+          ...cabecalhos,
         },
         body: corpo === undefined ? undefined : JSON.stringify(corpo),
       });
       const texto = await resposta.text();
       return { status: resposta.status, corpo: texto ? JSON.parse(texto) : null };
     },
-    { metodo, caminho, corpo },
+    { metodo, caminho, corpo, cabecalhos },
   );
 }
