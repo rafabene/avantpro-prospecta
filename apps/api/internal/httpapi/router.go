@@ -79,6 +79,7 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db Banco, canal *Canal, avi
 	if canal != nil && canal.Templates != nil {
 		authn.templates = canal.Templates
 	}
+	authn.custosDoTemplate = cfg.TemplateCosts
 
 	registrarRotas(e, authn, cfg, tabelaDeRotas(cfg, log, db, authn, canal))
 

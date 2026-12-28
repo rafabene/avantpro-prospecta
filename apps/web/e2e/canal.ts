@@ -14,6 +14,12 @@ import { expect, type APIRequestContext } from "@playwright/test";
 export const URL_DA_API = "http://localhost:8081";
 
 /**
+ * O provedor falso (`apps/api/cmd/provedor-falso`), que responde catálogo, janela e envio. É ele
+ * que faz o envio ser **aceito** no e2e — o adaptador é o de verdade, e só o endereço muda.
+ */
+export const URL_DO_PROVEDOR_FALSO = "http://localhost:8090";
+
+/**
  * O segredo combinado com a API de teste (`WA_HMAC_SECRETS`). **Não é credencial**: existe para o
  * envelope assinar aqui e a API conferir lá, e vale só no processo de teste.
  */
@@ -134,4 +140,69 @@ export async function entregar(request: APIRequestContext, envelope: unknown): P
     data: corpo,
   });
   expect(resposta.status(), `entrega recusada: ${await resposta.text()}`).toBe(200);
+}
+
+/** O que o provedor falso guardou de um envio aceito. */
+export type EnvioRecebido = {
+  destino: string;
+  text?: string;
+  template?: string;
+  variables?: Record<string, string>;
+  chaveDeIdempotencia: string;
+  credencialPresente: boolean;
+  numeroPresente: boolean;
+};
+
+/**
+ * enviadosNoProvedor lê o que o provedor falso **aceitou** para aquele número. É a prova de que o
+ * envio saiu de verdade: o adaptador é o de verdade, e o que muda no e2e é só o endereço dele.
+ *
+ * O número é obrigatório na leitura: os casos rodam em paralelo, e a lista de todo mundo faria um
+ * caso afirmar o envio do outro.
+ */
+export async function enviadosNoProvedor(request: APIRequestContext, destino: string): Promise<EnvioRecebido[]> {
+  const resposta = await request.get(`${URL_DO_PROVEDOR_FALSO}/controle/enviados?destino=${encodeURIComponent(destino)}`);
+  expect(resposta.status(), await resposta.text()).toBe(200);
+  const corpo = (await resposta.json()) as {
+    data: {
+      destinationNumber: string;
+      text?: string;
+      templateId?: string;
+      variables?: Record<string, string>;
+      chaveDeIdempotencia: string;
+      credencialPresente: boolean;
+      numeroPresente: boolean;
+    }[];
+  };
+  return corpo.data.map((e) => ({
+    destino: e.destinationNumber,
+    text: e.text,
+    template: e.templateId,
+    variables: e.variables,
+    chaveDeIdempotencia: e.chaveDeIdempotencia,
+    credencialPresente: e.credencialPresente,
+    numeroPresente: e.numeroPresente,
+  }));
+}
+
+/**
+ * limparProvedor zera o que ele recebeu **daquele número**, para o caso afirmar só o que ele mesmo
+ * enviou — e sem apagar o que outro caso, em paralelo, ainda vai afirmar.
+ */
+export async function limparProvedor(request: APIRequestContext, destino: string): Promise<void> {
+  const resposta = await request.post(
+    `${URL_DO_PROVEDOR_FALSO}/controle/limpar?destino=${encodeURIComponent(destino)}`,
+  );
+  expect(resposta.status(), await resposta.text()).toBe(200);
+}
+
+/**
+ * controlarJanela abre e fecha a janela de mensagem livre de **um número** no provedor falso. É o que
+ * permite o caso que o produto precisa provar — a janela que fecha no meio da digitação —, e é por
+ * número porque no provedor de verdade a janela é do número, não do processo: dois casos em paralelo
+ * não podem fechar a janela um do outro.
+ */
+export async function controlarJanela(request: APIRequestContext, destino: string, aberta: boolean): Promise<void> {
+  const resposta = await request.post(`${URL_DO_PROVEDOR_FALSO}/controle/janela`, { data: { destino, aberta } });
+  expect(resposta.status(), await resposta.text()).toBe(200);
 }

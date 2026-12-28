@@ -94,6 +94,7 @@ func run() error {
 	var canal *httpapi.Canal
 	if cfg.ChannelProvider != "" {
 		adaptador, err := pilot.New(pilot.Config{
+			BaseURL:        cfg.ChannelBaseURL,
 			Token:          cfg.ChannelToken,
 			PhoneNumberID:  cfg.PhoneNumberID,
 			WebhookSecrets: cfg.WebhookSecrets,

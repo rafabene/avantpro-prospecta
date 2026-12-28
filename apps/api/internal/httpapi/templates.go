@@ -43,6 +43,17 @@ func semOptIn(t whatsapp.Template) bool {
 	return categoriaDoTemplate(t.Categoria) == api.Marketing
 }
 
+// custoDaCategoria é o preço estimado da categoria, em centavos, ou nulo quando não há preço
+// configurado para ela. O catálogo **não** inventa valor: sem configuração, a tela não mostra
+// preço, e é melhor do que mostrar um número errado (ADR-001).
+func custoDaCategoria(custos map[string]int, categoria api.CategoriaDeTemplate) *int {
+	centavos, ok := custos[string(categoria)]
+	if !ok {
+		return nil
+	}
+	return &centavos
+}
+
 // listTemplates atende GET /api/v1/templates: o catálogo do canal, só com o que ele aceita enviar.
 func (a *authenticator) listTemplates(c echo.Context) error {
 	if a.templates == nil {
@@ -68,6 +79,7 @@ func (a *authenticator) listTemplates(c echo.Context) error {
 			Variaveis: append([]string{}, t.Variaveis...),
 			Enviavel:  true,
 		}
+		recurso.CustoCentavos = custoDaCategoria(a.custosDoTemplate, recurso.Categoria)
 		if semOptIn(t) {
 			motivo := api.SemOptIn
 			recurso.Enviavel, recurso.Motivo = false, &motivo

@@ -24,12 +24,19 @@ type Config struct {
 	DatabaseURL string
 
 	ChannelProvider string
-	ChannelToken    string
-	PhoneNumberID   string
-	WABAID          string
+	// ChannelBaseURL é o endereço do provedor: o valor de produção vive no `.env`, e o e2e e o
+	// desenvolvimento apontam para o provedor falso.
+	ChannelBaseURL string
+	ChannelToken   string
+	PhoneNumberID  string
+	WABAID         string
 	// WebhookSecrets é um por webhook: o provedor emite o segredo na criação de cada um, e o
 	// produto cria dois (conversas e monitoramento).
 	WebhookSecrets []string
+	// TemplateCosts é o custo estimado de cada categoria de template, em centavos de real
+	// (ADR-001): o provedor não informa preço, e a tabela da Meta muda — o valor é configuração.
+	// Categoria que não está aqui não tem preço conhecido, e o catálogo a devolve sem custo.
+	TemplateCosts map[string]int
 
 	WorkerEnabled bool
 	WorkerBatch   int

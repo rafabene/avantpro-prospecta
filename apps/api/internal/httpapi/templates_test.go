@@ -278,3 +278,45 @@ func TestEnvioDeTemplateComOCanalFora(t *testing.T) {
 		t.Fatalf("sem catálogo, nada sai")
 	}
 }
+
+// O preço do template é configuração (ADR-001), e o catálogo o devolve pela categoria do template —
+// inclusive o **nulo** de quem não tem preço configurado, que é o caso de `autenticacao` aqui.
+func TestCatalogoDeTemplatesTrazOCustoDaCategoria(t *testing.T) {
+	bank := bankWithRole(t, "atendente")
+	catalogo := &catalogoDeTeste{templates: []whatsapp.Template{
+		{ID: "t1", Nome: "promo", Categoria: "MARKETING", StatusMeta: "APPROVED", Enviavel: true},
+		{ID: "t2", Nome: "visita", Categoria: "UTILITY", StatusMeta: "APPROVED", Enviavel: true},
+		{ID: "t3", Nome: "codigo", Categoria: "AUTHENTICATION", StatusMeta: "APPROVED", Enviavel: true},
+		{ID: "t4", Nome: "novidade", Categoria: "CATEGORIA_QUE_NAO_CONHECEMOS", StatusMeta: "APPROVED", Enviavel: true},
+	}}
+	h := routerDeTemplate(t, bank, janelaAberta(), &envioDeTeste{}, catalogo)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
+
+	rec := login.enviar(h, http.MethodGet, "/api/v1/templates", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("esperava 200, veio %d (%s)", rec.Code, rec.Body.String())
+	}
+	var corpo struct {
+		Data []api.Template `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &corpo); err != nil {
+		t.Fatalf("resposta: %v", err)
+	}
+	custos := map[string]*int{}
+	for _, tpl := range corpo.Data {
+		custos[tpl.Nome] = tpl.CustoCentavos
+	}
+	if len(custos) != 4 {
+		t.Fatalf("os quatro templates deveriam estar no catálogo: %s", rec.Body.String())
+	}
+	for nome, esperado := range map[string]int{"promo": 35, "visita": 8} {
+		if custos[nome] == nil || *custos[nome] != esperado {
+			t.Fatalf("custo de %s: esperava %d centavos, veio %v", nome, esperado, custos[nome])
+		}
+	}
+	for _, nome := range []string{"codigo", "novidade"} {
+		if custos[nome] != nil {
+			t.Fatalf("%s não tem preço configurado: o custo deveria ser nulo, veio %d", nome, *custos[nome])
+		}
+	}
+}

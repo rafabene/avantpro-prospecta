@@ -79,6 +79,7 @@ os requisitos da máquina; esta tabela explica **quando** usar cada alvo.
 | `migrate-down` | reverte a última migração |
 | `migrate-status` | mostra versão aplicada e pendentes |
 | `user-create` / `user-reset` | criar o primeiro usuário, ou reemitir a senha de quem já existe |
+| `canal-falso` | quer ver o catálogo e o compositor sem credencial do provedor: sobe o provedor falso, e o produto o alcança por `WA_BASE_URL` |
 | `db-seed` | quer ver as telas com dado dentro: cria conversas de exemplo no banco local, pelo caminho de escrita do produto (só em `development`) |
 | `db-reset` | recria o banco local do zero (**apaga os dados locais**) |
 | `clean` | remove binário e build do front; preserva `.gitkeep` e `node_modules` |
@@ -191,6 +192,9 @@ do unitário, e vice-versa.
   com a API desligada.
 - Banco recriado a cada execução (container novo e `make migrate-up`), e o setup **não cria
   usuário**: cada teste cria a própria massa.
+- **O envio precisa de um provedor que aceite**: o `cmd/provedor-falso` responde catálogo, janela e
+  envio, e o `WA_BASE_URL` do ambiente do e2e aponta para ele. Sem isso, todo envio bateria na rede
+  de verdade e falharia — e o mesmo comando serve ao desenvolvimento (`make canal-falso`).
 - **Como cada teste é independente**: o usuário nasce pelo caminho de operação
   (`go run ./cmd/useradd`, com o DSN do e2e — veja `e2e/usuario.ts`), com e-mail próprio, e a sessão
   de admin sai daí. O comando é chamado **direto**, e não pelo alvo `make user-create`: o alvo

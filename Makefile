@@ -108,6 +108,12 @@ test-e2e: ## Jornada no navegador, no Playwright UI: fica aberto até você ence
 test-e2e-headless: ## Jornada no navegador, headless — é o que a CI roda (requer Docker)
 	cd $(WEB_DIR) && TESTCONTAINERS_RYUK_DISABLED=true npx playwright test
 
+# O provedor falso responde catálogo, janela e envio: é o que deixa ver o compositor funcionando sem
+# credencial, e é o que o e2e usa para o envio ser aceito. O produto o alcança por `WA_BASE_URL`.
+.PHONY: canal-falso
+canal-falso: ## Sobe um provedor de canal falso (aponte WA_BASE_URL para ele)
+	cd $(API_DIR) && go run ./cmd/provedor-falso
+
 .PHONY: web-build
 web-build: ## Build do front para embutir no binário
 	npm --workspace $(WEB_DIR) run build

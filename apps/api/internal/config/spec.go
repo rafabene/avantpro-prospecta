@@ -126,9 +126,42 @@ var Spec = []Variable{
 		Set: stringVar(func(cfg *Config, v string) { cfg.ChannelToken = v }),
 	},
 	{
+		// O endereço do provedor é configuração, e não constante do código: é o que permite apontar
+		// o ambiente para um provedor falso, no e2e e no desenvolvimento (ADR-022).
+		Name: "WA_BASE_URL", Group: "Canal", When: "com canal ligado", Required: comCanal,
+		Accepts: "URL http(s)",
+		Set: func(cfg *Config, raw string) error {
+			if err := urlValida(raw, "http", "https"); err != nil {
+				return err
+			}
+			cfg.ChannelBaseURL = raw
+			return nil
+		},
+	},
+	{
 		Name: "WA_HMAC_SECRETS", Group: "Canal", When: "com canal ligado", Required: comCanal,
 		Accepts: "segredos de assinatura dos webhooks, um por webhook, separados por virgula", Secret: true,
 		Set: listaVar(func(cfg *Config, v []string) { cfg.WebhookSecrets = v }),
+	},
+	{
+		// O preço do template não vem do provedor: é a tabela da Meta, que muda, e por isso é
+		// configuração (ADR-001). Em centavos de real, como todo dinheiro na fronteira.
+		Name: "TEMPLATE_COST_MARKETING_CENTS", Group: "Canal", When: "opcional",
+		Required: func(*Config) bool { return false },
+		Accepts:  "inteiro em centavos (ex. 35)",
+		Set:      custoDeTemplate("marketing"),
+	},
+	{
+		Name: "TEMPLATE_COST_UTILITY_CENTS", Group: "Canal", When: "opcional",
+		Required: func(*Config) bool { return false },
+		Accepts:  "inteiro em centavos (ex. 8)",
+		Set:      custoDeTemplate("utilidade"),
+	},
+	{
+		Name: "TEMPLATE_COST_AUTHENTICATION_CENTS", Group: "Canal", When: "opcional",
+		Required: func(*Config) bool { return false },
+		Accepts:  "inteiro em centavos (ex. 8)",
+		Set:      custoDeTemplate("autenticacao"),
 	},
 	{
 		Name: "FOLLOWUP_WORKER_ENABLED", Group: "Worker", When: "sempre", Required: sempre,
@@ -261,6 +294,23 @@ func durationVar(destino func(*Config, time.Duration)) func(*Config, string) err
 
 // duracaoPositiva recusa zero e negativo: prazo que vence na hora não protege nada, e a posse com
 // prazo negativo nasceria vencida — erro de configuração, dito na subida e não descoberto em uso.
+// custoDeTemplate guarda o preço de uma categoria de template, em centavos. A chave é a categoria
+// do **contrato** (`marketing`, `utilidade`, `autenticacao`), que é a que o catálogo devolve ao
+// front — traduzir de novo na leitura seria duas tabelas para a mesma tradução.
+func custoDeTemplate(categoria string) func(*Config, string) error {
+	return func(cfg *Config, raw string) error {
+		centavos, err := strconv.Atoi(raw)
+		if err != nil || centavos <= 0 {
+			return fmt.Errorf("%q não é inteiro positivo em centavos", raw)
+		}
+		if cfg.TemplateCosts == nil {
+			cfg.TemplateCosts = map[string]int{}
+		}
+		cfg.TemplateCosts[categoria] = centavos
+		return nil
+	}
+}
+
 func duracaoPositiva(destino func(*Config, time.Duration)) func(*Config, string) error {
 	return func(cfg *Config, raw string) error {
 		d, err := duracaoDe(raw)

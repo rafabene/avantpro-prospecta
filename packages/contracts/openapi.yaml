@@ -894,7 +894,7 @@ components:
         a categoria do canal, que decide o custo (ADR-001); `outra` é a que ainda não conhecemos
     Template:
       type: object
-      required: [nome, categoria, idioma, corpo, variaveis, enviavel, motivo]
+      required: [nome, categoria, idioma, corpo, variaveis, enviavel, motivo, custo_centavos]
       properties:
         nome: { type: string }
         categoria: { $ref: "#/components/schemas/CategoriaDeTemplate" }
@@ -911,6 +911,12 @@ components:
             - type: string
               enum: [sem_opt_in]
             - type: "null"
+        custo_centavos:
+          type: [integer, "null"]
+          description: >-
+            o custo estimado do envio, em centavos de real, pela categoria do template. É
+            **configuração** (`TEMPLATE_COST_*_CENTS`), e não a tabela do provedor, que muda sem
+            avisar (ADR-001); nulo quando a categoria não tem preço configurado
     TemplateDaMensagem:
       type: object
       required: [nome, categoria]
