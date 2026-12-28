@@ -20,6 +20,9 @@ import (
 type Conversas interface {
 	Conversa(ctx context.Context, id string) (store.Conversa, error)
 	ListarConversas(ctx context.Context, filtro store.ConversaFiltro) ([]store.Conversa, int, error)
+	// ListarPendencias deriva o que o sistema espera de alguém (F0.7); a conta da espera útil é
+	// do store, e o fuso da escola vem de fora, como configuração.
+	ListarPendencias(ctx context.Context, filtro store.PendenciaFiltro, loc *time.Location) ([]store.Pendencia, int, *store.PosicaoNaFila, error)
 	ListarMensagens(ctx context.Context, conversaID string, filtro store.MensagemFiltro) ([]store.Mensagem, *store.PosicaoNaThread, error)
 	AssumirConversa(ctx context.Context, id string, ttl time.Duration, autor store.AuditEvent) (store.Conversa, error)
 	RenovarPosse(ctx context.Context, id, atorID string, ttl time.Duration) (store.Conversa, error)

@@ -56,6 +56,14 @@ type fakeBanco struct {
 	fila         []store.Conversa
 	filtroDaFila *store.ConversaFiltro
 
+	// As pendências: a derivação e a ordem são do store (teste de integração); o fake devolve o
+	// que o teste pôs e guarda o filtro e o fuso, para o handler ser testado na tradução para HTTP.
+	pendencias         []store.Pendencia
+	pendenciasProximo  *store.PosicaoNaFila
+	pendenciasErr      error
+	filtroDePendencias *store.PendenciaFiltro
+	fusoDePendencias   *time.Location
+
 	// A thread: a ordem e o corte são do banco (integração); o fake devolve o que o teste pôs.
 	mensagens        []store.Mensagem
 	mensagemAnterior *store.PosicaoNaThread
@@ -548,6 +556,15 @@ func (f *fakeBanco) Conversa(_ context.Context, id string) (store.Conversa, erro
 func (f *fakeBanco) ListarConversas(_ context.Context, filtro store.ConversaFiltro) ([]store.Conversa, int, error) {
 	f.filtroDaFila = &filtro
 	return f.fila, len(f.fila), f.conversaErr
+}
+
+func (f *fakeBanco) ListarPendencias(_ context.Context, filtro store.PendenciaFiltro, loc *time.Location) ([]store.Pendencia, int, *store.PosicaoNaFila, error) {
+	f.filtroDePendencias = &filtro
+	f.fusoDePendencias = loc
+	if f.pendenciasErr != nil {
+		return nil, 0, nil, f.pendenciasErr
+	}
+	return f.pendencias, len(f.pendencias), f.pendenciasProximo, nil
 }
 
 func (f *fakeBanco) EnviarPelaInbox(ctx context.Context, envio store.EnvioDaInbox, despachar store.Despacho) (store.Mensagem, bool, error) {

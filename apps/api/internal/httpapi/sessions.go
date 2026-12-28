@@ -82,6 +82,9 @@ type authenticator struct {
 	logger     *slog.Logger
 	// origemPermitida é a allowlist de um valor só: a origem do front (ADR-018).
 	origemPermitida string
+	// fuso é o `SCHOOL_TIMEZONE`: o relógio da escola que a espera útil e o "está aberto?" medem
+	// (ADR-005), e o que as pendências derivadas usam para contar a espera (F0.7).
+	fuso *time.Location
 }
 
 // auditar grava e, falhando, grita no log. Para negativa e falha de login o ato já foi

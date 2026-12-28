@@ -60,8 +60,20 @@ func sessionConfig() *config.Config {
 		// O preço do template, da #202: `autenticacao` fica de fora de propósito, para o teste do
 		// catálogo provar o custo nulo de quem não tem preço configurado.
 		TemplateCosts: map[string]int{"marketing": 35, "utilidade": 8},
+		// O fuso da escola: a espera útil das pendências mede por ele (ADR-005, F0.7).
+		SchoolTimezone: fusoDaEscola,
 	}
 }
+
+// fusoDaEscola carrega o fuso pelo nome IANA, como o `SCHOOL_TIMEZONE` faz na subida. O teste
+// nunca usa `time.Local`: se dependesse do fuso da máquina, passaria aqui e falharia em outro lugar.
+var fusoDaEscola = func() *time.Location {
+	loc, err := time.LoadLocation("America/Sao_Paulo")
+	if err != nil {
+		panic(err)
+	}
+	return loc
+}()
 
 func sendRequest(h http.Handler, method, target, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, target, strings.NewReader(body))

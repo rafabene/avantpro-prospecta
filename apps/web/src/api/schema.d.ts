@@ -406,6 +406,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/pendencias": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lista o que o sistema espera de alguém, da espera mais longa
+         * @description `admin` e `atendente` (ADR-018). A lista é **derivada**: cada item nasce de uma condição que já existe e some sozinho quando ela deixa de valer — não há criar nem fechar pendência, e não existe rota de escrita. Na v0.1 há um só tipo, `sla_estourando`: a conversa em `aguardando_humano` cuja **espera útil** (só o horário de atendimento conta, ADR-005) passou de 20 minutos. A espera conta de `aguardando_desde`, e assumir a conversa a tira da lista sem ação extra; liberar não zera a espera (ADR-005). A ordem é a maior espera útil primeiro, e a página é por **chave**: o cursor cobre `aguardando_desde` e o id, que é a ordem, e conversa nova no meio não pula nem repete linha.
+         */
+        get: operations["listPendencias"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/webhooks/whatsapp": {
         parameters: {
             query?: never;
@@ -505,6 +525,27 @@ export interface components {
              * @description quando a janela fecha; nulo quando não há janela a contar
              */
             janela_expira_em: string | null;
+        };
+        /** @description Um item do que o sistema espera de alguém, **derivado** de uma condição que já existe: não há criação à mão nem fechamento, e o item some quando a condição deixa de valer (F0.7). O `tipo` é catálogo **aberto**: os demais tipos do F0.7 entram como valor novo, sem mudar a rota nem o contrato. */
+        Pendencia: {
+            /** @description a identidade do item, `<tipo>:<id da conversa>`; derivada, e estável enquanto a condição valer */
+            id: string;
+            /**
+             * @description o que a pendência é; na v0.1 só `sla_estourando`. Catálogo aberto, como a `action` da trilha: tipo novo é valor novo, e não contrato novo
+             * @example sla_estourando
+             */
+            tipo: string;
+            /**
+             * @description o que resolve a pendência; na v0.1 só `assumir`, que é `POST /api/v1/conversas/{id}/assumir`. A tela age por este código, e não pelo `o_que_fazer`
+             * @example assumir
+             */
+            acao: string;
+            /** @description a ação que resolve, em texto para a tela ("Assumir a conversa") */
+            o_que_fazer: string;
+            /** @description quanto a conversa esperou em horário de atendimento, em segundos; é a gravidade e a ordem na v0.1 */
+            espera_util_segundos: number;
+            /** @description o recurso que resolve a pendência; assumi-lo a tira da lista */
+            conversa: components["schemas"]["Conversa"];
         };
         /** @description O `409` das ações de posse: o Problem, com quem tem a posse quando é alguém da inbox. */
         PosseDeOutro: components["schemas"]["Problem"] & {
@@ -1436,6 +1477,36 @@ export interface operations {
                     "application/problem+json": components["schemas"]["PosseDeOutro"];
                 };
             };
+        };
+    };
+    listPendencias: {
+        parameters: {
+            query?: {
+                /** @description o `meta.proximo` da página já lida; opaco */
+                apos?: string;
+                per_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lista paginada por chave */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Pendencia"][];
+                        meta: components["schemas"]["PaginacaoPorChave"];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
         };
     };
     verifyWebhook: {
