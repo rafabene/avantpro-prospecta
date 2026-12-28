@@ -23,7 +23,7 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: package-lock.json
-      - run: npm ci
+      - run: npm ci --no-audit --no-fund
       # `go vet` vem do toolchain; o staticcheck é ferramenta externa, pinada no Makefile.
       # `make lint` cobre a API, o front e o contrato num alvo só.
       - run: make lint

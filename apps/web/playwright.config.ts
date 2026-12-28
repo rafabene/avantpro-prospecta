@@ -22,10 +22,11 @@ export default defineConfig({
   timeout: 30_000,
   expect: { timeout: 10_000 },
   retries: CI ? 1 : 0,
-  // A suíte compartilha **um** banco, e cada teste cria o próprio usuário pelo comando de operação
-  // (que compila o binário em Go). Rodar em paralelo compraria pouco e custaria estabilidade: a
-  // ordem não é o problema, o excesso de concorrência sobre o mesmo banco seria.
-  workers: 1,
+  // O paralelismo é por **arquivo**, e não por caso: dentro de cada arquivo a ordem é preservada,
+  // que é o que a fila da inbox precisa, e os arquivos rodam juntos. O banco é um só, e quem se
+  // isola é o teste — e-mail e contato próprios —, então a concorrência não pede cuidado extra.
+  // Quatro é o que o runner da CI tem de núcleo; acima disso o ganho some no barulho da máquina.
+  workers: 4,
   reporter: CI ? [["list"], ["html", { open: "never" }]] : "list",
   use: {
     // O front do e2e também tem porta própria (5174): reusar o Vite do `make dev` faria o teste

@@ -194,8 +194,11 @@ do unitário, e vice-versa.
   (`make user-create`, com o DSN do e2e — veja `e2e/usuario.ts`), com e-mail próprio, e a sessão de
   admin sai daí. Sem isso, um usuário compartilhado amarraria a suíte à ordem: a senha temporária
   deixa de valer no primeiro acesso, e um caso dependeria do que o anterior fez.
-- A suíte roda com `workers: 1`. Um banco só, e cada teste compila o binário do comando de
-  operação — a ordem não é o problema aqui, o excesso de concorrência sobre o mesmo banco seria.
+- A suíte roda com `workers: 4`, e o paralelismo é **por arquivo**: dentro de cada arquivo a ordem é
+  preservada — é o que o caso que esvazia a fila precisa —, e arquivos diferentes rodam juntos. Um
+  banco só, e quem se isola é o teste, com e-mail e contato próprios; a medição é o que sustenta a
+  escolha (19 casos em ~42 s com um worker, contra ~21 s com quatro). Quatro é o núcleo do runner da
+  CI; acima disso o ganho some no barulho da máquina.
 - Falha publica `playwright-report/` e `test-results/` (trace, screenshot, vídeo) como
   artifact na CI. Sem isso, e2e vermelho vira adivinhação.
 
