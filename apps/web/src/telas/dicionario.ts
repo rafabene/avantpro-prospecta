@@ -174,15 +174,21 @@ export function rotuloDoAlvo(acao: string, alvoEmail: string | null | undefined,
 }
 
 /**
- * caminhoDoAlvo é para onde a linha da trilha leva, quando o alvo tem tela. Só a conversa tem: nas
- * ações de conversa o alvo **é** o id dela, e é o mesmo que a rota da conversa pede. Nos demais
- * (caminho pedido, número, o wamid da mensagem) não há para onde ir, e a linha fica texto.
+ * caminhoDoAlvo é para onde a linha da trilha leva. Nas ações de conversa o alvo **é** o id dela.
+ * Nas ações de mensagem o alvo é o wamid — que não tem tela —, e a conversa vem **resolvida** na
+ * leitura (`conversa_id`): o link sai dela, e o alvo continua sendo a referência da mensagem. Nos
+ * demais (caminho pedido, número) não há para onde ir, e a linha fica texto. Sem a conversa — linha
+ * antiga cuja mensagem não é mais nossa — a ação de mensagem também não linka.
  */
-export function caminhoDoAlvo(acao: string, alvo: string): string | null {
-  if (!alvo) {
-    return null;
+export function caminhoDoAlvo(acao: string, alvo: string, conversaId?: string | null): string | null {
+  const tipo = TIPO_DO_ALVO[acao];
+  if (tipo === "conversa") {
+    return alvo ? `/conversas/${alvo}` : null;
   }
-  return TIPO_DO_ALVO[acao] === "conversa" ? `/conversas/${alvo}` : null;
+  if (tipo === "mensagem" && conversaId) {
+    return `/conversas/${conversaId}`;
+  }
+  return null;
 }
 
 /**

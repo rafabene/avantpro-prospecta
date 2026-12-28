@@ -106,13 +106,13 @@ function Trilha() {
 }
 
 /**
- * AlvoDaTrilha é **sobre quem o ato foi** — e vira link quando o alvo tem tela. Só a conversa tem:
- * nas ações de conversa o alvo **é** o id dela, o mesmo que a rota da conversa pede. Os demais
- * (caminho pedido, número, o wamid da mensagem) ficam texto: não há para onde ir.
+ * AlvoDaTrilha é **sobre quem o ato foi** — e vira link quando há para onde ir. Na ação de conversa
+ * o alvo **é** o id dela; na de mensagem o alvo é o wamid, e o link sai da conversa resolvida na
+ * leitura (`conversa_id`). Os demais (caminho pedido, número) ficam texto: não há tela.
  */
 function AlvoDaTrilha({ evento }: { evento: EventoDaTrilha }) {
   const texto = rotuloDoAlvo(evento.action, evento.alvo_email, evento.target);
-  const caminho = caminhoDoAlvo(evento.action, evento.target);
+  const caminho = caminhoDoAlvo(evento.action, evento.target, evento.conversa_id);
   if (!caminho) {
     return <>{texto}</>;
   }

@@ -91,6 +91,20 @@ describe("caminhoDoAlvo", () => {
     expect(caminhoDoAlvo("user_deactivated", "ana@escola.test")).toBeNull();
   });
 
+  it("leva à conversa nas ações de mensagem, pela conversa resolvida na leitura", () => {
+    // O alvo continua sendo o wamid, mas a linha leva até a conversa que o resolveu.
+    const conversa = "0190a000-0000-7000-8000-000000000003";
+    expect(caminhoDoAlvo("message_edited", "wamid.abc", conversa)).toBe(`/conversas/${conversa}`);
+    expect(caminhoDoAlvo("message_revoked", "wamid.abc", conversa)).toBe(`/conversas/${conversa}`);
+    expect(caminhoDoAlvo("message_reacted", "wamid.abc", conversa)).toBe(`/conversas/${conversa}`);
+  });
+
+  it("não linka a mensagem sem a conversa: a linha antiga fica texto", () => {
+    // Mensagem que não é mais nossa, ou linha gravada antes da resolução: sem conversa, sem link.
+    expect(caminhoDoAlvo("message_edited", "wamid.abc", null)).toBeNull();
+    expect(caminhoDoAlvo("message_edited", "wamid.abc", "")).toBeNull();
+  });
+
   it("sem alvo não leva a lugar nenhum", () => {
     expect(caminhoDoAlvo("conversation_claimed", "")).toBeNull();
   });

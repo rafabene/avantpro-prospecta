@@ -115,8 +115,12 @@ type AuditEntry struct {
 	MotivoEmail *string
 	Acao        string
 	Alvo        string
-	Motivo      string
-	CriadoEm    time.Time
+	// ConversaID é a conversa da mensagem **resolvida na leitura** do wamid que está em `Alvo`, e
+	// é conveniência de navegação: a trilha grava o wamid, e a tela precisa do id da conversa para
+	// linkar. Nulo quando a linha não é de mensagem — ou quando a mensagem não está entre as nossas.
+	ConversaID *string
+	Motivo     string
+	CriadoEm   time.Time
 }
 
 // AuditFiltro recorta a leitura. Campo vazio não filtra.
@@ -150,15 +154,21 @@ func (p *Postgres) ListAudit(ctx context.Context, f AuditFiltro) ([]AuditEntry, 
 	// O alvo pode ser um id de usuário (criar, desativar, reativar, trocar papel) ou um valor
 	// técnico (caminho, número, wamid); o join resolve o primeiro caso e deixa o resto nulo. O
 	// motivo segue a mesma regra: na expiração da posse, é o id de quem a tinha.
+	//
+	// Nas ações de mensagem o alvo é o wamid, e a mensagem sabe a conversa: mais um join a resolve,
+	// para a tela levar a linha até lá. O join é restrito às ações de mensagem — nas demais o alvo
+	// nunca é um wamid —, e a lista sai das constantes para a leitura acompanhar a gravação.
+	args = append(args, ActionMessageEdited, ActionMessageRevoked, ActionMessageReacted)
 	consulta := fmt.Sprintf(`
-		select a.id, a.actor_id, u.email, alvo.email, motivo.email, a.action, a.target, a.reason, a.created_at
+		select a.id, a.actor_id, u.email, alvo.email, motivo.email, a.action, a.target, a.reason, a.created_at, m.conversa_id
 		from audit_log a
 		left join app_user u on u.id = a.actor_id
 		left join app_user alvo on alvo.id::text = a.target
 		left join app_user motivo on motivo.id::text = a.reason
+		left join mensagem m on m.wamid = a.target and a.action in ($%d, $%d, $%d)
 		%s
 		order by a.created_at desc, a.id desc
-		limit $%d offset $%d`, onde, len(args)+1, len(args)+2)
+		limit $%d offset $%d`, len(args)-2, len(args)-1, len(args), onde, len(args)+1, len(args)+2)
 	args = append(args, f.Limit, f.Offset)
 
 	rows, err := p.Pool.Query(ctx, consulta, args...)
@@ -170,7 +180,7 @@ func (p *Postgres) ListAudit(ctx context.Context, f AuditFiltro) ([]AuditEntry, 
 	eventos := make([]AuditEntry, 0, f.Limit)
 	for rows.Next() {
 		var e AuditEntry
-		if err := rows.Scan(&e.ID, &e.AtorID, &e.AtorEmail, &e.AlvoEmail, &e.MotivoEmail, &e.Acao, &e.Alvo, &e.Motivo, &e.CriadoEm); err != nil {
+		if err := rows.Scan(&e.ID, &e.AtorID, &e.AtorEmail, &e.AlvoEmail, &e.MotivoEmail, &e.Acao, &e.Alvo, &e.Motivo, &e.CriadoEm, &e.ConversaID); err != nil {
 			return nil, 0, fmt.Errorf("ler auditoria: %w", err)
 		}
 		eventos = append(eventos, e)

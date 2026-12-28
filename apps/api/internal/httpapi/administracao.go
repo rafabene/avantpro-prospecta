@@ -212,6 +212,7 @@ func (a *authenticator) listAudit(c echo.Context) error {
 			AtorEmail:   e.AtorEmail,
 			AlvoEmail:   e.AlvoEmail,
 			MotivoEmail: e.MotivoEmail,
+			ConversaId:  ponteiroUUID(e.ConversaID),
 			Action:      e.Acao,
 			Target:      e.Alvo,
 			Reason:      e.Motivo,
