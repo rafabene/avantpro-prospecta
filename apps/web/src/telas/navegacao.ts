@@ -26,6 +26,7 @@ export const SECOES = {
   // que abre no login de quem atende. Quem não atende entra na casa de boas-vindas.
   inbox: { caminho: "/", rotulo: "Inbox", papeis: ["admin", "atendente"] },
   inicio: { caminho: "/", rotulo: "Início", papeis: ["professora"] },
+  pendencias: { caminho: "/pendencias", rotulo: "Pendências", papeis: ["admin", "atendente"] },
   usuarios: { caminho: "/usuarios", rotulo: "Usuários", papeis: ["admin"] },
   auditoria: { caminho: "/auditoria", rotulo: "Auditoria", papeis: ["admin"] },
 } satisfies Record<string, Secao>;

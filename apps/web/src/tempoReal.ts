@@ -21,6 +21,9 @@ export function invalidarEvento(
     case "conversa.encerrada":
       // A fila muda de ordem e de conteúdo a cada evento de conversa.
       void cache.invalidateQueries({ queryKey: ["conversas"] });
+      // As pendências são **derivadas** da fila: assumir ou encerrar tira o item da lista (F0.7),
+      // e a tela aberta se atualiza sozinha em vez de esperar um recarregar.
+      void cache.invalidateQueries({ queryKey: ["pendencias"] });
       if (evento.id) {
         void cache.invalidateQueries({ queryKey: ["conversa", evento.id] });
         void cache.invalidateQueries({ queryKey: ["mensagens", evento.id] });
