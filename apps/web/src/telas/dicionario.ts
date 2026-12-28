@@ -76,7 +76,9 @@ export const ROTULO_DA_ACAO: Record<string, string> = {
   first_access_password_changed: "Senha do primeiro acesso trocada",
   login_succeeded: "Acesso",
   login_failed: "Falha de acesso",
-  forbidden: "Acesso negado",
+  // O irmão sem parêntese é o papel sem a ação — o 403 que sobra do `exigirPapel`. Dizer só
+  // "Acesso negado" o deixava ambíguo ao lado dos três que trazem a causa entre parênteses.
+  forbidden: "Acesso negado (sem permissão)",
   forbidden_csrf: "Acesso negado (sessão)",
   forbidden_origin: "Acesso negado (origem)",
   forbidden_password_change_pending: "Acesso negado (senha temporária)",
