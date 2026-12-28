@@ -1,18 +1,21 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import type { Mensagem } from "../api/client";
+import type { Mensagem, Pendencia } from "../api/client";
 import {
   ROTULO_DA_CATEGORIA,
   ROTULO_DO_ESTADO,
   ROTULO_DO_MOTIVO,
   autorDaMensagem,
+  agruparPorTipo,
   caminhoDoAlvo,
   dinheiro,
   esperaDesde,
+  esperaUtil,
   marcasDaMensagem,
   rotuloDaAcao,
   rotuloDoAlvo,
   rotuloDoCaminho,
+  rotuloDoTipoDePendencia,
   restanteDaJanela,
   rotuloDoDetalhe,
   textoDaMensagem,
@@ -274,5 +277,75 @@ describe("rotuloDoCaminho", () => {
       rotuloDoCaminho(`/api/v1/${recurso}`).startsWith("caminho "),
     );
     expect(semNome, `recurso de /api/v1 sem nome no dicionário: ${semNome.join(", ")}`).toEqual([]);
+  });
+});
+
+describe("as pendências", () => {
+  /** A pendência como o contrato a entrega: o tipo e o id bastam para agrupar, o resto é da tela. */
+  function pendencia(mudanca: Partial<Pendencia> = {}): Pendencia {
+    return {
+      id: "sla_estourando:0190a000-0000-7000-8000-000000000001",
+      tipo: "sla_estourando",
+      acao: "assumir",
+      o_que_fazer: "Assumir a conversa",
+      espera_util_segundos: 35 * 60,
+      conversa: {
+        id: "0190a000-0000-7000-8000-000000000001",
+        contato: { id: "0190a000-0000-7000-8000-000000000002", nome: "Ana Prado", telefone: "+5511900000001" },
+        estado: "aguardando_humano",
+      },
+      ...mudanca,
+    };
+  }
+
+  it("traduz o tipo, e o desconhecido cai no próprio código, como a ação da trilha", () => {
+    expect(rotuloDoTipoDePendencia("sla_estourando")).toBe("SLA estourando");
+    // O `tipo` é catálogo aberto: tipo novo entra como valor novo, e a tela não quebra por isso.
+    expect(rotuloDoTipoDePendencia("tipo_novo_do_f0_7")).toBe("tipo_novo_do_f0_7");
+  });
+
+  it("formata a espera útil que o servidor calculou, no formato curto da tela", () => {
+    expect(esperaUtil(35 * 60)).toBe("35 min");
+    expect(esperaUtil(60 * 60)).toBe("1 h");
+    expect(esperaUtil(90 * 60)).toBe("1 h 30 min");
+    expect(esperaUtil(24 * 60 * 60)).toBe("1 d");
+    expect(esperaUtil(26 * 60 * 60)).toBe("1 d 2 h");
+    // Menos de um minuto não vira "0 min": a espera útil só aparece acima dos 20 min, mas a função
+    // não mente para o caso de borda.
+    expect(esperaUtil(30)).toBe("menos de 1 min");
+  });
+
+  it("agrupa por tipo preservando a ordem do servidor — a gravidade é dele, e não da tela", () => {
+    const antiga = pendencia({ id: "sla_estourando:a" });
+    const nova = pendencia({ id: "sla_estourando:b" });
+    const outroTipo = pendencia({ id: "outro:c", tipo: "outro" });
+
+    // O servidor manda a maior espera útil primeiro; a tela não reordena, só agrupa.
+    const grupos = agruparPorTipo([antiga, nova, outroTipo]);
+
+    // A ordem dos grupos é a da primeira aparição do tipo, e a ordem de dentro é a do servidor.
+    expect(grupos.map((grupo) => grupo.tipo)).toEqual(["sla_estourando", "outro"]);
+    expect(grupos.map((grupo) => grupo.itens.map((item) => item.id))).toEqual([
+      ["sla_estourando:a", "sla_estourando:b"],
+      ["outro:c"],
+    ]);
+  });
+
+  it("junta o mesmo tipo ainda que ele venha intercalado: o grupo é por tipo, não por vizinhança", () => {
+    const sla1 = pendencia({ id: "sla_estourando:a" });
+    const outro = pendencia({ id: "outro:b", tipo: "outro" });
+    const sla2 = pendencia({ id: "sla_estourando:c" });
+
+    const grupos = agruparPorTipo([sla1, outro, sla2]);
+
+    expect(grupos.map((grupo) => grupo.tipo)).toEqual(["sla_estourando", "outro"]);
+    expect(grupos.map((grupo) => grupo.itens.map((item) => item.id))).toEqual([
+      ["sla_estourando:a", "sla_estourando:c"],
+      ["outro:b"],
+    ]);
+  });
+
+  it("sem pendências, não há grupo — o vazio é ausência de grupo, e não um grupo vazio", () => {
+    expect(agruparPorTipo([])).toEqual([]);
   });
 });

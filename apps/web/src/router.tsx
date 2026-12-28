@@ -11,6 +11,7 @@ import Conversa from "./telas/Conversa";
 import TelaDeErro from "./telas/TelaDeErro";
 import Usuarios from "./telas/Usuarios";
 import Auditoria from "./telas/Auditoria";
+import Pendencias from "./telas/Pendencias";
 import { SoPapel } from "./telas/SoPapel";
 import { SECAO_DA_CONVERSA, SECOES, alcanca } from "./telas/navegacao";
 
@@ -101,6 +102,14 @@ const rotas = createBrowserRouter([
                 element: (
                   <SoPapel secao={SECAO_DA_CONVERSA}>
                     <Conversa />
+                  </SoPapel>
+                ),
+              },
+              {
+                path: SECOES.pendencias.caminho,
+                element: (
+                  <SoPapel secao={SECOES.pendencias}>
+                    <Pendencias />
                   </SoPapel>
                 ),
               },

@@ -312,6 +312,34 @@ export async function listarAuditoria(
   return { eventos: corpo.data, total: corpo.meta.total, proximo: corpo.meta.proximo };
 }
 
+/** Um item do que o sistema espera de alguém, derivado e pronto: tipo, ação e a conversa que resolve. */
+export type Pendencia = components["schemas"]["Pendencia"];
+
+/**
+ * Quantos itens a lista de pendências pede por página. A ordem é do servidor — maior espera útil
+ * primeiro —, e a tela pede a seguinte quando o atendente alcança o fim da primeira.
+ */
+const PENDENCIAS_POR_PAGINA = 20;
+
+/** A página de pendências, o total do filtro e o cursor da próxima — nulo na última. */
+export type PaginaDePendencias = { pendencias: Pendencia[]; total: number; proximo: string | null };
+
+/**
+ * listarPendencias lê o que o sistema espera de alguém, da maior espera útil primeiro. Sem `apos`, a
+ * primeira página. O cursor é a **chave** (aguardando_desde e id), e não deslocamento: conversa nova
+ * no meio não pula nem repete linha. O item vem pronto — a tela **formata e linka**, e não recalcula
+ * o SLA: o relógio útil depende de fuso, almoço e fim de semana, e acertá-lo no navegador é
+ * impossível.
+ */
+export async function listarPendencias(apos?: string | null): Promise<PaginaDePendencias> {
+  const corpo = await ler(() =>
+    api.GET("/api/v1/pendencias", {
+      params: { query: { apos: apos ?? undefined, per_page: PENDENCIAS_POR_PAGINA } },
+    }),
+  );
+  return { pendencias: corpo.data, total: corpo.meta.total, proximo: corpo.meta.proximo };
+}
+
 /** Uma conversa da inbox, como a lista a devolve: o contato e a posse vêm resolvidos. */
 export type Conversa = components["schemas"]["Conversa"];
 /** Os quatro estados da conversa (ADR-005). */

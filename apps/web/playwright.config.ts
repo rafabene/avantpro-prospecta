@@ -28,12 +28,17 @@ export default defineConfig({
   // Quatro é o que o runner da CI tem de núcleo; acima disso o ganho some no barulho da máquina.
   workers: 4,
   reporter: CI ? [["list"], ["html", { open: "never" }]] : "list",
-  // Dois projetos, e não um: o caso do vazio da fila espera os outros terminarem. Ele é o único que
-  // precisa do banco sem ninguém criando conversa, e em paralelo uma conversa na posse de outro
-  // teste responderia `409` no meio do esvaziamento — o vazio viraria corrida.
+  // Três projetos, e não um: o vazio da fila e o vazio das pendências esperam os outros
+  // terminarem. Ambos precisam do banco **sem ninguém criando conversa** — o da fila porque, em
+  // paralelo, uma conversa na posse de outro teste responderia `409` no meio do esvaziamento; o das
+  // pendências porque a fila que outros casos deixam aberta seria uma pendência dentro do
+  // expediente, e o vazio seria corrida com o relógio de parede. A ordem é serial: o `fila-vazia`
+  // esvazia a fila, e o `pendencias-vazia` só então assere que nada espera ninguém — depois dele, a
+  // lista derivada é vazia por construção.
   projects: [
-    { name: "e2e", testIgnore: /fila-vazia\.spec\.ts/ },
+    { name: "e2e", testIgnore: [/fila-vazia\.spec\.ts/, /pendencias-vazia\.spec\.ts/] },
     { name: "fila-vazia", testMatch: /fila-vazia\.spec\.ts/, dependencies: ["e2e"] },
+    { name: "pendencias-vazia", testMatch: /pendencias-vazia\.spec\.ts/, dependencies: ["fila-vazia"] },
   ],
   use: {
     // O front do e2e também tem porta própria (5174): reusar o Vite do `make dev` faria o teste

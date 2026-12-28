@@ -5,6 +5,7 @@ import type {
   MidiaDaMensagem,
   OrigemDaMensagem,
   Papel,
+  Pendencia,
   StatusDaMensagem,
 } from "../api/client";
 
@@ -383,4 +384,71 @@ export function marcasDaMensagem(mensagem: Mensagem): string[] {
     marcas.push(`reagiu com ${mensagem.reacao.emoji}`);
   }
   return marcas;
+}
+
+/**
+ * A seção da tela de **Pendências** (F0.7): o vocabulário do que o sistema espera de alguém. O item
+ * chega pronto do servidor; a tela traduz o `tipo`, formata a espera e agrupa.
+ */
+
+/**
+ * Rótulo de cada tipo de pendência. O `tipo` é catálogo **aberto** no contrato, como a `action` da
+ * trilha: os demais tipos do F0.7 entram como valor novo, sem mudar a rota. O valor cru
+ * (`sla_estourando`) nunca vai à tela.
+ */
+export const ROTULO_DO_TIPO_DE_PENDENCIA: Record<string, string> = {
+  sla_estourando: "SLA estourando",
+};
+
+/** Tipo desconhecido cai no próprio código: o catálogo cresce por fases, e a tela acompanha. */
+export function rotuloDoTipoDePendencia(codigo: string): string {
+  return ROTULO_DO_TIPO_DE_PENDENCIA[codigo] ?? codigo;
+}
+
+/**
+ * esperaUtil formata a espera **útil** que o servidor calculou — o relógio que só corre em horário
+ * de atendimento (ADR-005) — no formato curto da tela: "35 min", "2 h", "1 d 3 h". A tela não refaz
+ * a conta: o fuso, o almoço e o fim de semana não cabem no navegador, e a espera de parede diria
+ * outra coisa.
+ */
+export function esperaUtil(segundos: number): string {
+  const minutos = Math.floor(segundos / 60);
+  if (minutos < 1) {
+    return "menos de 1 min";
+  }
+  if (minutos < 60) {
+    return `${minutos} min`;
+  }
+  const horas = Math.floor(minutos / 60);
+  if (horas < 24) {
+    return minutos % 60 === 0 ? `${horas} h` : `${horas} h ${minutos % 60} min`;
+  }
+  const dias = Math.floor(horas / 24);
+  const horasRestantes = horas % 24;
+  return horasRestantes === 0 ? `${dias} d` : `${dias} d ${horasRestantes} h`;
+}
+
+/** Um grupo da lista de pendências: o tipo e os itens dele, na ordem em que o servidor os devolveu. */
+export type GrupoDePendencias = { tipo: string; itens: Pendencia[] };
+
+/**
+ * agruparPorTipo agrupa o que o sistema espera de alguém pelo `tipo`, preservando a **ordem do
+ * servidor** — a gravidade, na v0.1 a maior espera útil primeiro. A ordem dos grupos é a da primeira
+ * aparição do tipo, de modo que o tipo mais grave venha primeiro; dentro do grupo, a ordem também é
+ * a do servidor. A tela não reordena por conta própria: duas ordens para a mesma lista é como elas
+ * passam a divergir.
+ */
+export function agruparPorTipo(pendencias: Pendencia[]): GrupoDePendencias[] {
+  const grupos: GrupoDePendencias[] = [];
+  const porTipo = new Map<string, GrupoDePendencias>();
+  for (const pendencia of pendencias) {
+    let grupo = porTipo.get(pendencia.tipo);
+    if (!grupo) {
+      grupo = { tipo: pendencia.tipo, itens: [] };
+      porTipo.set(pendencia.tipo, grupo);
+      grupos.push(grupo);
+    }
+    grupo.itens.push(pendencia);
+  }
+  return grupos;
 }
