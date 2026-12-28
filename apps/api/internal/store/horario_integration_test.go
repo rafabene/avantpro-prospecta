@@ -18,15 +18,15 @@ func TestHorarioDeAtendimentoDaMigracao(t *testing.T) {
 		t.Fatalf("o horário da migração deveria ter 10 faixas, tem %d", veio)
 	}
 
-	h, err := db.HorarioDeAtendimento(ctx, fuso)
+	politica, err := db.PoliticaDeAtendimento(ctx, fuso)
 	if err != nil {
 		t.Fatalf("ler o horário: %v", err)
 	}
-	if len(h.faixas) != 10 {
-		t.Fatalf("esperava 10 faixas lidas, vieram %d", len(h.faixas))
+	if len(politica.Horario.Faixas()) != 10 {
+		t.Fatalf("esperava 10 faixas lidas, vieram %d", len(politica.Horario.Faixas()))
 	}
 	porDia := map[time.Weekday]int{}
-	for _, f := range h.faixas {
+	for _, f := range politica.Horario.Faixas() {
 		porDia[f.DiaDaSemana]++
 	}
 	if porDia[time.Monday] != 2 {
@@ -54,7 +54,7 @@ func TestHorarioDeAtendimentoDaMigracao(t *testing.T) {
 		{"sábado de manhã", time.Date(2026, 3, 14, 10, 0, 0, 0, fuso), true},
 	}
 	for _, c := range casos {
-		if veio := h.EstaAberto(c.quando); veio != c.aberto {
+		if veio := politica.EstaAberto(c.quando); veio != c.aberto {
 			t.Errorf("%s: EstaAberto(%s) = %v; queria %v", c.nome, c.quando, veio, c.aberto)
 		}
 	}
@@ -67,11 +67,11 @@ func TestHorarioDeAtendimentoUsaOFusoDaEscola(t *testing.T) {
 	db, ctx := bancoMigrado(t)
 	instante := time.Date(2026, 3, 9, 14, 30, 0, 0, time.UTC)
 
-	sp, err := db.HorarioDeAtendimento(ctx, escola(t, "America/Sao_Paulo"))
+	sp, err := db.PoliticaDeAtendimento(ctx, escola(t, "America/Sao_Paulo"))
 	if err != nil {
 		t.Fatalf("ler no fuso de São Paulo: %v", err)
 	}
-	ny, err := db.HorarioDeAtendimento(ctx, escola(t, "America/New_York"))
+	ny, err := db.PoliticaDeAtendimento(ctx, escola(t, "America/New_York"))
 	if err != nil {
 		t.Fatalf("ler no fuso de Nova York: %v", err)
 	}

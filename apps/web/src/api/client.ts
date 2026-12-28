@@ -340,6 +340,36 @@ export async function listarPendencias(apos?: string | null): Promise<PaginaDePe
   return { pendencias: corpo.data, total: corpo.meta.total, proximo: corpo.meta.proximo };
 }
 
+/** A política da escola (#228): o horário de atendimento e o SLA, editáveis (só o admin). */
+export type PoliticaDeAtendimento = components["schemas"]["PoliticaDeAtendimento"];
+export type FaixaDeAtendimento = components["schemas"]["FaixaDeAtendimento"];
+
+/**
+ * lerPoliticaDeAtendimento lê a política da escola. O valor é lido a cada requisição no servidor, e
+ * o SLA e o horário alimentam o "está aberto?" e a espera útil (ADR-005) sem restart.
+ */
+export async function lerPoliticaDeAtendimento(): Promise<PoliticaDeAtendimento> {
+  return ler(() => api.GET("/api/v1/politica-de-atendimento"));
+}
+
+/**
+ * salvarPoliticaDeAtendimento substitui a política inteira — o `PUT` do conjunto, e não operações
+ * por faixa. A falha traz o `detail` e os `campos`: o `422` do expediente inválido diz qual faixa
+ * (`faixas[i].fim`) e por quê, e o `400` do SLA inválido aponta `sla_minutos`.
+ */
+export async function salvarPoliticaDeAtendimento(
+  politica: PoliticaDeAtendimento,
+): Promise<{ ok: true; politica: PoliticaDeAtendimento } | Falha> {
+  const resposta = await pedir(() => api.PUT("/api/v1/politica-de-atendimento", { body: politica }));
+  if (!resposta) {
+    return falhaSemResposta();
+  }
+  if (!resposta.response.ok || !resposta.data) {
+    return falhaDe(resposta.error);
+  }
+  return { ok: true as const, politica: resposta.data };
+}
+
 /** Uma conversa da inbox, como a lista a devolve: o contato e a posse vêm resolvidos. */
 export type Conversa = components["schemas"]["Conversa"];
 /** Os quatro estados da conversa (ADR-005). */

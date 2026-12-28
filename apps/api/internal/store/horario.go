@@ -1,17 +1,9 @@
 package store
 
 import (
-	"context"
-	"fmt"
 	"sort"
 	"time"
 )
-
-// SLADeAtendimento é o prazo para um humano assumir a conversa em horário comercial (ADR-005):
-// 20 minutos, **constante na v0.1** — a escola ainda não configura. O relógio que ele mede só
-// corre em horário de atendimento, e quem o mede é EsperaUtil; o #85 compara este prazo com a
-// espera útil para abrir a pendência.
-const SLADeAtendimento = 20 * time.Minute
 
 // Faixa é uma janela de atendimento num dia da semana, no relógio da escola. Inicio e Fim são
 // minutos desde a meia-noite (0 a 1440): `8*60` é 08:00, e 1440 é a meia-noite seguinte. Fim é
@@ -98,43 +90,8 @@ func (h *Horario) EsperaUtil(inicio, agora time.Time) time.Duration {
 	return total
 }
 
-// SLAEstourando diz se a conversa já passou do SLA de atendimento (ADR-005): só a conversa **na
-// fila** tem SLA a estourar, e o que o mede é a espera útil — o relógio que congela fora do
-// expediente e no almoço. Fora da fila nunca estoura: a conversa com o bot não espera por humano, e
-// a que alguém assumiu não está esperando.
-//
-// É a **única** definição da condição: a varredura do alerta (#86) e o destaque da inbox chamam
-// esta função, cada uma com o seu `agora`. Comparar `aguardando_desde` com o relógio de parede no
-// navegador daria outro resultado — o fuso, o almoço e o fim de semana não cabem ali.
-func (h *Horario) SLAEstourando(estado string, aguardandoDesde *time.Time, agora time.Time) bool {
-	if estado != estadoAguardandoHumano || aguardandoDesde == nil {
-		return false
-	}
-	return h.EsperaUtil(*aguardandoDesde, agora) > SLADeAtendimento
-}
-
-// HorarioDeAtendimento lê as faixas do banco e monta o horário no fuso da escola. O fuso não mora
-// na tabela: é configuração de quem lê (`SCHOOL_TIMEZONE`), e mudá-lo muda a resposta sem migração.
-func (p *Postgres) HorarioDeAtendimento(ctx context.Context, loc *time.Location) (*Horario, error) {
-	rows, err := p.Pool.Query(ctx, `
-		select dia_da_semana, inicio, fim
-		from horario_atendimento
-		order by dia_da_semana, inicio`)
-	if err != nil {
-		return nil, fmt.Errorf("listar horário de atendimento: %w", err)
-	}
-	defer rows.Close()
-
-	var faixas []Faixa
-	for rows.Next() {
-		var dia, inicio, fim int
-		if err := rows.Scan(&dia, &inicio, &fim); err != nil {
-			return nil, fmt.Errorf("ler faixa de atendimento: %w", err)
-		}
-		faixas = append(faixas, Faixa{DiaDaSemana: time.Weekday(dia), Inicio: inicio, Fim: fim})
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("listar horário de atendimento: %w", err)
-	}
-	return NovoHorario(loc, faixas), nil
+// Faixas devolve as faixas do horário, ordenadas, numa **cópia**: quem lê não mexe no valor
+// guardado, e o horário continua sendo a única fonte.
+func (h *Horario) Faixas() []Faixa {
+	return append([]Faixa(nil), h.faixas...)
 }

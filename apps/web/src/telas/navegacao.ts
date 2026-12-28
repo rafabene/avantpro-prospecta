@@ -29,6 +29,11 @@ export const SECOES = {
   pendencias: { caminho: "/pendencias", rotulo: "Pendências", papeis: ["admin", "atendente"] },
   usuarios: { caminho: "/usuarios", rotulo: "Usuários", papeis: ["admin"] },
   auditoria: { caminho: "/auditoria", rotulo: "Auditoria", papeis: ["admin"] },
+  // A política da escola (#228): o horário de atendimento e o SLA. É configuração da escola — o
+  // destino de longo prazo do conjunto é o playbook (F1.1), que a ADR-018 reserva ao admin —, e
+  // por isso o item é do admin. Quem atende **sente** o efeito (o SLA destacado, as pendências),
+  // mas não decide o expediente.
+  politica: { caminho: "/politica-de-atendimento", rotulo: "Política de atendimento", papeis: ["admin"] },
 } satisfies Record<string, Secao>;
 
 /**

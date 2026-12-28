@@ -35,6 +35,13 @@ O que **esta** tabela decide: o `code`, o status HTTP e se vale tentar de novo. 
 | `OPT_OUT_ATIVO` | 409 | não | contato pediu para não receber | — |
 | `CLIENTE_SEM_OPT_IN` | 422 | não | marketing sem evidência de consentimento | — |
 
+## Política da escola
+
+| Código | HTTP | Retry | Quando | Do provedor |
+| --- | --- | --- | --- | --- |
+| `HORARIO_INVALIDO` | 422 | não | faixa de atendimento que não começa antes de terminar, ou fora de 0..1440 | — |
+| `HORARIO_SOBREPOSTO` | 422 | não | duas faixas do mesmo dia se sobrepõem — o expediente seria ambíguo | — |
+
 ## Agenda
 
 | Código | HTTP | Retry | Quando | Do provedor |

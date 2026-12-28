@@ -30,6 +30,7 @@ type Banco interface {
 	Auditoria
 	CanalEstado
 	Conversas
+	Politica
 	Eventos
 	auth.SessionRepository
 }
@@ -60,6 +61,7 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db Banco, canal *Canal, avi
 		users:           db,
 		audit:           db,
 		conversas:       db,
+		politica:        db,
 		eventos:         db,
 		avisos:          avisos,
 		sessions:        auth.NewSessionService(db, cfg.SessionIdleTTL, cfg.SessionAbsoluteTTL, nil),
@@ -209,6 +211,18 @@ func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authen
 			// existe rota de escrita para pendência, porque pendência não é tarefa.
 			metodo: http.MethodGet, caminho: "/api/v1/pendencias", handler: authn.listPendencias,
 			acesso: acessoPorPapel, papeis: []role{roleAdmin, roleAtendente}, // resolver pendência é de quem atende (ADR-018)
+		},
+		{
+			// A política da escola (#228): o horário de atendimento e o SLA. Ler é do admin, como a
+			// trilha — é leitura de configuração, e não do dia a dia do atendimento.
+			metodo: http.MethodGet, caminho: "/api/v1/politica-de-atendimento", handler: authn.getPoliticaDeAtendimento,
+			acesso: acessoPorPapel, papeis: []role{roleAdmin}, // a política da escola é configuração do admin (ADR-018)
+		},
+		{
+			// Mudar a política da escola é o ato que a trilha guarda (ADR-018). O destino de longo
+			// prazo do conjunto é o playbook (F1.1), que a ADR-018 também reserva ao admin.
+			metodo: http.MethodPut, caminho: "/api/v1/politica-de-atendimento", handler: authn.substituirPoliticaDeAtendimento,
+			acesso: acessoPorPapel, papeis: []role{roleAdmin}, // editar a política da escola é do admin (ADR-018)
 		},
 	}
 

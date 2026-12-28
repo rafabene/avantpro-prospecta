@@ -2,12 +2,13 @@ import { describe, expect, it } from "vitest";
 import { alcanca, menuDe, MENU, SECAO_DA_CONVERSA, SECOES } from "./navegacao";
 
 describe("menuDe", () => {
-  it("o admin alcança a casa, as pendências e as duas telas de administração", () => {
+  it("o admin alcança a casa, as pendências e as telas de administração", () => {
     expect(menuDe("admin").map((secao) => secao.rotulo)).toEqual([
       "Inbox",
       "Pendências",
       "Usuários",
       "Auditoria",
+      "Política de atendimento",
     ]);
   });
 
@@ -49,6 +50,12 @@ describe("alcanca", () => {
     expect(alcanca("admin", SECOES.pendencias)).toBe(true);
     expect(alcanca("atendente", SECOES.pendencias)).toBe(true);
     expect(alcanca("professora", SECOES.pendencias)).toBe(false);
+  });
+
+  it("a política da escola é configuração do admin: o atendente não a alcança", () => {
+    expect(alcanca("admin", SECOES.politica)).toBe(true);
+    expect(alcanca("atendente", SECOES.politica)).toBe(false);
+    expect(alcanca("professora", SECOES.politica)).toBe(false);
   });
 
   it("as duas seções da casa apontam para a mesma rota", () => {

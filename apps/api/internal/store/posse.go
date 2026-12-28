@@ -164,14 +164,15 @@ func (p *Postgres) ListarConversas(ctx context.Context, f ConversaFiltro) ([]Con
 		return nil, 0, fmt.Errorf("listar conversas: %w", err)
 	}
 
-	// O SLA estourado é derivado da mesma regra da varredura: uma definição só, no Horario.
+	// O SLA estourado é derivado da mesma regra da varredura: uma definição só, na política (o SLA
+	// agora é dado, e não constante).
 	if f.Fuso != nil && !f.Agora.IsZero() {
-		horario, err := p.HorarioDeAtendimento(ctx, f.Fuso)
+		politica, err := p.PoliticaDeAtendimento(ctx, f.Fuso)
 		if err != nil {
 			return nil, 0, err
 		}
 		for i := range conversas {
-			conversas[i].SLAEstourando = horario.SLAEstourando(conversas[i].Estado, conversas[i].AguardandoDesde, f.Agora)
+			conversas[i].SLAEstourando = politica.SLAEstourando(conversas[i].Estado, conversas[i].AguardandoDesde, f.Agora)
 		}
 	}
 	return conversas, total, nil

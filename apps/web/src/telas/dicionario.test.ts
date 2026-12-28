@@ -5,13 +5,19 @@ import {
   ROTULO_DA_CATEGORIA,
   ROTULO_DO_ESTADO,
   ROTULO_DO_MOTIVO,
+  DIAS_DA_SEMANA,
+  ROTULO_DO_DIA_DA_SEMANA,
   autorDaMensagem,
   agruparPorTipo,
   caminhoDoAlvo,
   dinheiro,
   esperaDesde,
   esperaUtil,
+  horaDoFimParaMinutos,
+  horaParaMinutos,
   marcasDaMensagem,
+  minutosParaHora,
+  posicoesDasFaixas,
   rotuloDaAcao,
   rotuloDoAlvo,
   rotuloDoCaminho,
@@ -347,5 +353,42 @@ describe("as pendências", () => {
 
   it("sem pendências, não há grupo — o vazio é ausência de grupo, e não um grupo vazio", () => {
     expect(agruparPorTipo([])).toEqual([]);
+  });
+});
+
+describe("os helpers da política da escola", () => {
+  it("traduz minutos e hora nos dois sentidos", () => {
+    expect(minutosParaHora(0)).toBe("00:00");
+    expect(minutosParaHora(510)).toBe("08:30");
+    expect(horaParaMinutos("08:30")).toBe(510);
+    expect(horaParaMinutos("00:00")).toBe(0);
+  });
+
+  it("lê a meia-noite do fim como 1440 — o input não aceita 24:00", () => {
+    expect(minutosParaHora(1440)).toBe("00:00");
+    expect(horaDoFimParaMinutos("00:00")).toBe(1440);
+    expect(horaDoFimParaMinutos("18:00")).toBe(1080);
+  });
+
+  it("a ordem das faixas no PUT é a da tela: segunda primeiro, e a posição dentro do dia", () => {
+    const posicoes = posicoesDasFaixas({
+      5: [{ inicio: "17:00", fim: "19:00" }],
+      1: [
+        { inicio: "08:00", fim: "12:00" },
+        { inicio: "16:00", fim: "20:00" },
+      ],
+    });
+    expect(posicoes).toEqual([
+      { dia: 1, posicao: 0 },
+      { dia: 1, posicao: 1 },
+      { dia: 5, posicao: 0 },
+    ]);
+  });
+
+  it("a semana cobre os sete dias, e cada um tem rótulo", () => {
+    expect([...DIAS_DA_SEMANA].sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    for (const dia of DIAS_DA_SEMANA) {
+      expect(ROTULO_DO_DIA_DA_SEMANA[dia]).toBeTruthy();
+    }
   });
 });

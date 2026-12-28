@@ -62,6 +62,8 @@ type authenticator struct {
 	audit    Auditoria
 	// conversas é a posse da conversa na inbox (ADR-005).
 	conversas Conversas
+	// politica é a política da escola (#228): o horário e o SLA, lidos a cada requisição.
+	politica Politica
 	// janela é a consulta ao canal; nula sem canal ligado, e aí vale a regra local.
 	janela ConsultaDeJanela
 	// envio é a porta de envio do canal; nula sem canal ligado, e aí o envio responde `503`.
