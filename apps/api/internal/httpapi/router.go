@@ -66,6 +66,7 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db Banco, canal *Canal, avi
 		throttle:        auth.NewLoginThrottle(auth.DefaultLoginPolicy(), nil),
 		duration:        cfg.SessionAbsoluteTTL,
 		ttlDaPosse:      cfg.PosseTTL,
+		fuso:            cfg.SchoolTimezone,
 		logger:          log,
 		origemPermitida: cfg.CORSOrigin,
 	}
@@ -202,6 +203,12 @@ func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authen
 		{
 			metodo: http.MethodPost, caminho: "/api/v1/conversas/:id/encerrar", handler: authn.closeConversation,
 			acesso: acessoPorPapel, papeis: []role{roleAdmin, roleAtendente}, // só o dono encerra, e dono é quem pode assumir (ADR-018)
+		},
+		{
+			// A lista derivada do que o sistema espera de alguém (F0.7). É leitura, e só: não
+			// existe rota de escrita para pendência, porque pendência não é tarefa.
+			metodo: http.MethodGet, caminho: "/api/v1/pendencias", handler: authn.listPendencias,
+			acesso: acessoPorPapel, papeis: []role{roleAdmin, roleAtendente}, // resolver pendência é de quem atende (ADR-018)
 		},
 	}
 

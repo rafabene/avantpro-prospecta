@@ -142,6 +142,7 @@ const PREFIXO_DO_ALVO: Record<string, string> = {
 const RECURSO_DO_CAMINHO: Record<string, string> = {
   users: "Usuários",
   conversas: "Conversa",
+  pendencias: "Pendências",
   auditoria: "Auditoria",
   templates: "Templates",
   eventos: "Tempo real",
