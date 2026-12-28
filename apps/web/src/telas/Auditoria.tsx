@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { listarAuditoria, listarUsuarios, type EventoDaTrilha } from "../api/client";
+import { listarAuditoria, listarTodosOsUsuarios, type EventoDaTrilha } from "../api/client";
 import { ACOES_ORDENADAS, quando, rotuloDaAcao, rotuloDoAlvo, rotuloDoDetalhe } from "./dicionario";
 import { Mensagem } from "./Mensagem";
 
@@ -23,9 +23,10 @@ function Trilha() {
   const [atorId, setAtorId] = useState("");
   const [acao, setAcao] = useState("");
 
-  // A lista de usuários alimenta o filtro por ator; é a mesma consulta da tela de Usuários, e
-  // aqui ela é sempre "todos": a trilha tem eventos de quem já foi desativado.
-  const usuarios = useQuery({ queryKey: ["usuarios", {}], queryFn: () => listarUsuarios({}) });
+  // A lista de usuários alimenta o filtro por ator, e aqui ela lê **todas** as páginas: o filtro que
+  // só oferecesse os vinte primeiros esconderia o resto — e a trilha é a ferramenta de auditoria.
+  // A leitura é sempre "todos", inclusive os desativados: a trilha tem eventos deles.
+  const usuarios = useQuery({ queryKey: ["usuarios", "todos"], queryFn: () => listarTodosOsUsuarios({}) });
   const trilha = useQuery({
     queryKey: ["auditoria", atorId, acao],
     queryFn: () => listarAuditoria({ ator_id: atorId || undefined, acao: acao || undefined }),

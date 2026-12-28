@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import {
   SENHA_DEFINITIVA,
   criarUsuarioDeOperacao,
@@ -15,6 +15,29 @@ import {
  * pode depender do que outro teste deixou lá.
  */
 
+/**
+ * acharNaLista carrega as páginas até a linha daquele e-mail aparecer.
+ *
+ * A lista ordena por e-mail e pagina de vinte em vinte, e o caso **não** pode depender de o usuário
+ * dele cair na primeira página: era assim que a suíte passava com vinte pessoas e falhava com
+ * vinte e uma. A espera é pela resposta da lista — clicar e torcer deixaria a asserção correndo com
+ * a leitura.
+ */
+async function acharNaLista(page: Page, email: string) {
+  const linha = page.getByRole("row", { name: new RegExp(email) });
+  const mais = page.getByRole("button", { name: "Carregar mais" });
+  for (let pagina = 0; pagina < 20; pagina++) {
+    if ((await linha.count()) > 0 || (await mais.count()) === 0) {
+      break;
+    }
+    await Promise.all([
+      page.waitForResponse((resposta) => resposta.url().includes("/api/v1/users") && resposta.status() === 200),
+      mais.click(),
+    ]);
+  }
+  return linha;
+}
+
 test("cria usuário e mostra a senha temporária uma única vez", async ({ page }) => {
   const email = "criada-pela-tela@escola.test";
   await sessaoDeAdmin(page, "admin-cria@escola.test");
@@ -27,7 +50,7 @@ test("cria usuário e mostra a senha temporária uma única vez", async ({ page 
 
   // A senha aparece uma vez, num aviso, para o admin entregar em mão — sem e-mail transacional.
   await expect(page.getByText("Senha temporária — ela aparece uma única vez.")).toBeVisible();
-  await expect(page.getByRole("row", { name: new RegExp(email) })).toContainText("Professora");
+  await expect(await acharNaLista(page, email)).toContainText("Professora");
 
   // Ela é **estado da tela**: recarregar a tira. É o que "aparece uma vez" quer dizer.
   await page.reload();
@@ -40,7 +63,7 @@ test("a lista recorta por situação, e desativar tira a conta do recorte", asyn
   await sessaoDeAdmin(page, "admin-recorte@escola.test");
   await page.getByRole("link", { name: "Usuários", exact: true }).click();
 
-  const linha = page.getByRole("row", { name: new RegExp(email) });
+  const linha = await acharNaLista(page, email);
   await expect(linha).toContainText("Ativo");
 
   await linha.getByRole("button", { name: "Desativar" }).click();
@@ -61,7 +84,7 @@ test("muda o papel, e a trilha registra de onde para onde", async ({ page }) => 
   await sessaoDeAdmin(page, admin);
   await page.getByRole("link", { name: "Usuários", exact: true }).click();
 
-  const linha = page.getByRole("row", { name: new RegExp(email) });
+  const linha = await acharNaLista(page, email);
   await linha.getByLabel(`Papel de ${email}`).selectOption("professora");
   await expect(page.getByRole("status")).toContainText(`Papel de ${email} alterado para Professora.`);
 
@@ -93,7 +116,7 @@ test("redefine a senha: a sessão de antes cai, e a temporária leva à troca", 
 
   await sessaoDeAdmin(page, admin);
   await page.getByRole("link", { name: "Usuários", exact: true }).click();
-  const linha = page.getByRole("row", { name: new RegExp(email) });
+  const linha = await acharNaLista(page, email);
   await linha.getByRole("button", { name: "Redefinir senha" }).click();
   // Derrubar a sessão de alguém pede confirmação, e a confirmação diz o efeito.
   await expect(linha).toContainText(`As sessões de ${email} caem agora`);

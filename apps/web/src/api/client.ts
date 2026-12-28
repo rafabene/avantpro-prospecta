@@ -176,10 +176,46 @@ async function ler<T>(chamada: () => Promise<{ data?: T; error?: unknown; respon
   return resposta.data;
 }
 
-/** listarUsuarios lê a lista da administração, com filtro opcional por papel e situação. */
-export async function listarUsuarios(filtro: { role?: Papel; ativo?: boolean } = {}): Promise<Usuario[]> {
-  const corpo = await ler(() => api.GET("/api/v1/users", { params: { query: filtro } }));
-  return corpo.data;
+/**
+ * Quantos usuários a lista pede por página. A ordem é o e-mail, e a página é o que a tela mostra —
+ * quem tem mais de vinte pessoas precisa alcançar as demais.
+ */
+const USUARIOS_POR_PAGINA = 20;
+
+/** A página da administração e o total do filtro, que diz se ainda há mais. */
+export type PaginaDeUsuarios = { usuarios: Usuario[]; total: number };
+
+/** listarUsuarios lê a lista da administração: a página pedida, o recorte e o total. */
+export async function listarUsuarios(
+  filtro: { role?: Papel; ativo?: boolean } = {},
+  pagina = 1,
+): Promise<PaginaDeUsuarios> {
+  const corpo = await ler(() =>
+    api.GET("/api/v1/users", {
+      params: { query: { ...filtro, page: pagina, per_page: USUARIOS_POR_PAGINA } },
+    }),
+  );
+  return { usuarios: corpo.data, total: corpo.meta.total };
+}
+
+/**
+ * listarTodosOsUsuarios lê **todas** as páginas. É o que o filtro por ator da trilha precisa: ele
+ * oferece todos, e não os vinte primeiros — quem ficasse de fora não teria como ser filtrado, e a
+ * trilha é justamente a ferramenta de auditoria.
+ *
+ * O teto de páginas existe para não girar sem fim se o total mudar durante a leitura; passar dele é
+ * anomalia, e o filtro fica com o que já leu.
+ */
+export async function listarTodosOsUsuarios(filtro: { role?: Papel; ativo?: boolean } = {}): Promise<Usuario[]> {
+  const todos: Usuario[] = [];
+  for (let pagina = 1; pagina <= 20; pagina++) {
+    const { usuarios, total } = await listarUsuarios(filtro, pagina);
+    todos.push(...usuarios);
+    if (usuarios.length === 0 || todos.length >= total) {
+      break;
+    }
+  }
+  return todos;
 }
 
 /**

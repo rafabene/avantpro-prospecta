@@ -173,8 +173,12 @@ describe("quemSouEu", () => {
   });
 });
 
+function usuarioFalso(email: string) {
+  return { id: "0f3b6e5c-0000-4000-8000-000000000001", email, role: "atendente", active: true, last_login_at: null };
+}
+
 describe("administração", () => {
-  it("listarUsuarios devolve a lista do envelope", async () => {
+  it("listarUsuarios devolve a página e o total do envelope", async () => {
     responder(200, {
       data: [
         {
@@ -189,10 +193,11 @@ describe("administração", () => {
     });
     const { listarUsuarios } = await importarCliente();
 
-    const usuarios = await listarUsuarios({ role: "atendente" });
+    const pagina = await listarUsuarios({ role: "atendente" });
 
-    expect(usuarios).toHaveLength(1);
-    expect(usuarios[0]?.email).toBe("ana@escola.test");
+    expect(pagina.usuarios).toHaveLength(1);
+    expect(pagina.usuarios[0]?.email).toBe("ana@escola.test");
+    expect(pagina.total).toBe(1);
   });
 
   it("listarUsuarios leva o filtro na query", async () => {
@@ -259,6 +264,29 @@ describe("administração", () => {
     expect(requisicao.method).toBe("PATCH");
     expect(String(requisicao.url ?? requisicao)).toContain("/api/v1/users/0f3b6e5c-0000-4000-8000-000000000001");
     expect(resultado).toMatchObject({ ok: true, usuario: { role: "professora" } });
+  });
+
+  it("listarTodosOsUsuarios lê as páginas até o total, para o filtro da trilha oferecer todos", async () => {
+    // A trilha filtra por ator, e oferecer só os vinte primeiros esconderia o resto: quem está
+    // fora da primeira página não teria como ser filtrado (ADR-018).
+    const paginas = [
+      { data: Array.from({ length: 20 }, (_, i) => usuarioFalso(`a${i}@escola.test`)), meta: { page: 1, per_page: 20, total: 25 } },
+      { data: Array.from({ length: 5 }, (_, i) => usuarioFalso(`b${i}@escola.test`)), meta: { page: 2, per_page: 20, total: 25 } },
+    ];
+    let chamadas = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        const corpo = paginas[Math.min(chamadas++, paginas.length - 1)];
+        return new Response(JSON.stringify(corpo), { status: 200, headers: { "Content-Type": "application/json" } });
+      }),
+    );
+    const { listarTodosOsUsuarios } = await importarCliente();
+
+    const todos = await listarTodosOsUsuarios();
+
+    expect(todos).toHaveLength(25);
+    expect(chamadas).toBe(2);
   });
 
   it("listarAuditoria leva ator e ação na query", async () => {
