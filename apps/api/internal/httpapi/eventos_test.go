@@ -20,7 +20,21 @@ import (
 func (f *fakeBanco) novoEvento(tipo, conversaID string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.eventos = append(f.eventos, store.Evento{ID: int64(len(f.eventos) + 1), Tipo: tipo, ConversaID: idDe(conversaID)})
+	// O id segue a identidade do Postgres: cresce com o total já criado, e a retenção que apaga o
+	// começo deixa o menor sobrando longe do zero.
+	f.eventos = append(f.eventos, store.Evento{ID: f.proximoID + 1, Tipo: tipo, ConversaID: idDe(conversaID)})
+	f.proximoID++
+}
+
+// esquecerIniciais apaga os primeiros `n` eventos como a retenção faria: os ids que sobram começam
+// mais à frente, e o `Last-Event-ID` que apontava para o começo cai no buraco.
+func (f *fakeBanco) esquecerIniciais(n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if n > len(f.eventos) {
+		n = len(f.eventos)
+	}
+	f.eventos = f.eventos[n:]
 }
 
 // idDe é o id de conversa que o evento carrega, e nulo no evento de auditoria — que não é de
@@ -219,6 +233,59 @@ func TestStreamComLastEventIDAFrenteDoBanco(t *testing.T) {
 	avisos.Avisar()
 	if e := s.proximo(t); e.id != "2" {
 		t.Fatalf("o próximo evento chega: %+v", e)
+	}
+}
+
+// Reconectar com um `Last-Event-ID` que a retenção já apagou avisa para recarregar tudo, em vez de
+// entregar só o que sobrou como se nada tivesse se perdido: é o critério da #205.
+func TestStreamComLastEventIDApagadoPedeRecarga(t *testing.T) {
+	bank, avisos, srv, login := servidorDeEventos(t, "atendente")
+	for range 5 {
+		bank.novoEvento(store.EventoConversaMensagem, conversaDoTeste)
+	}
+	bank.esquecerIniciais(4) // a retenção apagou os ids 1..4; sobrou o 5.
+
+	s := abrirStream(t, srv, login, "2")
+	// O aviso vem primeiro e **sem** `id`: não é um evento da sequência, e não move o cursor.
+	if e := s.proximo(t); e.id != "" || e.dados != (eventoDoStream{Tipo: store.EventoRecarregar}) {
+		t.Fatalf("primeiro vem o aviso de recarregar, sem id: %+v", e)
+	}
+
+	// Depois do aviso o stream segue do topo: só o que chega, sem repetir o que sobrou.
+	bank.novoEvento(store.EventoConversaPosse, outraConversa)
+	avisos.Avisar()
+	if e := s.proximo(t); e.id != "6" || !mesmoEvento(e.dados, "conversa.posse", outraConversa) {
+		t.Fatalf("depois do aviso, só o novo: %+v", e)
+	}
+}
+
+// A fronteira: um `Last-Event-ID` imediatamente anterior ao menor que sobrou é contíguo — não há
+// buraco, e não pede recarga.
+func TestStreamComLastEventIDContiguoAoMenorNaoPedeRecarga(t *testing.T) {
+	bank, _, srv, login := servidorDeEventos(t, "atendente")
+	for range 5 {
+		bank.novoEvento(store.EventoConversaMensagem, conversaDoTeste)
+	}
+	bank.esquecerIniciais(4) // menor sobrando = 5; visto 4 não perdeu nada.
+
+	s := abrirStream(t, srv, login, "4")
+	if e := s.proximo(t); e.id != "5" || !mesmoEvento(e.dados, "conversa.mensagem", conversaDoTeste) {
+		t.Fatalf("visto = menor-1 entrega o menor, sem aviso: %+v", e)
+	}
+}
+
+// `visto = 0` é quem ainda não viu nada, e não um buraco: não pede recarga nem com o começo do log
+// já apagado.
+func TestStreamComLastEventIDZeroNaoPedeRecarga(t *testing.T) {
+	bank, _, srv, login := servidorDeEventos(t, "atendente")
+	for range 5 {
+		bank.novoEvento(store.EventoConversaMensagem, conversaDoTeste)
+	}
+	bank.esquecerIniciais(4)
+
+	s := abrirStream(t, srv, login, "0")
+	if e := s.proximo(t); e.id != "5" {
+		t.Fatalf("zero não avisa, entrega o menor que sobrou: %+v", e)
 	}
 }
 

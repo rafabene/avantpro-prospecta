@@ -1,11 +1,42 @@
 import { useEffect, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { components } from "./api/schema";
 
 type EventoTempoReal = components["schemas"]["EventoDeTempoReal"];
 
 /** O que a tela precisa saber da conexão do tempo real. */
 export type EstadoDoTempoReal = "conectando" | "conectado" | "desconectado";
+
+/**
+ * O que cada tipo de evento invalida no cache. Fora do hook, e sobre a parte do `QueryClient` que
+ * importa, para o teste cobrir a regra sem renderizar o `EventSource`.
+ */
+export function invalidarEvento(
+  cache: Pick<QueryClient, "invalidateQueries">,
+  evento: EventoTempoReal,
+): void {
+  switch (evento.tipo) {
+    case "conversa.mensagem":
+    case "conversa.posse":
+    case "conversa.encerrada":
+      // A fila muda de ordem e de conteúdo a cada evento de conversa.
+      void cache.invalidateQueries({ queryKey: ["conversas"] });
+      if (evento.id) {
+        void cache.invalidateQueries({ queryKey: ["conversa", evento.id] });
+        void cache.invalidateQueries({ queryKey: ["mensagens", evento.id] });
+      }
+      break;
+    case "auditoria.registro":
+      // O evento da trilha não tem conversa: o que ele atualiza é a própria trilha (#209).
+      void cache.invalidateQueries({ queryKey: ["auditoria"] });
+      break;
+    case "evento.recarregar":
+      // O servidor avisou que o que perdemos já foi apagado pela retenção: recarregar **tudo** é
+      // mais honesto que manter uma tela furada — não é uma conversa só (#205).
+      void cache.invalidateQueries();
+      break;
+  }
+}
 
 /** O atraso da primeira reconexão nossa; dobra a cada falha, até o teto. */
 const ESPERA_INICIAL = 1000;
@@ -32,25 +63,6 @@ export function useTempoReal(): EstadoDoTempoReal {
     let temporizador: number | undefined;
     let fonte: EventSource | undefined;
 
-    function invalidar(evento: EventoTempoReal) {
-      switch (evento.tipo) {
-        case "conversa.mensagem":
-        case "conversa.posse":
-        case "conversa.encerrada":
-          // A fila muda de ordem e de conteúdo a cada evento de conversa.
-          void cache.invalidateQueries({ queryKey: ["conversas"] });
-          if (evento.id) {
-            void cache.invalidateQueries({ queryKey: ["conversa", evento.id] });
-            void cache.invalidateQueries({ queryKey: ["mensagens", evento.id] });
-          }
-          break;
-        case "auditoria.registro":
-          // O evento da trilha não tem conversa: o que ele atualiza é a própria trilha (#209).
-          void cache.invalidateQueries({ queryKey: ["auditoria"] });
-          break;
-      }
-    }
-
     function abrir() {
       if (parado) {
         return;
@@ -62,7 +74,7 @@ export function useTempoReal(): EstadoDoTempoReal {
       };
       fonte.onmessage = (mensagem) => {
         try {
-          invalidar(JSON.parse(mensagem.data) as EventoTempoReal);
+          invalidarEvento(cache, JSON.parse(mensagem.data) as EventoTempoReal);
         } catch {
           // Evento que não é JSON não deveria acontecer: o produtor é o nosso servidor.
         }

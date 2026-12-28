@@ -10,34 +10,80 @@ import (
 	"time"
 )
 
-type expiradorDeTeste struct {
-	rodadas atomic.Int32
-	err     error
+type varredorDeTeste struct {
+	expiracoes atomic.Int32
+	limpezas   atomic.Int32
+	retencao   atomic.Int64
+	err        error
 }
 
-func (e *expiradorDeTeste) ExpirarPosses(context.Context) (int, error) {
-	e.rodadas.Add(1)
-	return 0, e.err
+func (v *varredorDeTeste) ExpirarPosses(context.Context) (int, error) {
+	v.expiracoes.Add(1)
+	return 0, v.err
+}
+
+func (v *varredorDeTeste) LimparEventos(_ context.Context, retencao time.Duration) (int, error) {
+	v.limpezas.Add(1)
+	v.retencao.Store(int64(retencao))
+	return 0, v.err
 }
 
 // A varredura roda a cada intervalo, segue depois de uma rodada que falhou e para quando o
 // processo encerra.
-func TestVarrerPossesRodaAteOProcessoEncerrar(t *testing.T) {
-	banco := &expiradorDeTeste{err: errors.New("banco fora")}
+func TestVarrerInboxRodaAteOProcessoEncerrar(t *testing.T) {
+	banco := &varredorDeTeste{err: errors.New("banco fora")}
 	ctx, cancel := context.WithCancel(context.Background())
 	terminou := make(chan struct{})
 	go func() {
-		varrerPosses(ctx, banco, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Millisecond)
+		varrerInbox(ctx, banco, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Millisecond, time.Hour)
 		close(terminou)
 	}()
 
 	prazo := time.After(2 * time.Second)
-	for banco.rodadas.Load() < 3 {
+	for banco.expiracoes.Load() < 3 {
 		select {
 		case <-prazo:
-			t.Fatalf("a varredura deveria seguir depois da falha: %d rodadas", banco.rodadas.Load())
+			t.Fatalf("a varredura deveria seguir depois da falha: %d rodadas", banco.expiracoes.Load())
 		case <-time.After(time.Millisecond):
 		}
+	}
+
+	cancel()
+	select {
+	case <-terminou:
+	case <-time.After(2 * time.Second):
+		t.Fatal("a varredura deveria parar quando o processo encerra")
+	}
+}
+
+// A limpeza da retenção cabe no laço da varredura, espaçada do tique da posse: ela roda com a
+// retenção configurada, sem depender do intervalo da posse.
+func TestVarrerInboxLimpaEventosEspacada(t *testing.T) {
+	original := intervaloDaLimpezaDeEventos
+	intervaloDaLimpezaDeEventos = time.Millisecond
+	t.Cleanup(func() { intervaloDaLimpezaDeEventos = original })
+
+	banco := &varredorDeTeste{}
+	ctx, cancel := context.WithCancel(context.Background())
+	terminou := make(chan struct{})
+	go func() {
+		varrerInbox(ctx, banco, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Hour, 24*time.Hour)
+		close(terminou)
+	}()
+
+	prazo := time.After(2 * time.Second)
+	for banco.limpezas.Load() < 3 {
+		select {
+		case <-prazo:
+			t.Fatalf("a limpeza deveria rodar espaçada: %d rodadas", banco.limpezas.Load())
+		case <-time.After(time.Millisecond):
+		}
+	}
+	if banco.expiracoes.Load() != 0 {
+		t.Fatalf("a posse tem intervalo próprio e não deveria ter rodado: %d", banco.expiracoes.Load())
+	}
+	if got := time.Duration(banco.retencao.Load()); got != 24*time.Hour {
+		t.Fatalf("a limpeza recebe a retenção configurada: %v", got)
 	}
 
 	cancel()

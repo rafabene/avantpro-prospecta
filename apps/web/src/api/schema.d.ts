@@ -295,7 +295,7 @@ export interface paths {
         };
         /**
          * Tempo real da inbox (SSE)
-         * @description `admin` e `atendente` (ADR-018), por `EventSource` (ADR-006). Cada evento tem `id` crescente e `data` com o `EventoDeTempoReal`, sem o campo `event`: chega todo no `onmessage`. O evento diz só o tipo e a conversa, e o cliente busca a conversa e a thread. Na reconexão, o `EventSource` manda o `Last-Event-ID` e recebe primeiro o que perdeu, sem repetir; sem ele, recebe só o que vier a partir de agora. Um comentário (`: pulso`) a cada 15 segundos mantém a conexão. A sessão é conferida no pulso, sem renovar a ociosidade: quem perde o papel, é desativado ou tem a sessão expirada tem o stream fechado, e a reconexão recebe `401` ou `403`.
+         * @description `admin` e `atendente` (ADR-018), por `EventSource` (ADR-006). Cada evento tem `id` crescente e `data` com o `EventoDeTempoReal`, sem o campo `event`: chega todo no `onmessage`. O evento diz só o tipo e a conversa, e o cliente busca a conversa e a thread. Na reconexão, o `EventSource` manda o `Last-Event-ID` e recebe primeiro o que perdeu, sem repetir; sem ele, recebe só o que vier a partir de agora. Se o `Last-Event-ID` for anterior à retenção dos eventos, o servidor manda um `evento.recarregar` (sem `id`) e o cliente rebusca tudo. Um comentário (`: pulso`) a cada 15 segundos mantém a conexão. A sessão é conferida no pulso, sem renovar a ociosidade: quem perde o papel, é desativado ou tem a sessão expirada tem o stream fechado, e a reconexão recebe `401` ou `403`.
          */
         get: operations["streamEvents"];
         put?: never;
@@ -568,13 +568,13 @@ export interface components {
                 [key: string]: string;
             };
         };
-        /** @description O `data` de cada evento do SSE. `conversa.mensagem`: mensagem nova na thread ou mudança numa que já estava lá (status de entrega, edição, exclusão, reação). `conversa.posse`: a posse mudou de mãos (assumir, liberar, expirar; o heartbeat não gera evento). `conversa.encerrada`: o dono encerrou a conversa. `auditoria.registro`: uma linha nova na trilha; é do `admin`, e não traz `id` — quem o recebe recarrega a trilha, e não um objeto. */
+        /** @description O `data` de cada evento do SSE. `conversa.mensagem`: mensagem nova na thread ou mudança numa que já estava lá (status de entrega, edição, exclusão, reação). `conversa.posse`: a posse mudou de mãos (assumir, liberar, expirar; o heartbeat não gera evento). `conversa.encerrada`: o dono encerrou a conversa. `auditoria.registro`: uma linha nova na trilha; é do `admin`, e não traz `id` — quem o recebe recarrega a trilha, e não um objeto. `evento.recarregar`: o `Last-Event-ID` do cliente é anterior ao que a retenção ainda guarda; o que ele não viu já foi apagado, e a resposta honesta é recarregar tudo, em vez de entregar só o que sobrou como se nada tivesse se perdido. Também não traz `id`. */
         EventoDeTempoReal: {
             /** @enum {string} */
-            tipo: "conversa.mensagem" | "conversa.posse" | "conversa.encerrada" | "auditoria.registro";
+            tipo: "conversa.mensagem" | "conversa.posse" | "conversa.encerrada" | "auditoria.registro" | "evento.recarregar";
             /**
              * Format: uuid
-             * @description o id da conversa; ausente no `auditoria.registro`
+             * @description o id da conversa; ausente no `auditoria.registro` e no `evento.recarregar`
              */
             id?: string;
         };

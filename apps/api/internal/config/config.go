@@ -55,6 +55,10 @@ type Config struct {
 	// quanto em quanto a vencida volta à fila (ADR-005).
 	PosseTTL                time.Duration
 	PosseVarreduraIntervalo time.Duration
+
+	// EventoRetencao é por quanto tempo os eventos de tempo real são guardados para a reconexão
+	// do SSE (ADR-006). Mais que isso, a varredura os apaga: a tabela não cresce sem limite.
+	EventoRetencao time.Duration
 }
 
 // ValidationErrors agrega os problemas encontrados na validação.
