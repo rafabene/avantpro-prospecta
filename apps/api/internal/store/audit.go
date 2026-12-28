@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5"
 )
 
 // Ações auditadas. O valor é estável: é por ele que a leitura da auditoria filtra, e ele
@@ -60,9 +60,11 @@ type AuditEvent struct {
 	RequestID string
 }
 
-// registrarAuditoria usa o executor recebido: em ação privilegiada, a gravação entra na
-// mesma transação do ato, para não existir ato sem prova.
-func registrarAuditoria(ctx context.Context, q pgxExecutor, e AuditEvent) error {
+// registrarAuditoria grava na transação do ato: em ação privilegiada, a linha entra na mesma
+// transação, para não existir ato sem prova. Cada linha da trilha também vira um evento de tempo
+// real (#209) — é o que mantém a tela do admin viva —, e o evento sai **na mesma transação**: a
+// linha e o aviso nascem juntos, ou nenhum dos dois.
+func registrarAuditoria(ctx context.Context, tx pgx.Tx, e AuditEvent) error {
 	id, err := uuid.NewV7()
 	if err != nil {
 		return fmt.Errorf("gerar id da auditoria: %w", err)
@@ -73,20 +75,31 @@ func registrarAuditoria(ctx context.Context, q pgxExecutor, e AuditEvent) error 
 		ator = e.AtorID
 	}
 
-	_, err = q.Exec(ctx, `
+	_, err = tx.Exec(ctx, `
 		insert into audit_log (id, actor_id, action, target, reason, request_id)
 		values ($1, $2, $3, $4, $5, $6)`,
 		id.String(), ator, e.Acao, e.Alvo, e.Motivo, e.RequestID)
 	if err != nil {
 		return fmt.Errorf("registrar auditoria: %w", err)
 	}
-	return nil
+	return registrarEvento(ctx, tx, EventoAuditoriaRegistro, "")
 }
 
-// RecordAudit grava um evento isolado — negativa e falha de login, onde o ato já foi
-// negado e não há transação a acompanhar.
+// RecordAudit grava um ato isolado — negativa e falha de login, onde o ato já foi negado e não há
+// transação a acompanhar. A transação aqui é só desta gravação: a linha da trilha e o evento saem
+// juntos, e o lock de ordem dos eventos é tomado sob ela (com o pool, cada `Exec` seria uma
+// transação própria, e o lock não valeria nada).
 func (p *Postgres) RecordAudit(ctx context.Context, e AuditEvent) error {
-	return registrarAuditoria(ctx, p.Pool, e)
+	tx, err := p.Pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("abrir a transação da auditoria: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if err := registrarAuditoria(ctx, tx, e); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // AuditEntry é uma linha da trilha na leitura da administração. Ator e alvo vêm resolvidos
@@ -166,10 +179,4 @@ func (p *Postgres) ListAudit(ctx context.Context, f AuditFiltro) ([]AuditEntry, 
 		return nil, 0, fmt.Errorf("listar auditoria: %w", err)
 	}
 	return eventos, total, nil
-}
-
-// pgxExecutor é o que o pool e a transação têm em comum: o registro de auditoria não
-// precisa saber em qual dos dois está.
-type pgxExecutor interface {
-	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 }

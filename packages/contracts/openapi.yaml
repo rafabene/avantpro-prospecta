@@ -877,16 +877,17 @@ components:
         O `data` de cada evento do SSE. `conversa.mensagem`: mensagem nova na thread ou mudança
         numa que já estava lá (status de entrega, edição, exclusão, reação). `conversa.posse`: a
         posse mudou de mãos (assumir, liberar, expirar; o heartbeat não gera evento).
-        `conversa.encerrada`: o dono encerrou a conversa.
-      required: [tipo, id]
+        `conversa.encerrada`: o dono encerrou a conversa. `auditoria.registro`: uma linha nova na
+        trilha; é do `admin`, e não traz `id` — quem o recebe recarrega a trilha, e não um objeto.
+      required: [tipo]
       properties:
         tipo:
           type: string
-          enum: [conversa.mensagem, conversa.posse, conversa.encerrada]
+          enum: [conversa.mensagem, conversa.posse, conversa.encerrada, auditoria.registro]
         id:
           type: string
           format: uuid
-          description: o id da conversa
+          description: o id da conversa; ausente no `auditoria.registro`
     CategoriaDeTemplate:
       type: string
       enum: [marketing, utilidade, autenticacao, outra]
