@@ -30,6 +30,12 @@ export function invalidarEvento(
       // O evento da trilha não tem conversa: o que ele atualiza é a própria trilha (#209).
       void cache.invalidateQueries({ queryKey: ["auditoria"] });
       break;
+    case "conversa.sla_estourando":
+      // O alerta de SLA estourado é do admin (F0.7) e recarrega a fila: o destaque — o campo
+      // `sla_estourando` da lista — vem do servidor, já derivado do relógio útil. Só a lista,
+      // porque o destaque mora nela; o detalhe da conversa não o mostra.
+      void cache.invalidateQueries({ queryKey: ["conversas"] });
+      break;
     case "evento.recarregar":
       // O servidor avisou que o que perdemos já foi apagado pela retenção: recarregar **tudo** é
       // mais honesto que manter uma tela furada — não é uma conversa só (#205).

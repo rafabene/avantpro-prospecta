@@ -135,6 +135,41 @@ func TestEsperaUtilDeQuemChegouAntesDaAbertura(t *testing.T) {
 	}
 }
 
+// O SLA estoura pela espera **útil**, e só na fila: a conversa que alguém assumiu, a do bot e a
+// sem espera nunca estouram. É a mesma condição da varredura do alerta (F0.7).
+func TestSLAEstourandoSoNaFilaEPelaEsperaUtil(t *testing.T) {
+	fuso := escola(t, "America/Sao_Paulo")
+	h := horarioDaSemana(t, fuso)
+	em := func(dia, hora, minuto int) time.Time {
+		return time.Date(2026, 3, dia, hora, minuto, 0, 0, fuso)
+	}
+	desde := func(t time.Time) *time.Time { return &t }
+
+	casos := []struct {
+		nome   string
+		estado string
+		desde  *time.Time
+		agora  time.Time
+		quero  bool
+	}{
+		{"19 minutos úteis não estouram", "aguardando_humano", desde(em(9, 8, 0)), em(9, 8, 19), false},
+		{"21 minutos úteis estouram", "aguardando_humano", desde(em(9, 8, 0)), em(9, 8, 21), true},
+		{"o almoço congela e adia o estouro", "aguardando_humano", desde(em(9, 11, 50)), em(9, 13, 5), false},
+		{"a madrugada não conta", "aguardando_humano", desde(em(9, 22, 0)), em(10, 3, 0), false},
+		{"o domingo fechado não conta", "aguardando_humano", desde(em(15, 10, 0)), em(15, 20, 0), false},
+		{"fora da fila não há SLA", "humano", desde(em(9, 8, 0)), em(9, 12, 0), false},
+		{"com o bot não há SLA", "bot", desde(em(9, 8, 0)), em(9, 12, 0), false},
+		{"sem início de espera não há SLA", "aguardando_humano", nil, em(9, 12, 0), false},
+	}
+	for _, c := range casos {
+		t.Run(c.nome, func(t *testing.T) {
+			if veio := h.SLAEstourando(c.estado, c.desde, c.agora); veio != c.quero {
+				t.Errorf("SLAEstourando(%q, %v, %s) = %v; queria %v", c.estado, c.desde, c.agora, veio, c.quero)
+			}
+		})
+	}
+}
+
 // O horário de verão: o expediente é medido no fuso da escola. No domingo do salto de primavera
 // (8 de março de 2026, em Nova York, quando 2h vira 3h) uma faixa das 1h às 4h tem **2 horas**
 // reais, e não 3; no domingo seguinte, sem salto, tem as 3 normais. Se a conta ignorasse o fuso,

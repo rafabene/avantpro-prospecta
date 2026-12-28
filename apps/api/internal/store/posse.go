@@ -69,6 +69,10 @@ type Conversa struct {
 	AguardandoDesde *time.Time
 	// UltimaMensagemRecebidaEm abre a janela de 24h: é o fallback quando o canal não responde.
 	UltimaMensagemRecebidaEm *time.Time
+	// SLAEstourando é derivado, não uma coluna: a conversa na fila cuja espera útil passou do SLA
+	// (F0.7). Quem o calcula é a leitura — a lista da inbox, com o relógio útil —, para a tela não
+	// repetir a regra do horário. Fora da leitura da fila ele fica falso.
+	SLAEstourando bool
 }
 
 const consultaDaConversa = `
@@ -108,12 +112,20 @@ type ConversaFiltro struct {
 	Estado string
 	Limit  int
 	Offset int
+	// Fuso e Agora pedem o `SLAEstourando` derivado da lista (F0.7): sem eles a lista sai como
+	// sempre saiu, sem o destaque, e quem não é a inbox fica fora da regra do relógio útil. Agora é
+	// injetável para o teste controlar o tempo sem sleep.
+	Fuso  *time.Location
+	Agora time.Time
 }
 
 // ListarConversas devolve a página e o total. A fila vem primeiro, de quem espera há mais tempo:
 // a ordem é pelo início da espera, que mensagem nova não muda, e não pela chegada da última
 // mensagem — senão quem insiste passaria na frente de quem espera calado. O resto vem depois,
 // da última mensagem recebida mais recente. O id desempata, para a página ser estável.
+//
+// Com `Fuso` e `Agora` no filtro, cada conversa sai com o `SLAEstourando` já derivado (F0.7): a
+// lista da inbox carrega o fato, e a tela nunca recalcula o relógio útil.
 func (p *Postgres) ListarConversas(ctx context.Context, f ConversaFiltro) ([]Conversa, int, error) {
 	onde := ` where c.estado <> 'encerrada'`
 	var args []any
@@ -150,6 +162,17 @@ func (p *Postgres) ListarConversas(ctx context.Context, f ConversaFiltro) ([]Con
 	}
 	if err := rows.Err(); err != nil {
 		return nil, 0, fmt.Errorf("listar conversas: %w", err)
+	}
+
+	// O SLA estourado é derivado da mesma regra da varredura: uma definição só, no Horario.
+	if f.Fuso != nil && !f.Agora.IsZero() {
+		horario, err := p.HorarioDeAtendimento(ctx, f.Fuso)
+		if err != nil {
+			return nil, 0, err
+		}
+		for i := range conversas {
+			conversas[i].SLAEstourando = horario.SLAEstourando(conversas[i].Estado, conversas[i].AguardandoDesde, f.Agora)
+		}
 	}
 	return conversas, total, nil
 }

@@ -20,6 +20,11 @@ const (
 	EventoConversaPosse = "conversa.posse"
 	// EventoConversaEncerrada é a conversa que o dono encerrou.
 	EventoConversaEncerrada = "conversa.encerrada"
+	// EventoConversaSLAEstourando é o aviso de que a conversa na fila cruzou o SLA de atendimento
+	// (F0.7): a espera útil passou de 20 minutos. Sai **uma vez por conversa** — quem garante é o
+	// `sla_alertado_em` da varredura —, e é do **admin**: o estouro é alerta do administrativo, e
+	// o atendente continua vendo a conversa na fila de sempre. Carrega o `conversa_id`.
+	EventoConversaSLAEstourando = "conversa.sla_estourando"
 	// EventoAuditoriaRegistro é uma linha nova na trilha (#209). É do **admin** — a trilha é
 	// leitura dele (ADR-018) —, e o `conversa_id` vai nulo: o evento é da trilha, não de uma
 	// conversa.

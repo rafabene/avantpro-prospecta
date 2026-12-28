@@ -146,6 +146,16 @@ function LinhaDaFila({ conversa, agora }: { conversa: Conversa; agora: Date }) {
         <Link to={`/conversas/${conversa.id}`} className="text-emerald-400 underline">
           {quem}
         </Link>
+        {/* O SLA estourado é da lista, derivado no servidor; o destaque é texto, e não só cor, para
+            quem não distingue o vermelho — ou para quem lê por leitor de tela. */}
+        {conversa.sla_estourando && (
+          <span
+            className="ml-2 rounded border border-red-700 bg-red-950 px-1.5 py-0.5 align-middle text-xs font-medium text-red-200"
+            title="A espera útil desta conversa passou do prazo de atendimento"
+          >
+            SLA estourado
+          </span>
+        )}
       </td>
       <td className="border-b border-neutral-900 py-2 whitespace-nowrap">
         {naFila ? esperaDesde(conversa.aguardando_desde, agora) : "—"}

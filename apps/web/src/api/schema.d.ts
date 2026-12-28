@@ -515,6 +515,8 @@ export interface components {
              * @description quando a conversa entrou na fila; é por ele que a fila se ordena
              */
             aguardando_desde?: string | null;
+            /** @description **derivado**, só na lista da inbox: a conversa na fila cuja espera útil (o relógio que só corre em horário de atendimento, ADR-005) passou de 20 minutos. O servidor o calcula com o mesmo relógio útil do alerta; a tela **não** refaz a conta — o fuso, o almoço e o fim de semana não cabem no navegador. Ausente fora da leitura da fila. */
+            sla_estourando?: boolean;
         };
         /** @description A conversa com a janela de mensagem livre. */
         ConversaDetalhe: components["schemas"]["Conversa"] & {
@@ -616,10 +618,10 @@ export interface components {
                 [key: string]: string;
             };
         };
-        /** @description O `data` de cada evento do SSE. `conversa.mensagem`: mensagem nova na thread ou mudança numa que já estava lá (status de entrega, edição, exclusão, reação). `conversa.posse`: a posse mudou de mãos (assumir, liberar, expirar; o heartbeat não gera evento). `conversa.encerrada`: o dono encerrou a conversa. `auditoria.registro`: uma linha nova na trilha; é do `admin`, e não traz `id` — quem o recebe recarrega a trilha, e não um objeto. `evento.recarregar`: o `Last-Event-ID` do cliente é anterior ao que a retenção ainda guarda; o que ele não viu já foi apagado, e a resposta honesta é recarregar tudo, em vez de entregar só o que sobrou como se nada tivesse se perdido. Também não traz `id`. */
+        /** @description O `data` de cada evento do SSE. `conversa.mensagem`: mensagem nova na thread ou mudança numa que já estava lá (status de entrega, edição, exclusão, reação). `conversa.posse`: a posse mudou de mãos (assumir, liberar, expirar; o heartbeat não gera evento). `conversa.encerrada`: o dono encerrou a conversa. `conversa.sla_estourando`: a conversa na fila cruzou os 20 minutos de espera útil (F0.7) — é do `admin`, e sai **uma vez por conversa**, para a inbox recarregar a lista e destacar. `auditoria.registro`: uma linha nova na trilha; é do `admin`, e não traz `id` — quem o recebe recarrega a trilha, e não um objeto. `evento.recarregar`: o `Last-Event-ID` do cliente é anterior ao que a retenção ainda guarda; o que ele não viu já foi apagado, e a resposta honesta é recarregar tudo, em vez de entregar só o que sobrou como se nada tivesse se perdido. Também não traz `id`. */
         EventoDeTempoReal: {
             /** @enum {string} */
-            tipo: "conversa.mensagem" | "conversa.posse" | "conversa.encerrada" | "auditoria.registro" | "evento.recarregar";
+            tipo: "conversa.mensagem" | "conversa.posse" | "conversa.encerrada" | "conversa.sla_estourando" | "auditoria.registro" | "evento.recarregar";
             /**
              * Format: uuid
              * @description o id da conversa; ausente no `auditoria.registro` e no `evento.recarregar`

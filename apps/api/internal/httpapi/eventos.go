@@ -31,12 +31,13 @@ var papeisDoTempoReal = []role{roleAdmin, roleAtendente}
 
 // eventoDoPapel diz se o papel recebe este tipo de evento. O de conversa vai para quem atende; o
 // de auditoria é leitura do admin (ADR-018, a mesma regra da tela da trilha), e o atendente **não**
-// o recebe.
+// o recebe. O alerta de SLA estourado é do **admin**: é alerta do administrativo (F0.7), e o
+// atendente continua vendo a conversa na fila de sempre.
 func eventoDoPapel(tipo string, papel role) bool {
 	if !slices.Contains(papeisDoTempoReal, papel) {
 		return false
 	}
-	if tipo == store.EventoAuditoriaRegistro {
+	if tipo == store.EventoAuditoriaRegistro || tipo == store.EventoConversaSLAEstourando {
 		return papel == roleAdmin
 	}
 	return true

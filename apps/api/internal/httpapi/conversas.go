@@ -53,6 +53,10 @@ func (a *authenticator) listConversations(c echo.Context) error {
 		}
 		filtro.Estado = estado
 	}
+	// O fuso e o agora pedem o SLA derivado: é a lista quem carrega o destaque, e o relógio útil
+	// não se refaz no navegador.
+	filtro.Fuso = a.fuso
+	filtro.Agora = time.Now()
 
 	conversas, total, err := a.conversas.ListarConversas(c.Request().Context(), filtro)
 	if err != nil {
@@ -61,7 +65,11 @@ func (a *authenticator) listConversations(c echo.Context) error {
 	}
 	data := make([]api.Conversa, 0, len(conversas))
 	for _, conversa := range conversas {
-		data = append(data, recursoDaConversa(conversa))
+		// O veredito do SLA já veio calculado do store; a tela só o recebe.
+		estourando := conversa.SLAEstourando
+		recurso := recursoDaConversa(conversa)
+		recurso.SlaEstourando = &estourando
+		data = append(data, recurso)
 	}
 	return c.JSON(http.StatusOK, lista[api.Conversa]{Data: data, Meta: p.meta(total)})
 }
