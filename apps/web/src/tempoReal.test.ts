@@ -34,4 +34,13 @@ describe("invalidarEvento", () => {
     expect(cache.invalidateQueries).toHaveBeenCalledTimes(1);
     expect(cache.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["auditoria"] });
   });
+
+  it("o alerta de SLA estourado invalida só a fila, que é onde mora o destaque", () => {
+    const cache = cacheFalso();
+
+    invalidarEvento(cache, { tipo: "conversa.sla_estourando", id: "c1" });
+
+    expect(cache.invalidateQueries).toHaveBeenCalledTimes(1);
+    expect(cache.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["conversas"] });
+  });
 });

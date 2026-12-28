@@ -60,7 +60,8 @@ func sessionConfig() *config.Config {
 		// O preço do template, da #202: `autenticacao` fica de fora de propósito, para o teste do
 		// catálogo provar o custo nulo de quem não tem preço configurado.
 		TemplateCosts: map[string]int{"marketing": 35, "utilidade": 8},
-		// O fuso da escola: a espera útil das pendências mede por ele (ADR-005, F0.7).
+		// O fuso da escola mede a espera útil (ADR-005): as pendências derivadas contam por ele, e
+		// a lista da inbox o usa para derivar o SLA estourado (F0.7).
 		SchoolTimezone: fusoDaEscola,
 	}
 }

@@ -12,6 +12,7 @@ import (
 
 type varredorDeTeste struct {
 	expiracoes atomic.Int32
+	alertas    atomic.Int32
 	limpezas   atomic.Int32
 	retencao   atomic.Int64
 	err        error
@@ -22,6 +23,11 @@ func (v *varredorDeTeste) ExpirarPosses(context.Context) (int, error) {
 	return 0, v.err
 }
 
+func (v *varredorDeTeste) AlertarSLAs(context.Context, *time.Location, time.Time) (int, error) {
+	v.alertas.Add(1)
+	return 0, v.err
+}
+
 func (v *varredorDeTeste) LimparEventos(_ context.Context, retencao time.Duration) (int, error) {
 	v.limpezas.Add(1)
 	v.retencao.Store(int64(retencao))
@@ -29,21 +35,22 @@ func (v *varredorDeTeste) LimparEventos(_ context.Context, retencao time.Duratio
 }
 
 // A varredura roda a cada intervalo, segue depois de uma rodada que falhou e para quando o
-// processo encerra.
+// processo encerra. O alerta de SLA pega carona no tique da posse (F0.7).
 func TestVarrerInboxRodaAteOProcessoEncerrar(t *testing.T) {
 	banco := &varredorDeTeste{err: errors.New("banco fora")}
 	ctx, cancel := context.WithCancel(context.Background())
 	terminou := make(chan struct{})
 	go func() {
-		varrerInbox(ctx, banco, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Millisecond, time.Hour)
+		varrerInbox(ctx, banco, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Millisecond, time.Hour, time.UTC)
 		close(terminou)
 	}()
 
 	prazo := time.After(2 * time.Second)
-	for banco.expiracoes.Load() < 3 {
+	for banco.expiracoes.Load() < 3 || banco.alertas.Load() < 3 {
 		select {
 		case <-prazo:
-			t.Fatalf("a varredura deveria seguir depois da falha: %d rodadas", banco.expiracoes.Load())
+			t.Fatalf("a varredura deveria seguir depois da falha: %d expirações, %d alertas",
+				banco.expiracoes.Load(), banco.alertas.Load())
 		case <-time.After(time.Millisecond):
 		}
 	}
@@ -67,7 +74,7 @@ func TestVarrerInboxLimpaEventosEspacada(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	terminou := make(chan struct{})
 	go func() {
-		varrerInbox(ctx, banco, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Hour, 24*time.Hour)
+		varrerInbox(ctx, banco, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Hour, 24*time.Hour, time.UTC)
 		close(terminou)
 	}()
 

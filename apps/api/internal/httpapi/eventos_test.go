@@ -410,6 +410,28 @@ func TestStreamNaoEntregaAuditoriaParaOAtendente(t *testing.T) {
 	s.nada(t, 100*time.Millisecond)
 }
 
+// O alerta de SLA estourado é do admin (F0.7): o atendente não o recebe — o estouro é alerta do
+// administrativo —, mas o cursor anda, e o próximo evento, de conversa, chega.
+func TestStreamDoAlertaDeSLASoParaOAdmin(t *testing.T) {
+	bank, _, srv, login := servidorDeEventos(t, "admin")
+	bank.novoEvento(store.EventoConversaSLAEstourando, conversaDoTeste)
+
+	s := abrirStream(t, srv, login, "0")
+	if e := s.proximo(t); e.id != "1" || !mesmoEvento(e.dados, store.EventoConversaSLAEstourando, conversaDoTeste) {
+		t.Fatalf("o admin recebe o alerta de SLA: %+v", e)
+	}
+
+	bankAtendente, avisos, srvAtendente, loginAtendente := servidorDeEventos(t, "atendente")
+	bankAtendente.novoEvento(store.EventoConversaSLAEstourando, conversaDoTeste)
+	bankAtendente.novoEvento(store.EventoConversaMensagem, conversaDoTeste)
+	sAtendente := abrirStream(t, srvAtendente, loginAtendente, "0")
+	if e := sAtendente.proximo(t); e.id != "2" || !mesmoEvento(e.dados, "conversa.mensagem", conversaDoTeste) {
+		t.Fatalf("o atendente recebe só o de conversa: %+v", e)
+	}
+	avisos.Avisar()
+	sAtendente.nada(t, 100*time.Millisecond)
+}
+
 // O admin também recebe o evento de conversa: a trilha é a mais, e não a única.
 func TestStreamEntregaConversaEAuditoriaParaOAdmin(t *testing.T) {
 	bank, _, srv, login := servidorDeEventos(t, "admin")

@@ -98,6 +98,21 @@ func (h *Horario) EsperaUtil(inicio, agora time.Time) time.Duration {
 	return total
 }
 
+// SLAEstourando diz se a conversa já passou do SLA de atendimento (ADR-005): só a conversa **na
+// fila** tem SLA a estourar, e o que o mede é a espera útil — o relógio que congela fora do
+// expediente e no almoço. Fora da fila nunca estoura: a conversa com o bot não espera por humano, e
+// a que alguém assumiu não está esperando.
+//
+// É a **única** definição da condição: a varredura do alerta (#86) e o destaque da inbox chamam
+// esta função, cada uma com o seu `agora`. Comparar `aguardando_desde` com o relógio de parede no
+// navegador daria outro resultado — o fuso, o almoço e o fim de semana não cabem ali.
+func (h *Horario) SLAEstourando(estado string, aguardandoDesde *time.Time, agora time.Time) bool {
+	if estado != estadoAguardandoHumano || aguardandoDesde == nil {
+		return false
+	}
+	return h.EsperaUtil(*aguardandoDesde, agora) > SLADeAtendimento
+}
+
 // HorarioDeAtendimento lê as faixas do banco e monta o horário no fuso da escola. O fuso não mora
 // na tabela: é configuração de quem lê (`SCHOOL_TIMEZONE`), e mudá-lo muda a resposta sem migração.
 func (p *Postgres) HorarioDeAtendimento(ctx context.Context, loc *time.Location) (*Horario, error) {

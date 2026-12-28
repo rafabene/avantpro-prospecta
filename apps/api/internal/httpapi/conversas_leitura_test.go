@@ -75,13 +75,15 @@ func TestListaDeConversasNomeiaContatoEDono(t *testing.T) {
 	if c.Dono == nil || string(c.Dono.Email) != "dona@escola.test" {
 		t.Fatalf("o dono vem com o e-mail: %s", rec.Body.String())
 	}
-	if *bank.filtroDaFila != (store.ConversaFiltro{Limit: 20}) {
-		t.Fatalf("sem filtro, a inbox aberta na primeira página: %+v", *bank.filtroDaFila)
+	// O fuso e o agora vão no filtro para o store derivar o SLA (F0.7); o resto é a inbox aberta.
+	if bank.filtroDaFila == nil || bank.filtroDaFila.Estado != "" || bank.filtroDaFila.Limit != 20 ||
+		bank.filtroDaFila.Offset != 0 || bank.filtroDaFila.Fuso == nil || bank.filtroDaFila.Agora.IsZero() {
+		t.Fatalf("sem filtro, a inbox aberta na primeira página, com o SLA derivado: %+v", bank.filtroDaFila)
 	}
 
 	login.enviar(h, http.MethodGet, "/api/v1/conversas?estado=encerrada&page=2&per_page=10", "")
-	if *bank.filtroDaFila != (store.ConversaFiltro{Estado: "encerrada", Limit: 10, Offset: 10}) {
-		t.Fatalf("o filtro de estado e a página chegam ao banco: %+v", *bank.filtroDaFila)
+	if f := bank.filtroDaFila; f.Estado != "encerrada" || f.Limit != 10 || f.Offset != 10 {
+		t.Fatalf("o filtro de estado e a página chegam ao banco: %+v", f)
 	}
 }
 
@@ -100,6 +102,44 @@ func TestListaDeConversasRecusaFiltroInvalido(t *testing.T) {
 	}
 	if bank.filtroDaFila != nil {
 		t.Fatalf("filtro inválido não chega ao banco: %+v", *bank.filtroDaFila)
+	}
+}
+
+// A lista da inbox carrega o SLA derivado (F0.7): o campo vem do store, já calculado com o relógio
+// útil, e a tela não refaz a conta. A conversa estourada sai marcada; a que não está, não. O fuso e
+// o agora do pedido vão no filtro, que é o que pede a derivação ao banco.
+func TestListaDeConversasCarregaOSLAEstourado(t *testing.T) {
+	bank := bankWithRole(t, "atendente")
+	estourada := conversaComDono(bank.user.ID)
+	estourada.SLAEstourando = true
+	tranquila := conversaComDono(bank.user.ID)
+	tranquila.ID = outroAtendente
+	bank.fila = []store.Conversa{estourada, tranquila}
+	h := routerForTest(t, nil, sessionConfig(), bank)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
+
+	rec := login.enviar(h, http.MethodGet, "/api/v1/conversas", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("esperava 200, veio %d (%s)", rec.Code, rec.Body.String())
+	}
+	var resposta listaResposta[api.Conversa]
+	if err := json.Unmarshal(rec.Body.Bytes(), &resposta); err != nil {
+		t.Fatalf("resposta: %v", err)
+	}
+	if len(resposta.Data) != 2 {
+		t.Fatalf("duas conversas na página: %s", rec.Body.String())
+	}
+	for _, c := range resposta.Data {
+		if c.SlaEstourando == nil {
+			t.Fatalf("a lista sempre traz o SLA derivado: %s", rec.Body.String())
+		}
+		quer := c.Id.String() == conversaDoTeste
+		if *c.SlaEstourando != quer {
+			t.Fatalf("conversa %s: sla_estourando=%v, queria %v", c.Id, *c.SlaEstourando, quer)
+		}
+	}
+	if bank.filtroDaFila == nil || bank.filtroDaFila.Fuso == nil || bank.filtroDaFila.Agora.IsZero() {
+		t.Fatalf("o fuso e o agora pedem o SLA derivado: %+v", bank.filtroDaFila)
 	}
 }
 

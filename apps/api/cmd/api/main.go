@@ -114,7 +114,7 @@ func run() error {
 	// A posse sem heartbeat volta à fila por aqui (ADR-005), e a retenção dos eventos de tempo real
 	// é aplicada na mesma varredura (#205). Com mais de uma instância, cada uma varre, e o
 	// `skip locked` da expiração impede que duas devolvam a mesma conversa.
-	go varrerInbox(ctx, db, log, cfg.PosseVarreduraIntervalo, cfg.EventoRetencao)
+	go varrerInbox(ctx, db, log, cfg.PosseVarreduraIntervalo, cfg.EventoRetencao, cfg.SchoolTimezone)
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
@@ -180,9 +180,13 @@ func ouvirEventos(ctx context.Context, banco ouvinte, log *slog.Logger, avisar f
 	}
 }
 
-// varredor é o que a varredura precisa do banco: a posse vencida e a retenção dos eventos.
+// varredor é o que a varredura precisa do banco: a posse vencida, o alerta de SLA e a retenção dos
+// eventos.
 type varredor interface {
 	ExpirarPosses(ctx context.Context) (int, error)
+	// AlertarSLAs avisa as conversas que cruzaram o SLA de atendimento (F0.7); o relógio entra de
+	// fora para o teste controlar o tempo sem sleep.
+	AlertarSLAs(ctx context.Context, loc *time.Location, agora time.Time) (int, error)
 	LimparEventos(ctx context.Context, retencao time.Duration) (int, error)
 }
 
@@ -191,10 +195,13 @@ type varredor interface {
 // manutenção, e uma vez por hora basta. Variável para o teste encurtar.
 var intervaloDaLimpezaDeEventos = time.Hour
 
-// varrerInbox devolve à fila, a cada intervalo, as conversas cuja posse venceu, e aplica a
-// retenção dos eventos de tempo real espaçadamente, no mesmo laço — sem processo novo. Falha de
-// uma rodada não para a varredura: a próxima tenta de novo.
-func varrerInbox(ctx context.Context, banco varredor, log *slog.Logger, posseIntervalo, retencao time.Duration) {
+// varrerInbox devolve à fila, a cada intervalo, as conversas cuja posse venceu, avisa as que
+// cruzaram o SLA de atendimento (F0.7) e aplica a retenção dos eventos de tempo real espaçadamente,
+// no mesmo laço — sem processo novo. O alerta de SLA pega carona no tique da posse: o SLA é de 20
+// minutos, e um tique de segundos já o acerta de perto — um intervalo próprio seria mais uma
+// configuração para o mesmo trabalho, e a garantia de "um evento só" é o `sla_alertado_em`, não a
+// frequência. Falha de uma rodada não para a varredura: a próxima tenta de novo.
+func varrerInbox(ctx context.Context, banco varredor, log *slog.Logger, posseIntervalo, retencao time.Duration, loc *time.Location) {
 	posse := time.NewTicker(posseIntervalo)
 	defer posse.Stop()
 	limpeza := time.NewTicker(intervaloDaLimpezaDeEventos)
@@ -210,6 +217,13 @@ func varrerInbox(ctx context.Context, banco varredor, log *slog.Logger, posseInt
 				log.ErrorContext(ctx, "falha ao expirar posses de conversa", "error", err)
 			case expiradas > 0:
 				log.InfoContext(ctx, "posses de conversa expiradas", "quantidade", expiradas)
+			}
+			alertadas, err := banco.AlertarSLAs(ctx, loc, time.Now())
+			switch {
+			case err != nil && ctx.Err() == nil:
+				log.ErrorContext(ctx, "falha ao alertar o SLA de atendimento", "error", err)
+			case alertadas > 0:
+				log.InfoContext(ctx, "conversas com o SLA de atendimento estourado", "quantidade", alertadas)
 			}
 		case <-limpeza.C:
 			apagados, err := banco.LimparEventos(ctx, retencao)
