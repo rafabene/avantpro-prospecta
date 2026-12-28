@@ -85,7 +85,10 @@ export default defineConfig({
     {
       // O provedor falso: o envio precisa de quem **aceite**, e o catálogo e a janela, de quem
       // responda. O adaptador é o de verdade — o que muda é o endereço.
-      command: "cd ../../apps/api && go run ./cmd/provedor-falso -porta 8090",
+      //
+      // A porta é **própria** (8091), como a da API (8081) e a do Vite (5174): o `make dev` sobe o
+      // falso na 8090, e as duas na mesma porta exigiriam derrubar o dev para rodar o e2e.
+      command: "cd ../../apps/api && go run ./cmd/provedor-falso -porta 8091",
       url: `${URL_DO_PROVEDOR_FALSO}/health`,
       reuseExistingServer: false,
       timeout: 90_000,

@@ -16,8 +16,11 @@ export const URL_DA_API = "http://localhost:8081";
 /**
  * O provedor falso (`apps/api/cmd/provedor-falso`), que responde catálogo, janela e envio. É ele
  * que faz o envio ser **aceito** no e2e — o adaptador é o de verdade, e só o endereço muda.
+ *
+ * A porta é própria, como a da API (8081) e a do Vite (5174): o `make dev` sobe o falso na **8090**,
+ * e reusar aquela porta obrigaria a derrubar o dev de quem está trabalhando.
  */
-export const URL_DO_PROVEDOR_FALSO = "http://localhost:8090";
+export const URL_DO_PROVEDOR_FALSO = "http://localhost:8091";
 
 /**
  * O segredo combinado com a API de teste (`WA_HMAC_SECRETS`). **Não é credencial**: existe para o
