@@ -24,18 +24,34 @@ import {
  * a leitura.
  */
 async function acharNaLista(page: Page, email: string) {
-  const linha = page.getByRole("row", { name: new RegExp(email) });
-  const mais = page.getByRole("button", { name: "Carregar mais" });
-  for (let pagina = 0; pagina < 20; pagina++) {
-    if ((await linha.count()) > 0 || (await mais.count()) === 0) {
-      break;
+  // A espera é pela **tela de Usuários**, e não por "uma tabela": a inbox também é uma tabela, e a
+  // espera genérica podia ser satisfeita por ela — o laço então concluía que a linha não está e que
+  // não há mais páginas antes de a lista renderizar.
+  //
+  // E a leitura se repete: a lista pagina por **offset** enquanto outros casos criam usuários, então
+  // uma linha pode cair no vão entre duas páginas e não aparecer numa leitura. Recarregar e ler de
+  // novo fecha isso — é a mesma razão pela qual a thread do atendimento usa cursor, e não
+  // deslocamento.
+  for (let tentativa = 0; tentativa < 3; tentativa++) {
+    await expect(page.getByRole("heading", { name: "Quem tem acesso" })).toBeVisible();
+    const linha = page.getByRole("row", { name: new RegExp(email) });
+    const mais = page.getByRole("button", { name: "Carregar mais" });
+    for (let pagina = 0; pagina < 20; pagina++) {
+      if ((await linha.count()) > 0 || (await mais.count()) === 0) {
+        break;
+      }
+      await Promise.all([
+        page.waitForResponse((resposta) => resposta.url().includes("/api/v1/users") && resposta.status() === 200),
+        mais.click(),
+      ]);
     }
-    await Promise.all([
-      page.waitForResponse((resposta) => resposta.url().includes("/api/v1/users") && resposta.status() === 200),
-      mais.click(),
-    ]);
+    if ((await linha.count()) > 0) {
+      return linha;
+    }
+    await page.reload();
   }
-  return linha;
+  // Não achou em três leituras: devolve o localizador para a asserção do caso dizer o que faltou.
+  return page.getByRole("row", { name: new RegExp(email) });
 }
 
 test("cria usuário e mostra a senha temporária uma única vez", async ({ page }) => {
