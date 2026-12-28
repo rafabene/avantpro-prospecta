@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -23,6 +24,11 @@ const (
 	// leitura dele (ADR-018) —, e o `conversa_id` vai nulo: o evento é da trilha, não de uma
 	// conversa.
 	EventoAuditoriaRegistro = "auditoria.registro"
+	// EventoRecarregar é o aviso de que o `Last-Event-ID` do cliente é anterior ao que a retenção
+	// ainda guarda: o que ele não viu já foi apagado, e a resposta honesta é recarregar tudo, não
+	// entregar só o que sobrou como se nada tivesse se perdido. Não é uma linha da tabela — é um
+	// aviso do próprio stream —, e por isso não carrega `conversa_id`.
+	EventoRecarregar = "evento.recarregar"
 )
 
 // canalDeEventos é o canal do LISTEN/NOTIFY que acorda quem transmite o SSE.
@@ -97,6 +103,28 @@ func (p *Postgres) UltimoEvento(ctx context.Context) (int64, error) {
 		return 0, fmt.Errorf("ler o último evento: %w", err)
 	}
 	return id, nil
+}
+
+// MenorEvento é o id do evento mais antigo, ou zero sem nenhum: é o piso do que a retenção ainda
+// guarda, e o que decide se o `Last-Event-ID` do cliente caiu no buraco do que já foi apagado.
+func (p *Postgres) MenorEvento(ctx context.Context) (int64, error) {
+	var id int64
+	if err := p.Pool.QueryRow(ctx, `select coalesce(min(id), 0) from evento`).Scan(&id); err != nil {
+		return 0, fmt.Errorf("ler o menor evento: %w", err)
+	}
+	return id, nil
+}
+
+// LimparEventos apaga os eventos mais antigos que a retenção e devolve quantos apagou. O corte usa
+// o relógio do banco (`now()`), o mesmo que carimba `created_at`, para não depender do relógio do
+// processo; a varredura que já existe é quem chama, espaçada — não é processo novo.
+func (p *Postgres) LimparEventos(ctx context.Context, retencao time.Duration) (int, error) {
+	tag, err := p.Pool.Exec(ctx,
+		`delete from evento where created_at < now() - make_interval(secs => $1)`, retencao.Seconds())
+	if err != nil {
+		return 0, fmt.Errorf("limpar eventos: %w", err)
+	}
+	return int(tag.RowsAffected()), nil
 }
 
 // EventosDepois devolve, em ordem, até `limite` eventos com id maior que `depois`.

@@ -111,9 +111,10 @@ func run() error {
 	go ouvirEventos(ctx, db, log, avisos.Avisar)
 	router := httpapi.NewRouter(cfg, log, db, canal, avisos)
 
-	// A posse sem heartbeat volta à fila por aqui (ADR-005). Com mais de uma instância, cada uma
-	// varre, e o `skip locked` da expiração impede que duas devolvam a mesma conversa.
-	go varrerPosses(ctx, db, log, cfg.PosseVarreduraIntervalo)
+	// A posse sem heartbeat volta à fila por aqui (ADR-005), e a retenção dos eventos de tempo real
+	// é aplicada na mesma varredura (#205). Com mais de uma instância, cada uma varre, e o
+	// `skip locked` da expiração impede que duas devolvam a mesma conversa.
+	go varrerInbox(ctx, db, log, cfg.PosseVarreduraIntervalo, cfg.EventoRetencao)
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
@@ -179,28 +180,44 @@ func ouvirEventos(ctx context.Context, banco ouvinte, log *slog.Logger, avisar f
 	}
 }
 
-// expirador é o que a varredura precisa do banco.
-type expirador interface {
+// varredor é o que a varredura precisa do banco: a posse vencida e a retenção dos eventos.
+type varredor interface {
 	ExpirarPosses(ctx context.Context) (int, error)
+	LimparEventos(ctx context.Context, retencao time.Duration) (int, error)
 }
 
-// varrerPosses devolve à fila, a cada intervalo, as conversas cuja posse venceu, até o processo
-// encerrar. Falha de uma rodada não para a varredura: a próxima tenta de novo, e a posse vencida
-// continua lá esperando.
-func varrerPosses(ctx context.Context, banco expirador, log *slog.Logger, intervalo time.Duration) {
-	ticker := time.NewTicker(intervalo)
-	defer ticker.Stop()
+// intervaloDaLimpezaDeEventos é de quanto em quanto a retenção é aplicada dentro da varredura. Não
+// é o intervalo da posse: no e2e ele é 500ms, e apagar a cada tique seria caro à toa — a limpeza é
+// manutenção, e uma vez por hora basta. Variável para o teste encurtar.
+var intervaloDaLimpezaDeEventos = time.Hour
+
+// varrerInbox devolve à fila, a cada intervalo, as conversas cuja posse venceu, e aplica a
+// retenção dos eventos de tempo real espaçadamente, no mesmo laço — sem processo novo. Falha de
+// uma rodada não para a varredura: a próxima tenta de novo.
+func varrerInbox(ctx context.Context, banco varredor, log *slog.Logger, posseIntervalo, retencao time.Duration) {
+	posse := time.NewTicker(posseIntervalo)
+	defer posse.Stop()
+	limpeza := time.NewTicker(intervaloDaLimpezaDeEventos)
+	defer limpeza.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-posse.C:
 			expiradas, err := banco.ExpirarPosses(ctx)
 			switch {
 			case err != nil && ctx.Err() == nil:
 				log.ErrorContext(ctx, "falha ao expirar posses de conversa", "error", err)
 			case expiradas > 0:
 				log.InfoContext(ctx, "posses de conversa expiradas", "quantidade", expiradas)
+			}
+		case <-limpeza.C:
+			apagados, err := banco.LimparEventos(ctx, retencao)
+			switch {
+			case err != nil && ctx.Err() == nil:
+				log.ErrorContext(ctx, "falha ao limpar eventos de tempo real", "error", err)
+			case apagados > 0:
+				log.InfoContext(ctx, "eventos de tempo real apagados pela retenção", "quantidade", apagados)
 			}
 		}
 	}

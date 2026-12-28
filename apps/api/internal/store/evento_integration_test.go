@@ -282,3 +282,73 @@ func TestUltimoEventoSemNenhumEZero(t *testing.T) {
 		t.Fatalf("com evento: %d %v", id, err)
 	}
 }
+
+// inserirEventoEm grava um evento carimbado em `quando`, para a retenção ter o que apagar: o evento
+// de auditoria não tem conversa, e serve de massa sem inventar contato.
+func inserirEventoEm(t *testing.T, ctx context.Context, db *Postgres, quando time.Time) int64 {
+	t.Helper()
+	var id int64
+	if err := db.Pool.QueryRow(ctx,
+		`insert into evento (tipo, created_at) values ($1, $2) returning id`,
+		EventoAuditoriaRegistro, quando).Scan(&id); err != nil {
+		t.Fatalf("inserir evento: %v", err)
+	}
+	return id
+}
+
+// A retenção apaga o que é mais antigo que o prazo e preserva o que ainda está na janela: é o que
+// mantém a tabela pequena sem tirar da reconexão recente o que ela precisa (#205).
+func TestLimparEventosApagaOsAntigosEPreservaOsNovos(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+	antigo := inserirEventoEm(t, ctx, db, time.Now().Add(-48*time.Hour))
+	novo := inserirEventoEm(t, ctx, db, time.Now().Add(-time.Hour))
+
+	apagados, err := db.LimparEventos(ctx, 24*time.Hour)
+	if err != nil || apagados != 1 {
+		t.Fatalf("limpar: apagados=%d err=%v", apagados, err)
+	}
+	if veio, err := db.MenorEvento(ctx); err != nil || veio != novo {
+		t.Fatalf("sobra só o novo (%d): veio %d err=%v", novo, veio, err)
+	}
+	var existe bool
+	if err := db.Pool.QueryRow(ctx, `select exists (select 1 from evento where id = $1)`, antigo).Scan(&existe); err != nil || existe {
+		t.Fatalf("o antigo deveria ter sido apagado: existe=%v err=%v", existe, err)
+	}
+}
+
+// Sem nada mais antigo que a retenção, a limpeza não toca em nada.
+func TestLimparEventosSemAntigosNaoApaga(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+	inserirEventoEm(t, ctx, db, time.Now().Add(-time.Hour))
+
+	if apagados, err := db.LimparEventos(ctx, 24*time.Hour); err != nil || apagados != 0 {
+		t.Fatalf("nada velho: apagados=%d err=%v", apagados, err)
+	}
+}
+
+func TestMenorEventoSemNenhumEZero(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+	if id, err := db.MenorEvento(ctx); err != nil || id != 0 {
+		t.Fatalf("sem evento: %d %v", id, err)
+	}
+	primeiro := inserirEventoEm(t, ctx, db, time.Now())
+	if id, err := db.MenorEvento(ctx); err != nil || id != primeiro {
+		t.Fatalf("com evento: %d %v (esperava %d)", id, err, primeiro)
+	}
+}
+
+// O corte por `created_at` precisa do índice: sem ele, cada rodada da limpeza varreria a tabela.
+func TestEventoTemIndicePorCreatedAt(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+	var existe bool
+	if err := db.Pool.QueryRow(ctx, `
+		select exists (
+			select 1 from pg_indexes
+			where schemaname = 'public' and tablename = 'evento' and indexname = 'evento_created_at_idx'
+		)`).Scan(&existe); err != nil {
+		t.Fatalf("ler os índices: %v", err)
+	}
+	if !existe {
+		t.Fatal("falta o índice evento_created_at_idx: o corte por idade precisa dele")
+	}
+}

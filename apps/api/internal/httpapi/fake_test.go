@@ -45,8 +45,10 @@ type fakeBanco struct {
 	chamadaPosse chamadaDePosse
 
 	// Os eventos de tempo real: a ordem e a serialização são do banco (integração). O teste
-	// acrescenta com `novoEvento`, sob o mesmo mutex, enquanto o stream lê.
+	// acrescenta com `novoEvento`, sob o mesmo mutex, enquanto o stream lê. `proximoID` guarda a
+	// identidade mesmo quando `esquecerIniciais` tira o começo, como a retenção faz.
 	eventos    []store.Evento
+	proximoID  int64
 	eventosErr error
 
 	// A fila: a ordem é do banco (teste de integração); o fake devolve a página e guarda o filtro.
@@ -470,6 +472,18 @@ func (f *fakeBanco) UltimoEvento(context.Context) (int64, error) {
 		maior = max(maior, e.ID)
 	}
 	return maior, f.eventosErr
+}
+
+func (f *fakeBanco) MenorEvento(context.Context) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var menor int64
+	for _, e := range f.eventos {
+		if menor == 0 || e.ID < menor {
+			menor = e.ID
+		}
+	}
+	return menor, f.eventosErr
 }
 
 func (f *fakeBanco) EventosDepois(_ context.Context, depois int64, limite int) ([]store.Evento, error) {

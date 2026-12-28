@@ -20,6 +20,7 @@ import (
 // Eventos é o que o SSE lê do banco.
 type Eventos interface {
 	UltimoEvento(ctx context.Context) (int64, error)
+	MenorEvento(ctx context.Context) (int64, error)
 	EventosDepois(ctx context.Context, depois int64, limite int) ([]store.Evento, error)
 }
 
@@ -114,7 +115,7 @@ func (a *authenticator) streamEvents(c echo.Context) error {
 	}
 	papel := role(sessao.Role)
 
-	ultimo, err := a.inicioDoStream(ctx, c.Request().Header.Get("Last-Event-ID"))
+	ultimo, recarregar, err := a.inicioDoStream(ctx, c.Request().Header.Get("Last-Event-ID"))
 	if errors.Is(err, errLastEventIDInvalido) {
 		return problem(c, http.StatusBadRequest, "VALIDATION_FAILED", "Last-Event-ID inválido: use o id de um evento.")
 	}
@@ -131,6 +132,17 @@ func (a *authenticator) streamEvents(c echo.Context) error {
 	resp.Header().Set("X-Accel-Buffering", "no")
 	resp.WriteHeader(http.StatusOK)
 	resp.Flush()
+
+	// O `Last-Event-ID` caiu no buraco da retenção: avisar para recarregar tudo é mais honesto que
+	// entregar só o que restou como se nada tivesse se perdido. O aviso vai **sem** `id` — não é um
+	// evento da sequência, e não deve mover o `Last-Event-ID` do cliente —, e o stream segue do
+	// topo: o cliente recarrega o estado pelas consultas, e daqui em diante recebe só o que chega.
+	if recarregar {
+		if dado, err := json.Marshal(eventoDoStream{Tipo: store.EventoRecarregar}); err == nil {
+			_, _ = fmt.Fprintf(resp, "data: %s\n\n", dado)
+			resp.Flush()
+		}
+	}
 
 	avisos, cancelar := a.avisos.assinar()
 	defer cancelar()
@@ -169,22 +181,38 @@ func (a *authenticator) streamEvents(c echo.Context) error {
 
 var errLastEventIDInvalido = errors.New("last-event-id inválido")
 
-// inicioDoStream é o id a partir do qual entregar. Um `Last-Event-ID` à frente do banco — de outro
-// ambiente, ou de antes de uma restauração — parte do último que existe, senão o cliente ficaria
-// sem evento até os ids o alcançarem.
-func (a *authenticator) inicioDoStream(ctx context.Context, cabecalho string) (int64, error) {
+// inicioDoStream é o id a partir do qual entregar, e se o cliente precisa recarregar tudo. Um
+// `Last-Event-ID` à frente do banco — de outro ambiente, ou de antes de uma restauração — parte do
+// último que existe, senão o cliente ficaria sem evento até os ids o alcançarem.
+//
+// O `Last-Event-ID` mais antigo que a retenção é o outro caso: o que o cliente viu já não está na
+// tabela, e o próximo evento que sobrou salta do id dele — há buraco. Aí o honesto é avisar para
+// recarregar, e o stream parte do topo (só o que vier), porque o cliente vai rebuscar o estado
+// pelas consultas. `visto = 0` não é buraco: é quem ainda não viu nada, e não há id zero a perder.
+func (a *authenticator) inicioDoStream(ctx context.Context, cabecalho string) (inicio int64, recarregar bool, err error) {
 	maior, err := a.eventos.UltimoEvento(ctx)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if cabecalho == "" {
-		return maior, nil
+		return maior, false, nil
 	}
 	visto, err := strconv.ParseInt(cabecalho, 10, 64)
 	if err != nil || visto < 0 {
-		return 0, errLastEventIDInvalido
+		return 0, false, errLastEventIDInvalido
 	}
-	return min(visto, maior), nil
+	if visto > 0 {
+		menor, err := a.eventos.MenorEvento(ctx)
+		if err != nil {
+			return 0, false, err
+		}
+		// `menor - 1` é o último id contíguo ao que sobrou: quem viu ele recebe o `menor` sem
+		// buraco. Qualquer coisa abaixo disso perdeu evento.
+		if menor > 0 && visto < menor-1 {
+			return maior, true, nil
+		}
+	}
+	return min(visto, maior), false, nil
 }
 
 // entregarEventos escreve tudo o que há depois de `ultimo` e devolve o novo último. O tipo que o

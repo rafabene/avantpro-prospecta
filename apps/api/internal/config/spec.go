@@ -233,6 +233,14 @@ var Spec = []Variable{
 		Set:     duracaoPositiva(func(cfg *Config, v time.Duration) { cfg.PosseVarreduraIntervalo = v }),
 	},
 	{
+		// Quanto o tempo real guarda de evento para a reconexão do SSE (ADR-006). É configuração,
+		// e não constante: o piloto quer uma janela folgada, e a produção pode encurtá-la sem
+		// deploy quando a tabela pesar (ADR-022).
+		Name: "EVENTO_RETENCAO", Group: "Inbox", When: "sempre", Required: sempre,
+		Accepts: "duração positiva (24h)",
+		Set:     duracaoPositiva(func(cfg *Config, v time.Duration) { cfg.EventoRetencao = v }),
+	},
+	{
 		Name: "ALLOWED_ORIGIN", Group: "Acesso", When: "sempre", Required: sempre,
 		Accepts: "URL http(s)",
 		Set: func(cfg *Config, raw string) error {

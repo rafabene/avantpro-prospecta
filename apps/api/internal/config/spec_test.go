@@ -76,6 +76,22 @@ func TestSemDefaultNoCodigo(t *testing.T) {
 	}
 }
 
+// A retenção dos eventos é configuração: prazo não-positivo é erro de configuração, dito na
+// subida, e não uma limpeza que apaga tudo (ou nada).
+func TestRetencaoDeEventosRecusaPrazoNaoPositivo(t *testing.T) {
+	limparAmbiente(t)
+	for nome, valor := range exemplo(t) {
+		t.Setenv(nome, valor)
+	}
+
+	for _, invalido := range []string{"0", "-1h"} {
+		t.Setenv("EVENTO_RETENCAO", invalido)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "EVENTO_RETENCAO") {
+			t.Fatalf("%q deveria ser recusado com a variável citada: %v", invalido, err)
+		}
+	}
+}
+
 func TestHelpNaoFalhaComAmbienteInvalido(t *testing.T) {
 	limparAmbiente(t)
 
