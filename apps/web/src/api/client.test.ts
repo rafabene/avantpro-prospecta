@@ -289,17 +289,20 @@ describe("administração", () => {
     expect(chamadas).toBe(2);
   });
 
-  it("listarAuditoria leva ator e ação na query", async () => {
-    const fetchFalso = responder(200, { data: [], meta: { page: 1, per_page: 20, total: 0 } });
+  it("listarAuditoria leva ator, ação e a página na query, e devolve o total", async () => {
+    const fetchFalso = responder(200, { data: [], meta: { page: 2, per_page: 20, total: 45 } });
     const { listarAuditoria } = await importarCliente();
 
-    await listarAuditoria({ ator_id: "0f3b6e5c-0000-4000-8000-000000000001", acao: "user_created" });
+    const pagina = await listarAuditoria({ ator_id: "0f3b6e5c-0000-4000-8000-000000000001", acao: "user_created" }, 2);
 
     const [requisicao] = fetchFalso.mock.calls[0] as unknown as [Request];
     const url = String(requisicao.url ?? requisicao);
     expect(url).toContain("/api/v1/auditoria");
     expect(url).toContain("acao=user_created");
     expect(url).toContain("ator_id=0f3b6e5c-0000-4000-8000-000000000001");
+    // A página é explícita: a trilha não pode viver da primeira página do default.
+    expect(url).toContain("page=2");
+    expect(pagina.total).toBe(45);
   });
 });
 

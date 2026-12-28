@@ -263,10 +263,26 @@ export async function redefinirSenha(id: string): Promise<{ ok: true; senhaTempo
   return { ok: true as const, senhaTemporaria: resposta.data.temporary_password };
 }
 
+/**
+ * Quantos registros a trilha pede por página. A ordem é do mais recente para o mais antigo, e o
+ * total diz se há mais atrás — a tela não pode esconder o que passou da primeira página.
+ */
+const EVENTOS_POR_PAGINA = 20;
+
+/** A página da trilha e o total do filtro, que diz se ainda há mais atrás. */
+export type PaginaDaTrilha = { eventos: EventoDaTrilha[]; total: number };
+
 /** listarAuditoria lê a trilha, do mais recente ao mais antigo, com filtro por ator e ação. */
-export async function listarAuditoria(filtro: { ator_id?: string; acao?: string } = {}): Promise<EventoDaTrilha[]> {
-  const corpo = await ler(() => api.GET("/api/v1/auditoria", { params: { query: filtro } }));
-  return corpo.data;
+export async function listarAuditoria(
+  filtro: { ator_id?: string; acao?: string } = {},
+  pagina = 1,
+): Promise<PaginaDaTrilha> {
+  const corpo = await ler(() =>
+    api.GET("/api/v1/auditoria", {
+      params: { query: { ...filtro, page: pagina, per_page: EVENTOS_POR_PAGINA } },
+    }),
+  );
+  return { eventos: corpo.data, total: corpo.meta.total };
 }
 
 /** Uma conversa da inbox, como a lista a devolve: o contato e a posse vêm resolvidos. */

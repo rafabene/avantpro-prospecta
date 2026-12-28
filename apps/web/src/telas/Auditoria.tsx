@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { listarAuditoria, listarTodosOsUsuarios, type EventoDaTrilha } from "../api/client";
 import { ACOES_ORDENADAS, quando, rotuloDaAcao, rotuloDoAlvo, rotuloDoDetalhe } from "./dicionario";
 import { Mensagem } from "./Mensagem";
@@ -27,10 +27,20 @@ function Trilha() {
   // só oferecesse os vinte primeiros esconderia o resto — e a trilha é a ferramenta de auditoria.
   // A leitura é sempre "todos", inclusive os desativados: a trilha tem eventos deles.
   const usuarios = useQuery({ queryKey: ["usuarios", "todos"], queryFn: () => listarTodosOsUsuarios({}) });
-  const trilha = useQuery({
+  // A trilha é **paginada**: a mais recente primeiro, e o total diz se há mais atrás. Sem isso, um
+  // dia movimentado esconderia o resto em silêncio — na ferramenta que existe para auditar.
+  const trilha = useInfiniteQuery({
     queryKey: ["auditoria", atorId, acao],
-    queryFn: () => listarAuditoria({ ator_id: atorId || undefined, acao: acao || undefined }),
+    queryFn: ({ pageParam }) =>
+      listarAuditoria({ ator_id: atorId || undefined, acao: acao || undefined }, pageParam),
+    initialPageParam: 1,
+    getNextPageParam: (ultima, paginas) => {
+      const lidos = paginas.reduce((total, pagina) => total + pagina.eventos.length, 0);
+      return lidos < ultima.total ? paginas.length + 1 : undefined;
+    },
   });
+  const eventos = trilha.data?.pages.flatMap((pagina) => pagina.eventos) ?? [];
+  const total = trilha.data?.pages[0]?.total ?? 0;
 
   return (
     <>
@@ -82,8 +92,12 @@ function Trilha() {
       </div>
 
       <TabelaDaTrilha
-        eventos={trilha.data}
-        carregando={trilha.isPending || trilha.isFetching}
+        eventos={eventos}
+        total={total}
+        carregando={trilha.isPending}
+        carregandoMais={trilha.isFetchingNextPage}
+        temMais={trilha.hasNextPage}
+        aoCarregarMais={() => void trilha.fetchNextPage()}
         erro={trilha.isError ? (trilha.error as Error).message : ""}
       />
     </>
@@ -92,11 +106,19 @@ function Trilha() {
 
 function TabelaDaTrilha({
   eventos,
+  total,
   carregando,
+  carregandoMais,
+  temMais,
+  aoCarregarMais,
   erro,
 }: {
-  eventos: EventoDaTrilha[] | undefined;
+  eventos: EventoDaTrilha[];
+  total: number;
   carregando: boolean;
+  carregandoMais: boolean;
+  temMais: boolean;
+  aoCarregarMais: () => void;
   erro: string;
 }) {
   if (erro) {
@@ -105,36 +127,54 @@ function TabelaDaTrilha({
   if (carregando) {
     return <Mensagem ancora="area" severidade="informacao" texto="Carregando a trilha…" />;
   }
-  if (!eventos || eventos.length === 0) {
+  if (eventos.length === 0) {
     return <Mensagem ancora="area" severidade="informacao" texto="Nada registrado para este filtro." />;
   }
 
   return (
-    <table className="mt-3 w-full border-collapse text-sm">
-      <thead>
-        <tr className="text-left text-neutral-400">
-          <th className="border-b border-neutral-800 py-2">Quando</th>
-          <th className="border-b border-neutral-800 py-2">Ator</th>
-          <th className="border-b border-neutral-800 py-2">Ação</th>
-          <th className="border-b border-neutral-800 py-2">Alvo</th>
-          <th className="border-b border-neutral-800 py-2">Detalhe</th>
-        </tr>
-      </thead>
-      <tbody>
-        {eventos.map((e) => (
-          <tr key={e.id}>
-            <td className="border-b border-neutral-900 py-2 whitespace-nowrap">{quando(e.created_at)}</td>
-            {/* Falha de login não tem ator: quem falhou não chegou a ser ninguém. */}
-            <td className="border-b border-neutral-900 py-2">{e.ator_email ?? "—"}</td>
-            <td className="border-b border-neutral-900 py-2">{rotuloDaAcao(e.action)}</td>
-            {/* O alvo é sobre quem o ato foi: o e-mail do usuário, ou a referência rotulada. */}
-            <td className="border-b border-neutral-900 py-2">{rotuloDoAlvo(e.action, e.alvo_email, e.target)}</td>
-            {/* O detalhe é o que a linha não diz sozinha: a troca de papel, a reação do contato,
-                e — no número — o evento do próprio provedor, que vem no vocabulário dele. */}
-            <td className="border-b border-neutral-900 py-2">{rotuloDoDetalhe(e.reason, e.motivo_email)}</td>
+    <>
+      <table className="mt-3 w-full border-collapse text-sm">
+        <thead>
+          <tr className="text-left text-neutral-400">
+            <th className="border-b border-neutral-800 py-2">Quando</th>
+            <th className="border-b border-neutral-800 py-2">Ator</th>
+            <th className="border-b border-neutral-800 py-2">Ação</th>
+            <th className="border-b border-neutral-800 py-2">Alvo</th>
+            <th className="border-b border-neutral-800 py-2">Detalhe</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {eventos.map((e) => (
+            <tr key={e.id}>
+              <td className="border-b border-neutral-900 py-2 whitespace-nowrap">{quando(e.created_at)}</td>
+              {/* Falha de login não tem ator: quem falhou não chegou a ser ninguém. */}
+              <td className="border-b border-neutral-900 py-2">{e.ator_email ?? "—"}</td>
+              <td className="border-b border-neutral-900 py-2">{rotuloDaAcao(e.action)}</td>
+              {/* O alvo é sobre quem o ato foi: o e-mail do usuário, ou a referência rotulada. */}
+              <td className="border-b border-neutral-900 py-2">{rotuloDoAlvo(e.action, e.alvo_email, e.target)}</td>
+              {/* O detalhe é o que a linha não diz sozinha: a troca de papel, a reação do contato,
+                  e — no número — o evento do próprio provedor, que vem no vocabulário dele. */}
+              <td className="border-b border-neutral-900 py-2">{rotuloDoDetalhe(e.reason, e.motivo_email)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {/* O total diz que a trilha é maior do que a página: sem ele, quem chegasse ao fim acharia que
+          viu tudo o que aconteceu. */}
+      <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-neutral-400">
+        <p>
+          {eventos.length} de {total}
+        </p>
+        {temMais && (
+          <button
+            onClick={aoCarregarMais}
+            disabled={carregandoMais}
+            className="rounded border border-neutral-700 px-3 py-1 hover:bg-neutral-900 disabled:opacity-60"
+          >
+            {carregandoMais ? "Carregando…" : "Carregar mais"}
+          </button>
+        )}
+      </div>
+    </>
   );
 }
