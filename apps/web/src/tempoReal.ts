@@ -35,9 +35,11 @@ export function invalidarEvento(
       break;
     case "conversa.sla_estourando":
       // O alerta de SLA estourado é do admin (F0.7) e recarrega a fila: o destaque — o campo
-      // `sla_estourando` da lista — vem do servidor, já derivado do relógio útil. Só a lista,
-      // porque o destaque mora nela; o detalhe da conversa não o mostra.
+      // `sla_estourando` da lista — vem do servidor, já derivado do relógio útil. O detalhe da
+      // conversa não o mostra, mas a tela de Pendências lista a espera útil: sem invalidá-la, a
+      // conversa **nova** que estoura não aparece sozinha lá.
       void cache.invalidateQueries({ queryKey: ["conversas"] });
+      void cache.invalidateQueries({ queryKey: ["pendencias"] });
       break;
     case "evento.recarregar":
       // O servidor avisou que o que perdemos já foi apagado pela retenção: recarregar **tudo** é
