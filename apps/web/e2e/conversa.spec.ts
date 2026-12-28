@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { entregar, envelopeDeEco, envelopeDeTexto } from "./canal";
+import { entregar, envelopeDeEco, envelopeDeTexto, enviadosNoProvedor } from "./canal";
 import { chamarComASessao, sessaoDeAdmin } from "./usuario";
 
 /**
@@ -48,7 +48,11 @@ test("o histórico mostra as duas direções e a origem de cada uma", async ({ p
   await expect(doApp).not.toContainText("Entregue");
 });
 
-test("só um atendente assume, e o outro vê quem chegou antes", async ({ page, browser, request }) => {
+test("só um atendente assume, e o outro vê quem chegou antes e não consegue enviar", async ({
+  page,
+  browser,
+  request,
+}) => {
   const telefone = "+5511900000012";
   await entregar(
     request,
@@ -94,6 +98,22 @@ test("só um atendente assume, e o outro vê quem chegou antes", async ({ page, 
     segunda.getByRole("status").filter({ hasText: "admin-conversa-a@escola.test já está com esta conversa." }),
   ).toBeVisible();
   await expect(segunda.getByText(/assumida por admin-conversa-a@escola\.test/)).toBeVisible();
+
+  // O outro **não consegue enviar**: a tela não lhe dá o campo, e quem decide de verdade é o
+  // servidor — a tentativa de envio responde `409` dizendo quem chegou antes. A recusa acontece
+  // antes de o canal ser chamado, então nada entrou na thread nem chegou ao provedor.
+  const id = daConversa.split("/").pop() ?? "";
+  const recusa = await chamarComASessao(
+    segunda,
+    "POST",
+    `/api/v1/conversas/${id}/mensagens`,
+    { texto: "Consigo, sim! Passo aí amanhã." },
+    { "Idempotency-Key": "chave-do-segundo-atendente-no-e2e" },
+  );
+  expect(recusa.status, JSON.stringify(recusa.corpo)).toBe(409);
+  expect((recusa.corpo as { code: string }).code).toBe("POSSE_DE_OUTRO");
+  // O número é só deste caso, e nenhum envio saiu para ele: a lista começa e termina vazia.
+  expect(await enviadosNoProvedor(request, telefone)).toHaveLength(0);
 
   // Liberar devolve à fila sem perder o lugar: o outro passa a poder assumir.
   await page.getByRole("button", { name: "Liberar" }).click();
