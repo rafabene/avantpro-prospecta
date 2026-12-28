@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   atualizarUsuario,
   criarUsuario,
@@ -69,8 +69,19 @@ function ControleDeUsuarios() {
 
   const filtro = filtroDeSituacao(situacao);
   // A chave carrega o filtro: o recorte é parte da consulta, e trocar de recorte é uma leitura
-  // nova em vez de um cache que mente.
-  const usuarios = useQuery({ queryKey: ["usuarios", filtro], queryFn: () => listarUsuarios(filtro) });
+  // nova em vez de um cache que mente. A lista é **paginada** — a escola tem mais gente do que
+  // cabe numa tela, e a lista sem paginação escondia quem passava da primeira página.
+  const usuarios = useInfiniteQuery({
+    queryKey: ["usuarios", filtro],
+    queryFn: ({ pageParam }) => listarUsuarios(filtro, pageParam),
+    initialPageParam: 1,
+    getNextPageParam: (ultima, paginas) => {
+      const lidos = paginas.reduce((total, pagina) => total + pagina.usuarios.length, 0);
+      return lidos < ultima.total ? paginas.length + 1 : undefined;
+    },
+  });
+  const lista = usuarios.data?.pages.flatMap((pagina) => pagina.usuarios) ?? [];
+  const total = usuarios.data?.pages[0]?.total ?? 0;
 
   const trocar = useMutation({
     mutationFn: (mudanca: { id: string; role?: Papel; active?: boolean }) =>
@@ -147,8 +158,12 @@ function ControleDeUsuarios() {
           </div>
         </div>
         <ListaDeUsuarios
-          usuarios={usuarios.data}
+          usuarios={lista}
+          total={total}
           carregando={usuarios.isPending}
+          carregandoMais={usuarios.isFetchingNextPage}
+          temMais={usuarios.hasNextPage}
+          aoCarregarMais={() => void usuarios.fetchNextPage()}
           erro={usuarios.isError ? (usuarios.error as Error).message : ""}
           ocupado={trocar.isPending || redefinir.isPending}
           situacao={situacao}
@@ -266,7 +281,11 @@ function SenhaTemporaria({ titulo, senha, orientacao }: { titulo: string; senha:
 
 function ListaDeUsuarios({
   usuarios,
+  total,
   carregando,
+  carregandoMais,
+  temMais,
+  aoCarregarMais,
   erro,
   ocupado,
   situacao,
@@ -277,7 +296,11 @@ function ListaDeUsuarios({
   aoRedefinirSenha,
 }: {
   usuarios: Usuario[] | undefined;
+  total: number;
   carregando: boolean;
+  carregandoMais: boolean;
+  temMais: boolean;
+  aoCarregarMais: () => void;
   erro: string;
   ocupado: boolean;
   situacao: Situacao;
@@ -319,93 +342,111 @@ function ListaDeUsuarios({
   }
 
   return (
-    <table className="mt-3 w-full border-collapse text-sm">
-      <thead>
-        <tr className="text-left text-neutral-400">
-          <th className="border-b border-neutral-800 py-2">E-mail</th>
-          <th className="border-b border-neutral-800 py-2">Papel</th>
-          <th className="border-b border-neutral-800 py-2">Situação</th>
-          <th className="border-b border-neutral-800 py-2">Último acesso</th>
-          <th className="border-b border-neutral-800 py-2">Ações</th>
-        </tr>
-      </thead>
-      <tbody>
-        {usuarios.map((u) => (
-          <tr key={u.id}>
-            <td className="border-b border-neutral-900 py-2">{u.email}</td>
-            <td className="border-b border-neutral-900 py-2">
-              <label className="sr-only" htmlFor={`papel-${u.id}`}>
-                Papel de {u.email}
-              </label>
-              <select
-                id={`papel-${u.id}`}
-                value={u.role}
-                disabled={ocupado}
-                onChange={(e) => aoMudarPapel(u.id, e.target.value as Papel)}
-                className="rounded border border-neutral-700 bg-neutral-900 px-2 py-1"
-              >
-                {PAPEIS.map((p) => (
-                  <option key={p} value={p}>
-                    {ROTULO_DO_PAPEL[p]}
-                  </option>
-                ))}
-              </select>
-            </td>
-            <td className="border-b border-neutral-900 py-2">{u.active ? "Ativo" : "Desativado"}</td>
-            <td className="border-b border-neutral-900 py-2">{quando(u.last_login_at)}</td>
-            <td className="border-b border-neutral-900 py-2">
-              {u.id === idDoAtual ? (
-                // A recusa mora junto do controle: a própria conta não se desativa — ninguém a
-                // reativaria na hora, e o admin se trancaria fora. A API confirma a mesma regra.
-                // Também não se redefine a própria senha por aqui: derrubaria a sessão de quem clica.
-                <span className="text-xs text-neutral-500">sua conta não pode ser desativada</span>
-              ) : confirmando === u.id ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs text-neutral-300">
-                    As sessões de {u.email} caem agora, e a senha é trocada no próximo acesso.
-                  </span>
-                  <button
-                    onClick={() => {
-                      setConfirmando("");
-                      aoRedefinirSenha(u);
-                    }}
-                    disabled={ocupado}
-                    className="rounded bg-amber-700 px-3 py-1 font-medium text-white disabled:opacity-60"
-                  >
-                    Confirmar redefinição
-                  </button>
-                  <button
-                    onClick={() => setConfirmando("")}
-                    className="rounded border border-neutral-700 px-3 py-1 hover:bg-neutral-900"
-                  >
-                    Cancelar
-                  </button>
-                </div>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  {/* Conta desativada não entra, então não há senha a redefinir: reative antes. */}
-                  {u.active && (
+    <>
+      <table className="mt-3 w-full border-collapse text-sm">
+        <thead>
+          <tr className="text-left text-neutral-400">
+            <th className="border-b border-neutral-800 py-2">E-mail</th>
+            <th className="border-b border-neutral-800 py-2">Papel</th>
+            <th className="border-b border-neutral-800 py-2">Situação</th>
+            <th className="border-b border-neutral-800 py-2">Último acesso</th>
+            <th className="border-b border-neutral-800 py-2">Ações</th>
+          </tr>
+        </thead>
+        <tbody>
+          {usuarios.map((u) => (
+            <tr key={u.id}>
+              <td className="border-b border-neutral-900 py-2">{u.email}</td>
+              <td className="border-b border-neutral-900 py-2">
+                <label className="sr-only" htmlFor={`papel-${u.id}`}>
+                  Papel de {u.email}
+                </label>
+                <select
+                  id={`papel-${u.id}`}
+                  value={u.role}
+                  disabled={ocupado}
+                  onChange={(e) => aoMudarPapel(u.id, e.target.value as Papel)}
+                  className="rounded border border-neutral-700 bg-neutral-900 px-2 py-1"
+                >
+                  {PAPEIS.map((p) => (
+                    <option key={p} value={p}>
+                      {ROTULO_DO_PAPEL[p]}
+                    </option>
+                  ))}
+                </select>
+              </td>
+              <td className="border-b border-neutral-900 py-2">{u.active ? "Ativo" : "Desativado"}</td>
+              <td className="border-b border-neutral-900 py-2">{quando(u.last_login_at)}</td>
+              <td className="border-b border-neutral-900 py-2">
+                {u.id === idDoAtual ? (
+                  // A recusa mora junto do controle: a própria conta não se desativa — ninguém a
+                  // reativaria na hora, e o admin se trancaria fora. A API confirma a mesma regra.
+                  // Também não se redefine a própria senha por aqui: derrubaria a sessão de quem clica.
+                  <span className="text-xs text-neutral-500">sua conta não pode ser desativada</span>
+                ) : confirmando === u.id ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-neutral-300">
+                      As sessões de {u.email} caem agora, e a senha é trocada no próximo acesso.
+                    </span>
                     <button
-                      onClick={() => setConfirmando(u.id)}
+                      onClick={() => {
+                        setConfirmando("");
+                        aoRedefinirSenha(u);
+                      }}
+                      disabled={ocupado}
+                      className="rounded bg-amber-700 px-3 py-1 font-medium text-white disabled:opacity-60"
+                    >
+                      Confirmar redefinição
+                    </button>
+                    <button
+                      onClick={() => setConfirmando("")}
+                      className="rounded border border-neutral-700 px-3 py-1 hover:bg-neutral-900"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {/* Conta desativada não entra, então não há senha a redefinir: reative antes. */}
+                    {u.active && (
+                      <button
+                        onClick={() => setConfirmando(u.id)}
+                        disabled={ocupado}
+                        className="rounded border border-neutral-700 px-3 py-1 hover:bg-neutral-900 disabled:opacity-60"
+                      >
+                        Redefinir senha
+                      </button>
+                    )}
+                    <button
+                      onClick={() => aoAlternarSituacao(u.id, !u.active)}
                       disabled={ocupado}
                       className="rounded border border-neutral-700 px-3 py-1 hover:bg-neutral-900 disabled:opacity-60"
                     >
-                      Redefinir senha
+                      {u.active ? "Desativar" : "Reativar"}
                     </button>
-                  )}
-                  <button
-                    onClick={() => aoAlternarSituacao(u.id, !u.active)}
-                    disabled={ocupado}
-                    className="rounded border border-neutral-700 px-3 py-1 hover:bg-neutral-900 disabled:opacity-60"
-                  >
-                    {u.active ? "Desativar" : "Reativar"}
-                  </button>
-                </div>
-              )}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+                  </div>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {/* O total diz que a lista é maior do que a página: sem ele, quem chegasse ao fim acharia que
+          viu todo mundo. */}
+      <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-neutral-400">
+        <p>
+          {usuarios.length} de {total}
+        </p>
+        {temMais && (
+          <button
+            onClick={aoCarregarMais}
+            disabled={carregandoMais}
+            className="rounded border border-neutral-700 px-3 py-1 hover:bg-neutral-900 disabled:opacity-60"
+          >
+            {carregandoMais ? "Carregando…" : "Carregar mais"}
+          </button>
+        )}
+      </div>
+    </>
   );
 }
