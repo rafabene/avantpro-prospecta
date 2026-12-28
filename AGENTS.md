@@ -59,7 +59,7 @@ os requisitos da máquina; esta tabela explica **quando** usar cada alvo.
 | --- | --- |
 | `help` | dúvida sobre o que existe; é o alvo default |
 | `setup` | uma vez por clone: dependências, `.env` a partir do exemplo, hooks e `config-check` |
-| `dev` | dia a dia: banco **migrado**, API com recarregamento (`air`) e Vite juntos; `Ctrl-C` encerra os três |
+| `dev` | dia a dia: banco **migrado**, API com recarregamento (`air`), Vite e **provedor falso** juntos; `Ctrl-C` encerra os quatro |
 | `config-check` | antes de culpar o código: valida a configuração do ambiente atual |
 | `config-help` | não sabe o que uma variável aceita, ou qual valor está em uso: imprime o contrato |
 | `web-build` | só o build do front, sem gerar binário: depurar bundle ou embutir à mão |
@@ -79,8 +79,7 @@ os requisitos da máquina; esta tabela explica **quando** usar cada alvo.
 | `migrate-down` | reverte a última migração |
 | `migrate-status` | mostra versão aplicada e pendentes |
 | `user-create` / `user-reset` | criar o primeiro usuário, ou reemitir a senha de quem já existe |
-| `canal-falso` | quer ver o catálogo e o compositor sem credencial do provedor: sobe o provedor falso, e o produto o alcança por `WA_BASE_URL` |
-| `db-seed` | quer ver as telas com dado dentro: cria conversas de exemplo no banco local, pelo caminho de escrita do produto (só em `development`) |
+| `db-seed` | quer ver as telas com dado dentro: cria conversas de exemplo no banco local, pelo caminho de escrita do produto (só em `development`) e deixa **algumas com a janela fechada** (fecha no provedor falso, quando ele está de pé) — são as que abrem o compositor no modo template |
 | `db-reset` | recria o banco local do zero (**apaga os dados locais**) |
 | `clean` | remove binário e build do front; preserva `.gitkeep` e `node_modules` |
 
@@ -194,7 +193,9 @@ do unitário, e vice-versa.
   usuário**: cada teste cria a própria massa.
 - **O envio precisa de um provedor que aceite**: o `cmd/provedor-falso` responde catálogo, janela e
   envio, e o `WA_BASE_URL` do ambiente do e2e aponta para ele. Sem isso, todo envio bateria na rede
-  de verdade e falharia — e o mesmo comando serve ao desenvolvimento (`make canal-falso`).
+  de verdade e falharia. Em desenvolvimento quem o sobe é o `make dev`, na mesma porta do e2e; quem
+  quiser o falso **sozinho** (para ler o log dele limpo, ou apontar outro processo para ele) roda o
+  próprio comando, `go run ./cmd/provedor-falso`.
 - **Como cada teste é independente**: o usuário nasce pelo caminho de operação
   (`go run ./cmd/useradd`, com o DSN do e2e — veja `e2e/usuario.ts`), com e-mail próprio, e a sessão
   de admin sai daí. O comando é chamado **direto**, e não pelo alvo `make user-create`: o alvo

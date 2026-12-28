@@ -46,11 +46,13 @@ setup: ## Instala dependências (inclui o browser do e2e), cria .env e instala o
 	@echo "Pronto. Próximo passo: make db-up && make dev"
 
 .PHONY: dev
-dev: db-up migrate-up ## Banco migrado + API (recarrega ao salvar) + front
-	@echo "API em http://localhost:8080 — front em http://localhost:5173 (Ctrl-C encerra os dois)"
+dev: db-up migrate-up ## Banco migrado + API (recarrega ao salvar) + front + provedor falso
+	@echo "API em http://localhost:8080, front em http://localhost:5173 e provedor falso em http://localhost:8090"
+	@echo "Ligue o canal (WA_PROVIDER=pilot) e o catálogo e o envio funcionam sem credencial — o .env já aponta para o falso."
 	@trap '$(LIMPA_API)' INT TERM HUP EXIT; \
 		( cd $(API_DIR) && go run $(AIR) ) & \
 		( cd $(WEB_DIR) && npm run dev ) & \
+		( cd $(API_DIR) && go run ./cmd/provedor-falso ) & \
 		wait
 
 .PHONY: config-check
@@ -107,12 +109,6 @@ test-e2e: ## Jornada no navegador, no Playwright UI: fica aberto até você ence
 .PHONY: test-e2e-headless
 test-e2e-headless: ## Jornada no navegador, headless — é o que a CI roda (requer Docker)
 	cd $(WEB_DIR) && TESTCONTAINERS_RYUK_DISABLED=true npx playwright test
-
-# O provedor falso responde catálogo, janela e envio: é o que deixa ver o compositor funcionando sem
-# credencial, e é o que o e2e usa para o envio ser aceito. O produto o alcança por `WA_BASE_URL`.
-.PHONY: canal-falso
-canal-falso: ## Sobe um provedor de canal falso (aponte WA_BASE_URL para ele)
-	cd $(API_DIR) && go run ./cmd/provedor-falso
 
 .PHONY: web-build
 web-build: ## Build do front para embutir no binário
@@ -202,7 +198,7 @@ migrate-status: ## Mostra o estado das migrações
 # de escrita do produto — a ingestão e o envio, com canal falso —, e o comando recusa qualquer
 # ambiente que não seja `development`.
 .PHONY: db-seed
-db-seed: ## Popula o banco local com conversas de exemplo (requer banco migrado)
+db-seed: ## Popula o banco local com conversas de exemplo, algumas com a janela fechada (requer banco migrado)
 	@$(call com-banco,cd $(API_DIR) && go run ./cmd/seed)
 
 .PHONY: db-reset
