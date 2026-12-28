@@ -73,7 +73,8 @@ func inteiroDaConsulta(c echo.Context, nome string) (*int, bool) {
 }
 
 // lista é o envelope de coleção do contrato: `data` + `meta`. `data` nunca sai nulo — lista
-// vazia é `[]`, e o front não precisa distinguir "sem item" de "sem resposta".
+// vazia é `[]`, e o front não precisa distinguir "sem item" de "sem resposta". É a forma da
+// fila e das conversas, que paginam por deslocamento.
 type lista[T any] struct {
 	Data []T            `json:"data"`
 	Meta api.Pagination `json:"meta"`
@@ -81,6 +82,24 @@ type lista[T any] struct {
 
 func (p pagina) meta(total int) api.Pagination {
 	return api.Pagination{Page: p.numero, PerPage: p.porPagina, Total: total}
+}
+
+// paginaDaLista é o envelope da lista por chave — usuários e trilha: `data` + `meta` com o
+// total e o cursor da próxima página. O `proximo` nulo é a última; é ele, e não `lidas <
+// total`, que diz se há mais. O total é uma contagem à parte, do filtro inteiro.
+type paginaDaLista[T any] struct {
+	Data []T                   `json:"data"`
+	Meta api.PaginacaoPorChave `json:"meta"`
+}
+
+// tamanhoDaPagina lê só o `per_page`: a lista de usuários e a trilha paginam por chave, e o
+// deslocamento deixou de existir nelas. O padrão e o teto são os do contrato.
+func tamanhoDaPagina(c echo.Context) (int, bool) {
+	tamanho, ok := inteiroDaConsulta(c, "per_page")
+	if !ok {
+		return 0, false
+	}
+	return paginar(nil, tamanho).porPagina, true
 }
 
 // resumoDoUsuario traduz a linha do banco para o recurso do contrato, sem hash de senha nem
@@ -95,14 +114,15 @@ func resumoDoUsuario(u store.User) api.UserSummary {
 	}
 }
 
-// listUsers atende GET /api/v1/users. Só admin (checado no middleware).
+// listUsers atende GET /api/v1/users. Só admin (checado no middleware). A página é por chave:
+// o cursor (`apos`) é o e-mail da última linha lida.
 func (a *authenticator) listUsers(c echo.Context) error {
-	p, ok := paginacaoDaConsulta(c)
+	tamanho, ok := tamanhoDaPagina(c)
 	if !ok {
-		return problem(c, http.StatusBadRequest, "VALIDATION_FAILED", "Os parâmetros de paginação precisam ser números.")
+		return problem(c, http.StatusBadRequest, "VALIDATION_FAILED", "O tamanho da página precisa ser um número.")
 	}
 
-	filtro := store.UserFiltro{Limit: p.porPagina, Offset: p.deslocamento}
+	filtro := store.UserFiltro{Limit: tamanho}
 	// Papel é decisão de negócio, não consulta livre: valor fora do CHECK seria erro de SQL,
 	// e responder 500 por um filtro de tela seria culpar o servidor pelo pedido.
 	if papel := c.QueryParam("role"); papel != "" {
@@ -118,8 +138,17 @@ func (a *authenticator) listUsers(c echo.Context) error {
 		}
 		filtro.Ativo = &ativo
 	}
+	// O cursor é o `meta.proximo` da página lida: o e-mail da última linha. A chave é a própria
+	// ordem, e é o que faz usuário criado no meio não pular nem repetir.
+	if bruto := c.QueryParam("apos"); bruto != "" {
+		email, ok := lerCursorDeUsuario(bruto)
+		if !ok {
+			return problem(c, http.StatusBadRequest, "VALIDATION_FAILED", "Cursor inválido: use o `meta.proximo` da página lida.")
+		}
+		filtro.Apos = email
+	}
 
-	usuarios, total, err := a.users.ListUsers(c.Request().Context(), filtro)
+	usuarios, total, proximo, err := a.users.ListUsers(c.Request().Context(), filtro)
 	if err != nil {
 		a.logger.ErrorContext(c.Request().Context(), "falha ao listar usuários", "error", err)
 		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível listar os usuários.")
@@ -129,7 +158,15 @@ func (a *authenticator) listUsers(c echo.Context) error {
 	for _, u := range usuarios {
 		data = append(data, resumoDoUsuario(u))
 	}
-	return c.JSON(http.StatusOK, lista[api.UserSummary]{Data: data, Meta: p.meta(total)})
+	resposta := paginaDaLista[api.UserSummary]{
+		Data: data,
+		Meta: api.PaginacaoPorChave{PerPage: tamanho, Total: total},
+	}
+	if proximo != nil {
+		cursor := escreverCursorDeUsuario(*proximo)
+		resposta.Meta.Proximo = &cursor
+	}
+	return c.JSON(http.StatusOK, resposta)
 }
 
 // updateUser atende PATCH /api/v1/users/{id}. Só admin. Atualização parcial: só o que vem
@@ -180,14 +217,15 @@ func (a *authenticator) updateUser(c echo.Context) error {
 	return c.JSON(http.StatusOK, resumoDoUsuario(usuario))
 }
 
-// listAudit atende GET /api/v1/auditoria. Só admin. Filtra por ator e por ação.
+// listAudit atende GET /api/v1/auditoria. Só admin. Filtra por ator e por ação, e a página é
+// por chave: o cursor (`apos`) é o par (instante, id) do último evento lido.
 func (a *authenticator) listAudit(c echo.Context) error {
-	p, ok := paginacaoDaConsulta(c)
+	tamanho, ok := tamanhoDaPagina(c)
 	if !ok {
-		return problem(c, http.StatusBadRequest, "VALIDATION_FAILED", "Os parâmetros de paginação precisam ser números.")
+		return problem(c, http.StatusBadRequest, "VALIDATION_FAILED", "O tamanho da página precisa ser um número.")
 	}
 
-	filtro := store.AuditFiltro{Limit: p.porPagina, Offset: p.deslocamento}
+	filtro := store.AuditFiltro{Limit: tamanho}
 	if ator := c.QueryParam("ator_id"); ator != "" {
 		if _, err := uuid.Parse(ator); err != nil {
 			return problem(c, http.StatusBadRequest, "VALIDATION_FAILED", "O filtro por ator precisa de um id válido.")
@@ -197,8 +235,17 @@ func (a *authenticator) listAudit(c echo.Context) error {
 	if acao := c.QueryParam("acao"); acao != "" {
 		filtro.Acao = acao
 	}
+	// O cursor cobre os dois campos da ordem — o instante e o id —, e por isso linha nova no
+	// meio da paginação não pula nem repete. Os filtros continuam valendo com ele.
+	if bruto := c.QueryParam("apos"); bruto != "" {
+		posicao, ok := lerCursorDaTrilha(bruto)
+		if !ok {
+			return problem(c, http.StatusBadRequest, "VALIDATION_FAILED", "Cursor inválido: use o `meta.proximo` da página lida.")
+		}
+		filtro.Apos = &posicao
+	}
 
-	eventos, total, err := a.audit.ListAudit(c.Request().Context(), filtro)
+	eventos, total, proximo, err := a.audit.ListAudit(c.Request().Context(), filtro)
 	if err != nil {
 		a.logger.ErrorContext(c.Request().Context(), "falha ao ler a auditoria", "error", err)
 		return problem(c, http.StatusInternalServerError, "INTERNAL", "Não foi possível ler a auditoria.")
@@ -219,7 +266,15 @@ func (a *authenticator) listAudit(c echo.Context) error {
 			CreatedAt:   e.CriadoEm,
 		})
 	}
-	return c.JSON(http.StatusOK, lista[api.AuditEntry]{Data: data, Meta: p.meta(total)})
+	resposta := paginaDaLista[api.AuditEntry]{
+		Data: data,
+		Meta: api.PaginacaoPorChave{PerPage: tamanho, Total: total},
+	}
+	if proximo != nil {
+		cursor := escreverCursorDaTrilha(*proximo)
+		resposta.Meta.Proximo = &cursor
+	}
+	return c.JSON(http.StatusOK, resposta)
 }
 
 // ponteiroUUID converte o id opcional do ator: a trilha tem evento sem ator (falha de

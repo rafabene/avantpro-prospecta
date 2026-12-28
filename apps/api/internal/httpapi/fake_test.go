@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"sync"
 	"time"
@@ -301,7 +302,7 @@ func (f *fakeBanco) usuarios() []store.User {
 	return out
 }
 
-func (f *fakeBanco) ListUsers(_ context.Context, filtro store.UserFiltro) ([]store.User, int, error) {
+func (f *fakeBanco) ListUsers(_ context.Context, filtro store.UserFiltro) ([]store.User, int, *string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -317,15 +318,22 @@ func (f *fakeBanco) ListUsers(_ context.Context, filtro store.UserFiltro) ([]sto
 	}
 	total := len(filtrados)
 
-	// A paginação real não devolve índice fora da lista; o fake devolve lista vazia.
-	if filtro.Offset >= len(filtrados) {
-		return []store.User{}, total, nil
+	// A página começa **depois** do cursor (o e-mail da última linha lida), como a consulta real:
+	// a lista já vem ordenada por e-mail.
+	pagina := make([]store.User, 0, filtro.Limit)
+	for _, u := range filtrados {
+		if filtro.Apos != "" && u.Email <= filtro.Apos {
+			continue
+		}
+		pagina = append(pagina, u)
 	}
-	fim := filtro.Offset + filtro.Limit
-	if filtro.Limit <= 0 || fim > len(filtrados) {
-		fim = len(filtrados)
+	var proximo *string
+	if filtro.Limit > 0 && len(pagina) > filtro.Limit {
+		pagina = pagina[:filtro.Limit]
+		email := pagina[len(pagina)-1].Email
+		proximo = &email
 	}
-	return filtrados[filtro.Offset:fim], total, nil
+	return pagina, total, proximo, nil
 }
 
 func (f *fakeBanco) UpdateUser(_ context.Context, id string, alt store.AlteracaoDeUsuario, autor store.AuditEvent) (store.User, error) {
@@ -397,7 +405,7 @@ func (f *fakeBanco) UpdateUser(_ context.Context, id string, alt store.Alteracao
 	return atual, nil
 }
 
-func (f *fakeBanco) ListAudit(_ context.Context, filtro store.AuditFiltro) ([]store.AuditEntry, int, error) {
+func (f *fakeBanco) ListAudit(_ context.Context, filtro store.AuditFiltro) ([]store.AuditEntry, int, *store.PosicaoNaTrilha, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -413,7 +421,8 @@ func (f *fakeBanco) ListAudit(_ context.Context, filtro store.AuditFiltro) ([]st
 		return nil
 	}
 
-	// Do mais recente ao mais antigo, como a consulta real.
+	// Do mais recente ao mais antigo, como a consulta real. O instante e o id são estáveis por
+	// posição: o cursor da trilha cobre os dois, e a leitura precisa ser repetível entre páginas.
 	eventos := make([]store.AuditEntry, 0, len(f.auditoria))
 	for i := len(f.auditoria) - 1; i >= 0; i-- {
 		e := f.auditoria[i]
@@ -424,7 +433,8 @@ func (f *fakeBanco) ListAudit(_ context.Context, filtro store.AuditFiltro) ([]st
 			continue
 		}
 		entrada := store.AuditEntry{
-			ID: uuid.NewString(), Acao: e.Acao, Alvo: e.Alvo, Motivo: e.Motivo, CriadoEm: time.Now(),
+			ID: idDaTrilhaDoFake(i), Acao: e.Acao, Alvo: e.Alvo, Motivo: e.Motivo,
+			CriadoEm: instanteDaTrilhaDoFake(i),
 		}
 		// O alvo é resolvido para o e-mail quando é um usuário, como o join da consulta real.
 		if email := emailDoUsuario(e.Alvo); email != nil {
@@ -439,14 +449,41 @@ func (f *fakeBanco) ListAudit(_ context.Context, filtro store.AuditFiltro) ([]st
 		eventos = append(eventos, entrada)
 	}
 	total := len(eventos)
-	if filtro.Offset >= len(eventos) {
-		return []store.AuditEntry{}, total, nil
+
+	// A página começa depois do cursor (a posição do último evento lido), como a consulta real.
+	pagina := make([]store.AuditEntry, 0, filtro.Limit)
+	for _, e := range eventos {
+		if filtro.Apos != nil && !antesDaPosicao(e, *filtro.Apos) {
+			continue
+		}
+		pagina = append(pagina, e)
 	}
-	fim := filtro.Offset + filtro.Limit
-	if filtro.Limit <= 0 || fim > len(eventos) {
-		fim = len(eventos)
+	var proximo *store.PosicaoNaTrilha
+	if filtro.Limit > 0 && len(pagina) > filtro.Limit {
+		pagina = pagina[:filtro.Limit]
+		ultimo := pagina[len(pagina)-1]
+		proximo = &store.PosicaoNaTrilha{CriadoEm: ultimo.CriadoEm, ID: ultimo.ID}
 	}
-	return eventos[filtro.Offset:fim], total, nil
+	return pagina, total, proximo, nil
+}
+
+// antesDaPosicao é o `(created_at, id) < cursor` da consulta real: a linha vem depois da posição
+// quando o instante é menor, ou quando é o mesmo e o id é menor.
+func antesDaPosicao(e store.AuditEntry, apos store.PosicaoNaTrilha) bool {
+	if e.CriadoEm.Before(apos.CriadoEm) {
+		return true
+	}
+	return e.CriadoEm.Equal(apos.CriadoEm) && e.ID < apos.ID
+}
+
+// O instante e o id da linha da trilha são estáveis por posição: `time.Now()` e um uuid novo a
+// cada leitura não dariam ao cursor a chave que ele precisa cobrir.
+func instanteDaTrilhaDoFake(posicao int) time.Time {
+	return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(posicao) * time.Millisecond)
+}
+
+func idDaTrilhaDoFake(posicao int) string {
+	return fmt.Sprintf("00000000-0000-7000-8000-%012x", posicao+1)
 }
 
 func (f *fakeBanco) AssumirConversa(_ context.Context, id string, ttl time.Duration, autor store.AuditEvent) (store.Conversa, error) {

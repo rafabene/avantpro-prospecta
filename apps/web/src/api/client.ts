@@ -199,38 +199,44 @@ async function ler<T>(chamada: () => Promise<{ data?: T; error?: unknown; respon
  */
 const USUARIOS_POR_PAGINA = 20;
 
-/** A página da administração e o total do filtro, que diz se ainda há mais. */
-export type PaginaDeUsuarios = { usuarios: Usuario[]; total: number };
+/** A página da administração, o total do filtro e o cursor da próxima — nulo na última. */
+export type PaginaDeUsuarios = { usuarios: Usuario[]; total: number; proximo: string | null };
 
-/** listarUsuarios lê a lista da administração: a página pedida, o recorte e o total. */
+/**
+ * listarUsuarios lê a lista da administração: a página pedida pelo cursor, o recorte e o total.
+ * Sem `apos`, a primeira página. O cursor é **chave** (o e-mail), e não deslocamento: usuário
+ * criado no meio não pula nem repete linha.
+ */
 export async function listarUsuarios(
   filtro: { role?: Papel; ativo?: boolean } = {},
-  pagina = 1,
+  apos?: string | null,
 ): Promise<PaginaDeUsuarios> {
   const corpo = await ler(() =>
     api.GET("/api/v1/users", {
-      params: { query: { ...filtro, page: pagina, per_page: USUARIOS_POR_PAGINA } },
+      params: { query: { ...filtro, apos: apos ?? undefined, per_page: USUARIOS_POR_PAGINA } },
     }),
   );
-  return { usuarios: corpo.data, total: corpo.meta.total };
+  return { usuarios: corpo.data, total: corpo.meta.total, proximo: corpo.meta.proximo };
 }
 
 /**
- * listarTodosOsUsuarios lê **todas** as páginas. É o que o filtro por ator da trilha precisa: ele
- * oferece todos, e não os vinte primeiros — quem ficasse de fora não teria como ser filtrado, e a
- * trilha é justamente a ferramenta de auditoria.
+ * listarTodosOsUsuarios lê **todas** as páginas, seguindo o cursor até ele vir nulo. É o que o
+ * filtro por ator da trilha precisa: ele oferece todos, e não os vinte primeiros — quem ficasse
+ * de fora não teria como ser filtrado, e a trilha é justamente a ferramenta de auditoria.
  *
- * O teto de páginas existe para não girar sem fim se o total mudar durante a leitura; passar dele é
- * anomalia, e o filtro fica com o que já leu.
+ * O teto de páginas existe para não girar sem fim se o cursor não secar; passar dele é anomalia,
+ * e o filtro fica com o que já leu.
  */
 export async function listarTodosOsUsuarios(filtro: { role?: Papel; ativo?: boolean } = {}): Promise<Usuario[]> {
   const todos: Usuario[] = [];
+  let apos: string | null = null;
   for (let pagina = 1; pagina <= 20; pagina++) {
-    const { usuarios, total } = await listarUsuarios(filtro, pagina);
+    const { usuarios, proximo } = await listarUsuarios(filtro, apos);
     todos.push(...usuarios);
-    if (usuarios.length === 0 || todos.length >= total) {
+    if (usuarios.length === 0 || !proximo) {
       break;
     }
+    apos = proximo;
   }
   return todos;
 }
@@ -282,24 +288,28 @@ export async function redefinirSenha(id: string): Promise<{ ok: true; senhaTempo
 
 /**
  * Quantos registros a trilha pede por página. A ordem é do mais recente para o mais antigo, e o
- * total diz se há mais atrás — a tela não pode esconder o que passou da primeira página.
+ * cursor diz se há mais atrás — a tela não pode esconder o que passou da primeira página.
  */
 const EVENTOS_POR_PAGINA = 20;
 
-/** A página da trilha e o total do filtro, que diz se ainda há mais atrás. */
-export type PaginaDaTrilha = { eventos: EventoDaTrilha[]; total: number };
+/** A página da trilha, o total do filtro e o cursor da próxima — nulo na última. */
+export type PaginaDaTrilha = { eventos: EventoDaTrilha[]; total: number; proximo: string | null };
 
-/** listarAuditoria lê a trilha, do mais recente ao mais antigo, com filtro por ator e ação. */
+/**
+ * listarAuditoria lê a trilha, do mais recente ao mais antigo, com filtro por ator e ação. Sem
+ * `apos`, a primeira página. O cursor é a **chave** (instante e id), e não deslocamento: linha
+ * nova no meio não pula nem repete.
+ */
 export async function listarAuditoria(
   filtro: { ator_id?: string; acao?: string } = {},
-  pagina = 1,
+  apos?: string | null,
 ): Promise<PaginaDaTrilha> {
   const corpo = await ler(() =>
     api.GET("/api/v1/auditoria", {
-      params: { query: { ...filtro, page: pagina, per_page: EVENTOS_POR_PAGINA } },
+      params: { query: { ...filtro, apos: apos ?? undefined, per_page: EVENTOS_POR_PAGINA } },
     }),
   );
-  return { eventos: corpo.data, total: corpo.meta.total };
+  return { eventos: corpo.data, total: corpo.meta.total, proximo: corpo.meta.proximo };
 }
 
 /** Uma conversa da inbox, como a lista a devolve: o contato e a posse vêm resolvidos. */

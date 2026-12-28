@@ -148,8 +148,10 @@ paths:
       operationId: listUsers
       summary: Lista usuários
       description: >-
-        Só `admin`. Lista paginada, sem hash de senha nem token. Filtra por papel (`role`) e
-        por situação (`ativo`). É o que a tela de Usuários e auditoria lê.
+        Só `admin`. Lista paginada por **chave**, sem hash de senha nem token. Filtra por papel
+        (`role`) e por situação (`ativo`). A ordem é o e-mail, e ele é a chave: a escola não para
+        quieta, e usuário criado no meio da paginação não empurra linha de uma página para a
+        outra. É o que a tela de Usuários e auditoria lê.
       parameters:
         - name: role
           in: query
@@ -157,15 +159,16 @@ paths:
         - name: ativo
           in: query
           schema: { type: boolean }
-        - name: page
+        - name: apos
           in: query
-          schema: { type: integer, minimum: 1, default: 1 }
+          description: o `meta.proximo` da página já lida; opaco
+          schema: { type: string }
         - name: per_page
           in: query
           schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
       responses:
         "200":
-          description: Lista paginada
+          description: Lista paginada por chave
           content:
             application/json:
               schema:
@@ -175,7 +178,7 @@ paths:
                   data:
                     type: array
                     items: { $ref: "#/components/schemas/UserSummary" }
-                  meta: { $ref: "#/components/schemas/Pagination" }
+                  meta: { $ref: "#/components/schemas/PaginacaoPorChave" }
         "401":
           $ref: "#/components/responses/Problem"
         "403":
@@ -271,9 +274,12 @@ paths:
       operationId: listAudit
       summary: Lê a trilha de auditoria
       description: >-
-        Só `admin`. Do mais recente ao mais antigo. Filtra por ator (`ator_id`) e por ação
-        (`acao`). A trilha guarda ator, ação, alvo e motivo; nunca conteúdo de conversa,
-        telefone ou e-mail de contato.
+        Só `admin`. Do mais recente ao mais antigo, paginada por **chave**. Filtra por ator
+        (`ator_id`) e por ação (`acao`). A chave é o par (instante, id): o `created_at` é o
+        `now()` da transação, e dois escritores simultâneos podem gravar instantes fora da ordem
+        do id — o cursor cobre os dois, e linha nova no meio da paginação não pula nem repete
+        nada. A trilha guarda ator, ação, alvo e motivo; nunca conteúdo de conversa, telefone ou
+        e-mail de contato.
       parameters:
         - name: ator_id
           in: query
@@ -283,15 +289,16 @@ paths:
           in: query
           description: "código estável da ação, como `user_created`"
           schema: { type: string }
-        - name: page
+        - name: apos
           in: query
-          schema: { type: integer, minimum: 1, default: 1 }
+          description: o `meta.proximo` da página já lida; opaco
+          schema: { type: string }
         - name: per_page
           in: query
           schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
       responses:
         "200":
-          description: Lista paginada
+          description: Lista paginada por chave
           content:
             application/json:
               schema:
@@ -301,7 +308,7 @@ paths:
                   data:
                     type: array
                     items: { $ref: "#/components/schemas/AuditEntry" }
-                  meta: { $ref: "#/components/schemas/Pagination" }
+                  meta: { $ref: "#/components/schemas/PaginacaoPorChave" }
         "400":
           $ref: "#/components/responses/Problem"
         "401":
@@ -820,6 +827,19 @@ components:
         anterior:
           type: [string, "null"]
           description: o cursor da página anterior, para `antes`; nulo no começo da conversa
+    PaginacaoPorChave:
+      type: object
+      required: [per_page, total, proximo]
+      properties:
+        per_page: { type: integer }
+        total:
+          type: integer
+          description: a contagem do filtro, à parte; o "N de M" da tela
+        proximo:
+          type: [string, "null"]
+          description: >-
+            o cursor da próxima página, para `apos`; nulo na última. É ele — e não `lidas <
+            total` — que diz se há mais.
     UsuarioDaMensagem:
       type: object
       required: [id, email]

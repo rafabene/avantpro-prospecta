@@ -334,7 +334,7 @@ func TestListAuditResolveAConversaDaMensagem(t *testing.T) {
 		t.Fatalf("registrar mensagem desconhecida: %v", err)
 	}
 
-	eventos, _, err := db.ListAudit(ctx, AuditFiltro{Limit: 100})
+	eventos, _, _, err := db.ListAudit(ctx, AuditFiltro{Limit: 100})
 	if err != nil {
 		t.Fatalf("listar a trilha: %v", err)
 	}

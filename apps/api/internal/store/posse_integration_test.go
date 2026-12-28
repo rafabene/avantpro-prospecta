@@ -41,7 +41,7 @@ func lerConversaDoBanco(t *testing.T, ctx context.Context, db *Postgres, id stri
 
 func eventosDaAcao(t *testing.T, ctx context.Context, db *Postgres, acao string) []AuditEntry {
 	t.Helper()
-	eventos, _, err := db.ListAudit(ctx, AuditFiltro{Acao: acao, Limit: 100})
+	eventos, _, _, err := db.ListAudit(ctx, AuditFiltro{Acao: acao, Limit: 100})
 	if err != nil {
 		t.Fatalf("ler a auditoria: %v", err)
 	}

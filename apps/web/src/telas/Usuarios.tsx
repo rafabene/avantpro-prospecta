@@ -69,16 +69,13 @@ function ControleDeUsuarios() {
 
   const filtro = filtroDeSituacao(situacao);
   // A chave carrega o filtro: o recorte é parte da consulta, e trocar de recorte é uma leitura
-  // nova em vez de um cache que mente. A lista é **paginada** — a escola tem mais gente do que
-  // cabe numa tela, e a lista sem paginação escondia quem passava da primeira página.
+  // nova em vez de um cache que mente. A lista é **paginada por chave** — a escola tem mais gente
+  // do que cabe numa tela, e a lista sem paginação escondia quem passava da primeira página.
   const usuarios = useInfiniteQuery({
     queryKey: ["usuarios", filtro],
     queryFn: ({ pageParam }) => listarUsuarios(filtro, pageParam),
-    initialPageParam: 1,
-    getNextPageParam: (ultima, paginas) => {
-      const lidos = paginas.reduce((total, pagina) => total + pagina.usuarios.length, 0);
-      return lidos < ultima.total ? paginas.length + 1 : undefined;
-    },
+    initialPageParam: null as string | null,
+    getNextPageParam: (ultima) => ultima.proximo ?? undefined,
   });
   const lista = usuarios.data?.pages.flatMap((pagina) => pagina.usuarios) ?? [];
   const total = usuarios.data?.pages[0]?.total ?? 0;

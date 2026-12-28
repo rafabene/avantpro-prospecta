@@ -123,17 +123,29 @@ type AuditEntry struct {
 	CriadoEm   time.Time
 }
 
-// AuditFiltro recorta a leitura. Campo vazio não filtra.
+// PosicaoNaTrilha é a chave da ordem da trilha: o instante do registro e o id, que desempata os
+// do mesmo instante. O cursor cobre os dois porque `created_at` é o `now()` da transação — dois
+// escritores simultâneos podem ter instantes fora da ordem do id, e um cursor só por id pularia
+// ou repetiria linha.
+type PosicaoNaTrilha struct {
+	CriadoEm time.Time
+	ID       string
+}
+
+// AuditFiltro recorta a leitura. Campo vazio não filtra. `Apos` é o cursor da página: a
+// página começa depois dele, do mais recente para o mais antigo.
 type AuditFiltro struct {
 	AtorID string
 	Acao   string
 	Limit  int
-	Offset int
+	Apos   *PosicaoNaTrilha
 }
 
-// ListAudit devolve a página e o total do filtro, do mais recente ao mais antigo. A leitura
-// é da trilha inteira: não há filtro por ator que esconda a falha de login sem ator.
-func (p *Postgres) ListAudit(ctx context.Context, f AuditFiltro) ([]AuditEntry, int, error) {
+// ListAudit devolve a página, o total do filtro e o cursor da próxima página — nulo na última,
+// do mais recente ao mais antigo. A leitura é da trilha inteira: não há filtro por ator que
+// esconda a falha de login sem ator. A página é por **chave**, e não por deslocamento: a trilha
+// cresce o tempo todo, e uma chave nova no meio não empurra linha de uma página para a outra.
+func (p *Postgres) ListAudit(ctx context.Context, f AuditFiltro) ([]AuditEntry, int, *PosicaoNaTrilha, error) {
 	onde := "where true"
 	var args []any
 	if f.AtorID != "" {
@@ -147,18 +159,28 @@ func (p *Postgres) ListAudit(ctx context.Context, f AuditFiltro) ([]AuditEntry, 
 
 	var total int
 	if err := p.Pool.QueryRow(ctx, `select count(*) from audit_log a `+onde, args...).Scan(&total); err != nil {
-		return nil, 0, fmt.Errorf("contar auditoria: %w", err)
+		return nil, 0, nil, fmt.Errorf("contar auditoria: %w", err)
 	}
 
-	// O id desempata: dois eventos no mesmo milissegundo mantêm ordem estável entre páginas.
-	// O alvo pode ser um id de usuário (criar, desativar, reativar, trocar papel) ou um valor
-	// técnico (caminho, número, wamid); o join resolve o primeiro caso e deixa o resto nulo. O
-	// motivo segue a mesma regra: na expiração da posse, é o id de quem a tinha.
+	// O id desempata: dois eventos no mesmo instante mantêm ordem estável entre páginas. O alvo
+	// pode ser um id de usuário (criar, desativar, reativar, trocar papel) ou um valor técnico
+	// (caminho, número, wamid); o join resolve o primeiro caso e deixa o resto nulo. O motivo
+	// segue a mesma regra: na expiração da posse, é o id de quem a tinha.
 	//
-	// Nas ações de mensagem o alvo é o wamid, e a mensagem sabe a conversa: mais um join a resolve,
-	// para a tela levar a linha até lá. O join é restrito às ações de mensagem — nas demais o alvo
-	// nunca é um wamid —, e a lista sai das constantes para a leitura acompanhar a gravação.
+	// Nas ações de mensagem o alvo é o wamid, e a mensagem sabe a conversa: mais um join a
+	// resolve, para a tela levar a linha até lá. O join é restrito às ações de mensagem — nas
+	// demais o alvo nunca é um wamid —, e a lista sai das constantes para a leitura acompanhar a
+	// gravação.
 	args = append(args, ActionMessageEdited, ActionMessageRevoked, ActionMessageReacted)
+	var aposEm *time.Time
+	var aposID *string
+	if f.Apos != nil {
+		aposEm, aposID = &f.Apos.CriadoEm, &f.Apos.ID
+	}
+	// O `limit` é um a mais que a página: é o que diz se há mais, sem contar de novo. A chave do
+	// cursor é o par (instante, id), na mesma ordem do `order by`.
+	limite := f.Limit + 1
+	paginaArgs := append(append([]any{}, args...), aposEm, aposID, limite)
 	consulta := fmt.Sprintf(`
 		select a.id, a.actor_id, u.email, alvo.email, motivo.email, a.action, a.target, a.reason, a.created_at, m.conversa_id
 		from audit_log a
@@ -167,26 +189,33 @@ func (p *Postgres) ListAudit(ctx context.Context, f AuditFiltro) ([]AuditEntry, 
 		left join app_user motivo on motivo.id::text = a.reason
 		left join mensagem m on m.wamid = a.target and a.action in ($%d, $%d, $%d)
 		%s
+		  and ($%d::timestamptz is null or (a.created_at, a.id) < ($%d, $%d::uuid))
 		order by a.created_at desc, a.id desc
-		limit $%d offset $%d`, len(args)-2, len(args)-1, len(args), onde, len(args)+1, len(args)+2)
-	args = append(args, f.Limit, f.Offset)
+		limit $%d`, len(args)-2, len(args)-1, len(args), onde, len(args)+1, len(args)+1, len(args)+2, len(args)+3)
 
-	rows, err := p.Pool.Query(ctx, consulta, args...)
+	rows, err := p.Pool.Query(ctx, consulta, paginaArgs...)
 	if err != nil {
-		return nil, 0, fmt.Errorf("listar auditoria: %w", err)
+		return nil, 0, nil, fmt.Errorf("listar auditoria: %w", err)
 	}
 	defer rows.Close()
 
-	eventos := make([]AuditEntry, 0, f.Limit)
+	eventos := make([]AuditEntry, 0, limite)
 	for rows.Next() {
 		var e AuditEntry
 		if err := rows.Scan(&e.ID, &e.AtorID, &e.AtorEmail, &e.AlvoEmail, &e.MotivoEmail, &e.Acao, &e.Alvo, &e.Motivo, &e.CriadoEm, &e.ConversaID); err != nil {
-			return nil, 0, fmt.Errorf("ler auditoria: %w", err)
+			return nil, 0, nil, fmt.Errorf("ler auditoria: %w", err)
 		}
 		eventos = append(eventos, e)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, 0, fmt.Errorf("listar auditoria: %w", err)
+		return nil, 0, nil, fmt.Errorf("listar auditoria: %w", err)
 	}
-	return eventos, total, nil
+
+	var proximo *PosicaoNaTrilha
+	if f.Limit > 0 && len(eventos) > f.Limit {
+		eventos = eventos[:f.Limit]
+		ultimo := eventos[len(eventos)-1]
+		proximo = &PosicaoNaTrilha{CriadoEm: ultimo.CriadoEm, ID: ultimo.ID}
+	}
+	return eventos, total, proximo, nil
 }

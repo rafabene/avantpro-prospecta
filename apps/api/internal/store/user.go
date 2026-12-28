@@ -71,14 +71,17 @@ func (p *Postgres) UserByID(ctx context.Context, id string) (User, error) {
 // UserFiltro recorta a lista de usuários. Papel vazio não filtra; `Ativo` nulo não filtra
 // — o serviço precisa distinguir "não mandou filtro" de "quer só os desativados".
 type UserFiltro struct {
-	Role   string
-	Ativo  *bool
-	Limit  int
-	Offset int
+	Role  string
+	Ativo *bool
+	Limit int
+	// Apos é o e-mail da última linha lida: a página começa **depois** dele, e vazio é a
+	// primeira. O e-mail é único e estável, e é a ordem — por isso ele é a chave do cursor.
+	Apos string
 }
 
 // condicoesDeUsuario monta o WHERE em dados: cada filtro presente vira um parâmetro, e o
-// valor nunca vira SQL — coluna é sempre nome nosso, valor é sempre parâmetro.
+// valor nunca vira SQL — coluna é sempre nome nosso, valor é sempre parâmetro. O `apos` fica
+// de fora daqui: ele recorta a página, não o total, que é do filtro inteiro.
 func condicoesDeUsuario(f UserFiltro) (string, []any) {
 	onde := "where true"
 	var args []any
@@ -93,43 +96,59 @@ func condicoesDeUsuario(f UserFiltro) (string, []any) {
 	return onde, args
 }
 
-// ListUsers devolve a página e o total do filtro. O total é do filtro, não da tabela: a
-// tela mostra "N de M" do que ela pediu.
-func (p *Postgres) ListUsers(ctx context.Context, f UserFiltro) ([]User, int, error) {
+// ListUsers devolve a página, o total do filtro e o cursor da próxima página — nulo na
+// última. O total é do filtro, e não do que sobra depois do cursor: a tela mostra "N de M" do
+// que ela pediu. A página é por **chave**, e não por deslocamento: o e-mail é único e estável,
+// e é a ordem — usuário criado no meio não empurra linha de uma página para a outra.
+func (p *Postgres) ListUsers(ctx context.Context, f UserFiltro) ([]User, int, *string, error) {
 	onde, args := condicoesDeUsuario(f)
 
 	var total int
 	if err := p.Pool.QueryRow(ctx, `select count(*) from app_user `+onde, args...).Scan(&total); err != nil {
-		return nil, 0, fmt.Errorf("contar usuários: %w", err)
+		return nil, 0, nil, fmt.Errorf("contar usuários: %w", err)
 	}
 
-	// A ordem é o e-mail: único e estável, o que mantém a paginação previsível. A lista não
-	// lê o hash da senha: o que não se usa não se carrega.
+	// A comparação é a mesma collation do `order by email`, então a chave casa com a ordem
+	// exatamente. O `limit` é um a mais que a página: é o que diz se há mais, sem contar de novo.
+	var apos *string
+	if f.Apos != "" {
+		apos = &f.Apos
+	}
+	limite := f.Limit + 1
+	paginaArgs := append(append([]any{}, args...), apos, limite)
 	consulta := fmt.Sprintf(`
 		select id, email, role, active, last_login_at
 		from app_user %s
+		  and ($%d::text is null or email > $%d)
 		order by email
-		limit $%d offset $%d`, onde, len(args)+1, len(args)+2)
-	args = append(args, f.Limit, f.Offset)
+		limit $%d`, onde, len(args)+1, len(args)+1, len(args)+2)
 
-	rows, err := p.Pool.Query(ctx, consulta, args...)
+	rows, err := p.Pool.Query(ctx, consulta, paginaArgs...)
 	if err != nil {
-		return nil, 0, fmt.Errorf("listar usuários: %w", err)
+		return nil, 0, nil, fmt.Errorf("listar usuários: %w", err)
 	}
 	defer rows.Close()
 
-	usuarios := make([]User, 0, f.Limit)
+	// A lista não lê o hash da senha: o que não se usa não se carrega.
+	usuarios := make([]User, 0, limite)
 	for rows.Next() {
 		var u User
 		if err := rows.Scan(&u.ID, &u.Email, &u.Role, &u.Active, &u.LastLoginAt); err != nil {
-			return nil, 0, fmt.Errorf("ler usuário: %w", err)
+			return nil, 0, nil, fmt.Errorf("ler usuário: %w", err)
 		}
 		usuarios = append(usuarios, u)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, 0, fmt.Errorf("listar usuários: %w", err)
+		return nil, 0, nil, fmt.Errorf("listar usuários: %w", err)
 	}
-	return usuarios, total, nil
+
+	var proximo *string
+	if f.Limit > 0 && len(usuarios) > f.Limit {
+		usuarios = usuarios[:f.Limit]
+		email := usuarios[len(usuarios)-1].Email
+		proximo = &email
+	}
+	return usuarios, total, proximo, nil
 }
 
 // AlteracaoDeUsuario é a atualização parcial (ADR-018): campo nulo não muda. Pelo menos um

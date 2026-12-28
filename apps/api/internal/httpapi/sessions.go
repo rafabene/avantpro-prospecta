@@ -45,7 +45,7 @@ type Users interface {
 	UpdatePassword(ctx context.Context, userID, passwordHash string, mustChangePassword bool, auditoria *store.AuditEvent) error
 	ChangePassword(ctx context.Context, userID, passwordHash string, mustChangePassword bool, auditoria *store.AuditEvent) error
 	UpdateLastLogin(ctx context.Context, userID string, quando time.Time) error
-	ListUsers(ctx context.Context, filtro store.UserFiltro) ([]store.User, int, error)
+	ListUsers(ctx context.Context, filtro store.UserFiltro) ([]store.User, int, *string, error)
 	UpdateUser(ctx context.Context, id string, alt store.AlteracaoDeUsuario, autor store.AuditEvent) (store.User, error)
 }
 
@@ -53,7 +53,7 @@ type Users interface {
 // tela da administração.
 type Auditoria interface {
 	RecordAudit(ctx context.Context, e store.AuditEvent) error
-	ListAudit(ctx context.Context, filtro store.AuditFiltro) ([]store.AuditEntry, int, error)
+	ListAudit(ctx context.Context, filtro store.AuditFiltro) ([]store.AuditEntry, int, *store.PosicaoNaTrilha, error)
 }
 
 type authenticator struct {

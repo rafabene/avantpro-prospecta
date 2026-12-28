@@ -1,11 +1,8 @@
 package httpapi
 
 import (
-	"encoding/base64"
 	"errors"
 	"net/http"
-	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
@@ -59,31 +56,6 @@ func (a *authenticator) listConversationMessages(c echo.Context) error {
 		resposta.Meta.Anterior = &cursor
 	}
 	return c.JSON(http.StatusOK, resposta)
-}
-
-// O cursor é opaco para a tela: a posição codificada, que o servidor lê de volta. Não é segredo —
-// quem o lê só acha um instante e um id de mensagem que ele já viu.
-func escreverCursor(p store.PosicaoNaThread) string {
-	return base64.RawURLEncoding.EncodeToString([]byte(p.OcorridaEm.UTC().Format(time.RFC3339Nano) + "|" + p.ID))
-}
-
-func lerCursor(bruto string) (store.PosicaoNaThread, bool) {
-	decodificado, err := base64.RawURLEncoding.DecodeString(bruto)
-	if err != nil {
-		return store.PosicaoNaThread{}, false
-	}
-	instante, id, ok := strings.Cut(string(decodificado), "|")
-	if !ok {
-		return store.PosicaoNaThread{}, false
-	}
-	ocorrida, err := time.Parse(time.RFC3339Nano, instante)
-	if err != nil {
-		return store.PosicaoNaThread{}, false
-	}
-	if _, err := uuid.Parse(id); err != nil {
-		return store.PosicaoNaThread{}, false
-	}
-	return store.PosicaoNaThread{OcorridaEm: ocorrida, ID: id}, true
 }
 
 // O banco guarda o vocabulário do provedor; o contrato fala o nosso. Tipo novo do canal não
