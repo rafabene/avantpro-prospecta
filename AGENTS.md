@@ -79,6 +79,7 @@ os requisitos da máquina; esta tabela explica **quando** usar cada alvo.
 | `migrate-down` | reverte a última migração |
 | `migrate-status` | mostra versão aplicada e pendentes |
 | `user-create` / `user-reset` | criar o primeiro usuário, ou reemitir a senha de quem já existe |
+| `db-seed` | quer ver as telas com dado dentro: cria conversas de exemplo no banco local, pelo caminho de escrita do produto (só em `development`) |
 | `db-reset` | recria o banco local do zero (**apaga os dados locais**) |
 | `clean` | remove binário e build do front; preserva `.gitkeep` e `node_modules` |
 
@@ -191,9 +192,12 @@ do unitário, e vice-versa.
 - Banco recriado a cada execução (container novo e `make migrate-up`), e o setup **não cria
   usuário**: cada teste cria a própria massa.
 - **Como cada teste é independente**: o usuário nasce pelo caminho de operação
-  (`make user-create`, com o DSN do e2e — veja `e2e/usuario.ts`), com e-mail próprio, e a sessão de
-  admin sai daí. Sem isso, um usuário compartilhado amarraria a suíte à ordem: a senha temporária
-  deixa de valer no primeiro acesso, e um caso dependeria do que o anterior fez.
+  (`go run ./cmd/useradd`, com o DSN do e2e — veja `e2e/usuario.ts`), com e-mail próprio, e a sessão
+  de admin sai daí. O comando é chamado **direto**, e não pelo alvo `make user-create`: o alvo
+  arrasta `db-up` (o Postgres de desenvolvimento, que nenhum teste usa), e com a suíte em paralelo
+  isso vira uma corrida de `docker compose up`. Sem isso, um usuário compartilhado amarraria a
+  suíte à ordem: a senha temporária deixa de valer no primeiro acesso, e um caso dependeria do que o
+  anterior fez.
 - A suíte roda com `workers: 4`, e o paralelismo é **por arquivo**: dentro de cada arquivo a ordem é
   preservada — é o que o caso que esvazia a fila precisa —, e arquivos diferentes rodam juntos. Um
   banco só, e quem se isola é o teste, com e-mail e contato próprios; a medição é o que sustenta a
