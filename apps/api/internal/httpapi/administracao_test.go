@@ -16,6 +16,13 @@ type listaResposta[T any] struct {
 	Meta api.Pagination `json:"meta"`
 }
 
+// paginaPorChaveResposta espelha o envelope da lista por **chave** — usuários e trilha: `data` +
+// `meta` com o total do filtro e o cursor da próxima página.
+type paginaPorChaveResposta[T any] struct {
+	Data []T                   `json:"data"`
+	Meta api.PaginacaoPorChave `json:"meta"`
+}
+
 func TestListUsersComoAdminDevolveListaEDevolveTotal(t *testing.T) {
 	bank := bankWithRole(t, "admin")
 	bank.byID = map[string]store.User{
@@ -30,7 +37,7 @@ func TestListUsersComoAdminDevolveListaEDevolveTotal(t *testing.T) {
 		t.Fatalf("esperava 200, veio %d (%s)", rec.Code, rec.Body.String())
 	}
 
-	var resposta listaResposta[api.UserSummary]
+	var resposta paginaPorChaveResposta[api.UserSummary]
 	if err := json.Unmarshal(rec.Body.Bytes(), &resposta); err != nil {
 		t.Fatalf("resposta deveria ser lista de usuários: %v (%s)", err, rec.Body.String())
 	}
@@ -69,7 +76,7 @@ func TestListUsersFiltraPorPapelESituacao(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s: esperava 200, veio %d (%s)", nome, rec.Code, rec.Body.String())
 		}
-		var resposta listaResposta[api.UserSummary]
+		var resposta paginaPorChaveResposta[api.UserSummary]
 		if err := json.Unmarshal(rec.Body.Bytes(), &resposta); err != nil {
 			t.Fatalf("%s: resposta inválida: %v", nome, err)
 		}
@@ -317,7 +324,7 @@ func TestListAuditFiltraPorAtorEAcao(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s: esperava 200, veio %d (%s)", nome, rec.Code, rec.Body.String())
 		}
-		var resposta listaResposta[api.AuditEntry]
+		var resposta paginaPorChaveResposta[api.AuditEntry]
 		if err := json.Unmarshal(rec.Body.Bytes(), &resposta); err != nil {
 			t.Fatalf("%s: resposta inválida: %v (%s)", nome, err, rec.Body.String())
 		}
@@ -356,7 +363,7 @@ func TestListAuditResolveOAlvoQueEUsuario(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("esperava 200, veio %d (%s)", rec.Code, rec.Body.String())
 	}
-	var resposta listaResposta[api.AuditEntry]
+	var resposta paginaPorChaveResposta[api.AuditEntry]
 	if err := json.Unmarshal(rec.Body.Bytes(), &resposta); err != nil {
 		t.Fatalf("resposta inválida: %v (%s)", err, rec.Body.String())
 	}
@@ -393,7 +400,7 @@ func TestListAuditResolveODonoDaPosseExpirada(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("esperava 200, veio %d (%s)", rec.Code, rec.Body.String())
 	}
-	var resposta listaResposta[api.AuditEntry]
+	var resposta paginaPorChaveResposta[api.AuditEntry]
 	if err := json.Unmarshal(rec.Body.Bytes(), &resposta); err != nil {
 		t.Fatalf("resposta inválida: %v (%s)", err, rec.Body.String())
 	}
@@ -432,4 +439,161 @@ func TestListAuditSemPapelAdminResponde403(t *testing.T) {
 		t.Fatalf("esperava 403, veio %d (%s)", rec.Code, rec.Body.String())
 	}
 	assertProblemCode(t, rec, "FORBIDDEN")
+}
+
+// A lista de usuários pagina por **chave**: o cursor é o e-mail da última linha lida, e usuário
+// criado no meio da paginação não pula nem repete linha. O teste cria um no meio — no vão entre a
+// primeira e a segunda página, que o deslocamento não fecharia.
+func TestListUsersPaginaPorChaveNaoPulaNemRepete(t *testing.T) {
+	bank := bankWithRole(t, "admin")
+	bank.byID = map[string]store.User{
+		"00000000-0000-4000-8000-0000000000a1": {ID: "00000000-0000-4000-8000-0000000000a1", Email: "ana@escola.test", Role: "atendente", Active: true},
+		"00000000-0000-4000-8000-0000000000b2": {ID: "00000000-0000-4000-8000-0000000000b2", Email: "bia@escola.test", Role: "professora", Active: true},
+		"00000000-0000-4000-8000-0000000000c3": {ID: "00000000-0000-4000-8000-0000000000c3", Email: "caio@escola.test", Role: "atendente", Active: true},
+	}
+	h := routerForTest(t, nil, sessionConfig(), bank)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
+
+	rec := login.enviar(h, http.MethodGet, "/api/v1/users?per_page=2", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("esperava 200, veio %d (%s)", rec.Code, rec.Body.String())
+	}
+	var primeira paginaPorChaveResposta[api.UserSummary]
+	if err := json.Unmarshal(rec.Body.Bytes(), &primeira); err != nil {
+		t.Fatalf("resposta inválida: %v (%s)", err, rec.Body.String())
+	}
+	if len(primeira.Data) != 2 || primeira.Meta.Total != 4 {
+		t.Fatalf("primeira página: esperava 2 de 4, veio %d de %d", len(primeira.Data), primeira.Meta.Total)
+	}
+	if primeira.Meta.Proximo == nil {
+		t.Fatal("a primeira página deveria devolver o cursor da próxima")
+	}
+
+	// "bob" entra **no meio**: depois do cursor (bia) e antes da linha que ele empurraria com
+	// deslocamento (caio). É esse o vão que a chave fecha.
+	bank.mu.Lock()
+	bank.byID["00000000-0000-4000-8000-0000000000d4"] = store.User{
+		ID: "00000000-0000-4000-8000-0000000000d4", Email: "bob@escola.test", Role: "atendente", Active: true,
+	}
+	bank.mu.Unlock()
+
+	vistos := []string{string(primeira.Data[0].Email), string(primeira.Data[1].Email)}
+	proximo := *primeira.Meta.Proximo
+	for proximo != "" {
+		rec := login.enviar(h, http.MethodGet, "/api/v1/users?per_page=2&apos="+proximo, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("esperava 200, veio %d (%s)", rec.Code, rec.Body.String())
+		}
+		var pagina paginaPorChaveResposta[api.UserSummary]
+		if err := json.Unmarshal(rec.Body.Bytes(), &pagina); err != nil {
+			t.Fatalf("resposta inválida: %v (%s)", err, rec.Body.String())
+		}
+		for _, u := range pagina.Data {
+			vistos = append(vistos, string(u.Email))
+		}
+		if pagina.Meta.Proximo == nil {
+			break
+		}
+		proximo = *pagina.Meta.Proximo
+	}
+
+	esperados := []string{"ana@escola.test", "bia@escola.test", "bob@escola.test", "caio@escola.test", "dona@escola.test"}
+	if len(vistos) != len(esperados) {
+		t.Fatalf("nem pula nem repete: %v, esperava %v", vistos, esperados)
+	}
+	for i := range esperados {
+		if vistos[i] != esperados[i] {
+			t.Fatalf("a chave mantém a ordem entre páginas: %v, esperava %v", vistos, esperados)
+		}
+	}
+}
+
+func TestListUsersComCursorInvalidoResponde400(t *testing.T) {
+	bank := bankWithRole(t, "admin")
+	h := routerForTest(t, nil, sessionConfig(), bank)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
+
+	rec := login.enviar(h, http.MethodGet, "/api/v1/users?apos=@@@", "")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("esperava 400, veio %d (%s)", rec.Code, rec.Body.String())
+	}
+	assertProblemCode(t, rec, "VALIDATION_FAILED")
+}
+
+// A trilha pagina por **chave** (instante e id): evento novo no meio não pula nem repete as
+// linhas que já existiam. O filtro continua valendo com o cursor.
+func TestListAuditPaginaPorChaveNaoPulaNemRepete(t *testing.T) {
+	bank := bankWithRole(t, "admin")
+	h := routerForTest(t, nil, sessionConfig(), bank)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
+
+	bank.mu.Lock()
+	bank.auditoria = []store.AuditEvent{
+		{Acao: store.ActionUserCreated, Alvo: "novo-1"},
+		{Acao: store.ActionUserCreated, Alvo: "novo-2"},
+		{Acao: store.ActionUserCreated, Alvo: "novo-3"},
+		{Acao: store.ActionUserCreated, Alvo: "novo-4"},
+		{Acao: store.ActionUserCreated, Alvo: "novo-5"},
+	}
+	bank.mu.Unlock()
+
+	rec := login.enviar(h, http.MethodGet, "/api/v1/auditoria?per_page=2&acao=user_created", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("esperava 200, veio %d (%s)", rec.Code, rec.Body.String())
+	}
+	var primeira paginaPorChaveResposta[api.AuditEntry]
+	if err := json.Unmarshal(rec.Body.Bytes(), &primeira); err != nil {
+		t.Fatalf("resposta inválida: %v (%s)", err, rec.Body.String())
+	}
+	if len(primeira.Data) != 2 || primeira.Meta.Total != 5 || primeira.Meta.Proximo == nil {
+		t.Fatalf("primeira página: esperava 2 de 5 com cursor, veio %d de %d (%v)", len(primeira.Data), primeira.Meta.Total, primeira.Meta.Proximo)
+	}
+
+	// Um evento de **outra** ação entra no meio: o filtro por ação continua valendo com o cursor.
+	bank.mu.Lock()
+	bank.auditoria = append(bank.auditoria, store.AuditEvent{Acao: store.ActionUserDeactivated, Alvo: "novo-6"})
+	bank.mu.Unlock()
+
+	alvos := []string{primeira.Data[0].Target, primeira.Data[1].Target}
+	proximo := *primeira.Meta.Proximo
+	for proximo != "" {
+		rec := login.enviar(h, http.MethodGet, "/api/v1/auditoria?per_page=2&acao=user_created&apos="+proximo, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("esperava 200, veio %d (%s)", rec.Code, rec.Body.String())
+		}
+		var pagina paginaPorChaveResposta[api.AuditEntry]
+		if err := json.Unmarshal(rec.Body.Bytes(), &pagina); err != nil {
+			t.Fatalf("resposta inválida: %v (%s)", err, rec.Body.String())
+		}
+		for _, e := range pagina.Data {
+			alvos = append(alvos, e.Target)
+		}
+		if pagina.Meta.Proximo == nil {
+			break
+		}
+		proximo = *pagina.Meta.Proximo
+	}
+
+	// Do mais recente ao mais antigo, e nada de outra ação: o filtro vale com o cursor.
+	esperados := []string{"novo-5", "novo-4", "novo-3", "novo-2", "novo-1"}
+	if len(alvos) != len(esperados) {
+		t.Fatalf("nem pula nem repete: %v, esperava %v", alvos, esperados)
+	}
+	for i := range esperados {
+		if alvos[i] != esperados[i] {
+			t.Fatalf("ordem da chave: %v, esperava %v", alvos, esperados)
+		}
+	}
+}
+
+func TestListAuditComCursorInvalidoResponde400(t *testing.T) {
+	bank := bankWithRole(t, "admin")
+	h := routerForTest(t, nil, sessionConfig(), bank)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
+
+	rec := login.enviar(h, http.MethodGet, "/api/v1/auditoria?apos=nao-e-base64!", "")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("esperava 400, veio %d (%s)", rec.Code, rec.Body.String())
+	}
+	assertProblemCode(t, rec, "VALIDATION_FAILED")
 }

@@ -147,7 +147,7 @@ export interface paths {
         };
         /**
          * Lista usuários
-         * @description Só `admin`. Lista paginada, sem hash de senha nem token. Filtra por papel (`role`) e por situação (`ativo`). É o que a tela de Usuários e auditoria lê.
+         * @description Só `admin`. Lista paginada por **chave**, sem hash de senha nem token. Filtra por papel (`role`) e por situação (`ativo`). A ordem é o e-mail, e ele é a chave: a escola não para quieta, e usuário criado no meio da paginação não empurra linha de uma página para a outra. É o que a tela de Usuários e auditoria lê.
          */
         get: operations["listUsers"];
         put?: never;
@@ -211,7 +211,7 @@ export interface paths {
         };
         /**
          * Lê a trilha de auditoria
-         * @description Só `admin`. Do mais recente ao mais antigo. Filtra por ator (`ator_id`) e por ação (`acao`). A trilha guarda ator, ação, alvo e motivo; nunca conteúdo de conversa, telefone ou e-mail de contato.
+         * @description Só `admin`. Do mais recente ao mais antigo, paginada por **chave**. Filtra por ator (`ator_id`) e por ação (`acao`). A chave é o par (instante, id): o `created_at` é o `now()` da transação, e dois escritores simultâneos podem gravar instantes fora da ordem do id — o cursor cobre os dois, e linha nova no meio da paginação não pula nem repete nada. A trilha guarda ator, ação, alvo e motivo; nunca conteúdo de conversa, telefone ou e-mail de contato.
          */
         get: operations["listAudit"];
         put?: never;
@@ -524,6 +524,13 @@ export interface components {
             per_page: number;
             /** @description o cursor da página anterior, para `antes`; nulo no começo da conversa */
             anterior: string | null;
+        };
+        PaginacaoPorChave: {
+            per_page: number;
+            /** @description a contagem do filtro, à parte; o "N de M" da tela */
+            total: number;
+            /** @description o cursor da próxima página, para `apos`; nulo na última. É ele — e não `lidas < total` — que diz se há mais. */
+            proximo: string | null;
         };
         /** @description quem da equipe enviou */
         UsuarioDaMensagem: {
@@ -932,7 +939,8 @@ export interface operations {
             query?: {
                 role?: components["schemas"]["Role"];
                 ativo?: boolean;
-                page?: number;
+                /** @description o `meta.proximo` da página já lida; opaco */
+                apos?: string;
                 per_page?: number;
             };
             header?: never;
@@ -941,7 +949,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Lista paginada */
+            /** @description Lista paginada por chave */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -949,7 +957,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: components["schemas"]["UserSummary"][];
-                        meta: components["schemas"]["Pagination"];
+                        meta: components["schemas"]["PaginacaoPorChave"];
                     };
                 };
             };
@@ -1049,7 +1057,8 @@ export interface operations {
                 ator_id?: string;
                 /** @description código estável da ação, como `user_created` */
                 acao?: string;
-                page?: number;
+                /** @description o `meta.proximo` da página já lida; opaco */
+                apos?: string;
                 per_page?: number;
             };
             header?: never;
@@ -1058,7 +1067,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Lista paginada */
+            /** @description Lista paginada por chave */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1066,7 +1075,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: components["schemas"]["AuditEntry"][];
-                        meta: components["schemas"]["Pagination"];
+                        meta: components["schemas"]["PaginacaoPorChave"];
                     };
                 };
             };

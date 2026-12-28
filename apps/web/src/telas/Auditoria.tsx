@@ -28,17 +28,15 @@ function Trilha() {
   // só oferecesse os vinte primeiros esconderia o resto — e a trilha é a ferramenta de auditoria.
   // A leitura é sempre "todos", inclusive os desativados: a trilha tem eventos deles.
   const usuarios = useQuery({ queryKey: ["usuarios", "todos"], queryFn: () => listarTodosOsUsuarios({}) });
-  // A trilha é **paginada**: a mais recente primeiro, e o total diz se há mais atrás. Sem isso, um
-  // dia movimentado esconderia o resto em silêncio — na ferramenta que existe para auditar.
+  // A trilha é **paginada por chave**: a mais recente primeiro, e o cursor diz se há mais atrás.
+  // Sem isso, um dia movimentado esconderia o resto em silêncio — na ferramenta que existe para
+  // auditar.
   const trilha = useInfiniteQuery({
     queryKey: ["auditoria", atorId, acao],
     queryFn: ({ pageParam }) =>
       listarAuditoria({ ator_id: atorId || undefined, acao: acao || undefined }, pageParam),
-    initialPageParam: 1,
-    getNextPageParam: (ultima, paginas) => {
-      const lidos = paginas.reduce((total, pagina) => total + pagina.eventos.length, 0);
-      return lidos < ultima.total ? paginas.length + 1 : undefined;
-    },
+    initialPageParam: null as string | null,
+    getNextPageParam: (ultima) => ultima.proximo ?? undefined,
   });
   const eventos = trilha.data?.pages.flatMap((pagina) => pagina.eventos) ?? [];
   const total = trilha.data?.pages[0]?.total ?? 0;

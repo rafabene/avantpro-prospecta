@@ -22,36 +22,36 @@ import {
  * dele cair na primeira página: era assim que a suíte passava com vinte pessoas e falhava com
  * vinte e uma. A espera é pela resposta da lista — clicar e torcer deixaria a asserção correndo com
  * a leitura.
+ *
+ * A lista pagina por **chave** — o cursor é o e-mail da última linha lida —, e não por
+ * deslocamento: usuário criado por outro caso no meio da paginação não empurra linha para o vão
+ * entre as páginas. Uma leitura basta; recarregar e reler deixou de ser necessário.
  */
 async function acharNaLista(page: Page, email: string) {
   // A espera é pela **tela de Usuários**, e não por "uma tabela": a inbox também é uma tabela, e a
   // espera genérica podia ser satisfeita por ela — o laço então concluía que a linha não está e que
   // não há mais páginas antes de a lista renderizar.
-  //
-  // E a leitura se repete: a lista pagina por **offset** enquanto outros casos criam usuários, então
-  // uma linha pode cair no vão entre duas páginas e não aparecer numa leitura. Recarregar e ler de
-  // novo fecha isso — é a mesma razão pela qual a thread do atendimento usa cursor, e não
-  // deslocamento.
-  for (let tentativa = 0; tentativa < 3; tentativa++) {
-    await expect(page.getByRole("heading", { name: "Quem tem acesso" })).toBeVisible();
-    const linha = page.getByRole("row", { name: new RegExp(email) });
-    const mais = page.getByRole("button", { name: "Carregar mais" });
-    for (let pagina = 0; pagina < 20; pagina++) {
-      if ((await linha.count()) > 0 || (await mais.count()) === 0) {
-        break;
-      }
-      await Promise.all([
-        page.waitForResponse((resposta) => resposta.url().includes("/api/v1/users") && resposta.status() === 200),
-        mais.click(),
-      ]);
+  await expect(page.getByRole("heading", { name: "Quem tem acesso" })).toBeVisible();
+  // A lista só é autoritativa depois de **renderizada**: enquanto carrega, não há linha nem botão,
+  // e o laço concluiria "não há mais páginas" com a leitura ainda em curso. A tabela é a âncora.
+  await expect(page.getByRole("table")).toBeVisible();
+
+  const linha = page.getByRole("row", { name: new RegExp(email) });
+  const mais = page.getByRole("button", { name: "Carregar mais" });
+  for (let pagina = 0; pagina < 20; pagina++) {
+    if ((await linha.count()) > 0 || (await mais.count()) === 0) {
+      break;
     }
-    if ((await linha.count()) > 0) {
-      return linha;
-    }
-    await page.reload();
+    const antes = await page.getByRole("row").count();
+    await Promise.all([
+      page.waitForResponse((resposta) => resposta.url().includes("/api/v1/users") && resposta.status() === 200),
+      mais.click(),
+    ]);
+    // A resposta chegou, mas o React ainda vai renderizar: espera a página nova entrar na tabela
+    // antes de decidir de novo — a leitura seguinte não pode correr com o React.
+    await expect.poll(() => page.getByRole("row").count()).toBeGreaterThan(antes);
   }
-  // Não achou em três leituras: devolve o localizador para a asserção do caso dizer o que faltou.
-  return page.getByRole("row", { name: new RegExp(email) });
+  return linha;
 }
 
 test("cria usuário e mostra a senha temporária uma única vez", async ({ page }) => {

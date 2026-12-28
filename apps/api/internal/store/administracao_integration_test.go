@@ -49,7 +49,7 @@ func TestListUsersFiltraPorPapelESituacaoNoBanco(t *testing.T) {
 	inserirUsuario(t, db, "ana@escola.test", "atendente", true)
 	inserirUsuario(t, db, "bia@escola.test", "professora", false)
 
-	todos, total, err := db.ListUsers(ctx, UserFiltro{Limit: 10})
+	todos, total, _, err := db.ListUsers(ctx, UserFiltro{Limit: 10})
 	if err != nil {
 		t.Fatalf("listar todos: %v", err)
 	}
@@ -62,7 +62,7 @@ func TestListUsersFiltraPorPapelESituacaoNoBanco(t *testing.T) {
 	}
 
 	ativos := true
-	soAtivos, totalAtivos, err := db.ListUsers(ctx, UserFiltro{Ativo: &ativos, Role: "admin", Limit: 10})
+	soAtivos, totalAtivos, _, err := db.ListUsers(ctx, UserFiltro{Ativo: &ativos, Role: "admin", Limit: 10})
 	if err != nil {
 		t.Fatalf("filtrar: %v", err)
 	}
@@ -162,7 +162,7 @@ func TestListAuditFiltraPorAtorEAcaoNoBanco(t *testing.T) {
 		t.Fatalf("registrar evento sem ator: %v", err)
 	}
 
-	doAtor, total, err := db.ListAudit(ctx, AuditFiltro{AtorID: admin, Limit: 10})
+	doAtor, total, _, err := db.ListAudit(ctx, AuditFiltro{AtorID: admin, Limit: 10})
 	if err != nil {
 		t.Fatalf("filtrar por ator: %v", err)
 	}
@@ -170,7 +170,7 @@ func TestListAuditFiltraPorAtorEAcaoNoBanco(t *testing.T) {
 		t.Fatalf("filtro por ator inesperado: total=%d %+v", total, doAtor)
 	}
 
-	semAtor, totalSemAtor, err := db.ListAudit(ctx, AuditFiltro{Acao: ActionLoginFailed, Limit: 10})
+	semAtor, totalSemAtor, _, err := db.ListAudit(ctx, AuditFiltro{Acao: ActionLoginFailed, Limit: 10})
 	if err != nil {
 		t.Fatalf("filtrar por ação: %v", err)
 	}
@@ -188,7 +188,7 @@ func TestListAuditFiltraPorAtorEAcaoNoBanco(t *testing.T) {
 	if err := db.RecordAudit(ctx, AuditEvent{AtorID: admin, Acao: ActionUserDeactivated, Alvo: admin}); err != nil {
 		t.Fatalf("registrar evento com alvo de usuário: %v", err)
 	}
-	desativacoes, _, err := db.ListAudit(ctx, AuditFiltro{Acao: ActionUserDeactivated, Limit: 10})
+	desativacoes, _, _, err := db.ListAudit(ctx, AuditFiltro{Acao: ActionUserDeactivated, Limit: 10})
 	if err != nil {
 		t.Fatalf("filtrar desativação: %v", err)
 	}
@@ -201,3 +201,123 @@ func TestListAuditFiltraPorAtorEAcaoNoBanco(t *testing.T) {
 }
 
 func ptrDe[T any](v T) *T { return &v }
+
+// A lista de usuários pagina por **chave**: usuário criado no meio da paginação não pula nem
+// repete linha. O teste insere um no vão — depois do cursor e antes da linha que o deslocamento
+// empurraria — e percorre as páginas provando que todas aparecem uma vez só, na ordem do e-mail.
+func TestListUsersPaginaPorChaveNaoPulaNemRepeteNoBanco(t *testing.T) {
+	db := bancoDeAdministracao(t)
+	ctx := context.Background()
+
+	for _, email := range []string{"ana@escola.test", "bia@escola.test", "caio@escola.test", "dora@escola.test"} {
+		inserirUsuario(t, db, email, "atendente", true)
+	}
+
+	primeira, total, proximo, err := db.ListUsers(ctx, UserFiltro{Limit: 2})
+	if err != nil {
+		t.Fatalf("primeira página: %v", err)
+	}
+	if len(primeira) != 2 || total != 4 || proximo == nil {
+		t.Fatalf("primeira página: esperava 2 de 4 com cursor, veio %d de %d (%v)", len(primeira), total, proximo)
+	}
+	if primeira[0].Email != "ana@escola.test" || primeira[1].Email != "bia@escola.test" {
+		t.Fatalf("primeira página inesperada: %+v", primeira)
+	}
+
+	// "bob" entra no meio: depois do cursor (bia) e antes de caio, que o deslocamento pularia.
+	inserirUsuario(t, db, "bob@escola.test", "atendente", true)
+
+	vistos := []string{primeira[0].Email, primeira[1].Email}
+	for proximo != nil {
+		pagina, _, seguinte, err := db.ListUsers(ctx, UserFiltro{Limit: 2, Apos: *proximo})
+		if err != nil {
+			t.Fatalf("página seguinte: %v", err)
+		}
+		for _, u := range pagina {
+			vistos = append(vistos, u.Email)
+		}
+		proximo = seguinte
+	}
+
+	esperados := []string{"ana@escola.test", "bia@escola.test", "bob@escola.test", "caio@escola.test", "dora@escola.test"}
+	if len(vistos) != len(esperados) {
+		t.Fatalf("nem pula nem repete: %v, esperava %v", vistos, esperados)
+	}
+	for i := range esperados {
+		if vistos[i] != esperados[i] {
+			t.Fatalf("a chave segue a ordem do e-mail: %v, esperava %v", vistos, esperados)
+		}
+	}
+}
+
+// A trilha pagina por **chave** (instante e id), e o cursor cobre os dois campos: o `created_at` é
+// o `now()` da transação, então dois escritores simultâneos podem gravar instantes fora da ordem do
+// id. O teste força essa dessincronia e prova que a página não pula nem repete — com o filtro por
+// ator e por ação ativo, que continua valendo com o cursor.
+func TestListAuditPaginaPorChaveNaoPulaNemRepeteNoBanco(t *testing.T) {
+	db := bancoDeAdministracao(t)
+	ctx := context.Background()
+
+	admin := inserirUsuario(t, db, "admin@escola.test", "admin", true)
+
+	// O instante e o id em ordem trocada de propósito: o id maior vem com o instante menor (e dois
+	// eventos dividem o mesmo instante, onde só o id desempata).
+	linhas := []struct {
+		id   string
+		em   time.Time
+		alvo string
+	}{
+		{"00000000-0000-7000-8000-000000000001", time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC), "novo-1"},
+		{"00000000-0000-7000-8000-000000000005", time.Date(2026, 1, 1, 9, 30, 0, 0, time.UTC), "novo-2"},
+		{"00000000-0000-7000-8000-000000000002", time.Date(2026, 1, 1, 9, 30, 0, 0, time.UTC), "novo-3"},
+		{"00000000-0000-7000-8000-000000000009", time.Date(2026, 1, 1, 9, 0, 0, 0, time.UTC), "novo-4"},
+		{"00000000-0000-7000-8000-000000000003", time.Date(2026, 1, 1, 9, 0, 0, 0, time.UTC), "novo-5"},
+	}
+	for _, l := range linhas {
+		if _, err := db.Pool.Exec(ctx, `
+			insert into audit_log (id, actor_id, action, target, created_at)
+			values ($1, $2, $3, $4, $5)`,
+			l.id, admin, ActionUserCreated, l.alvo, l.em); err != nil {
+			t.Fatalf("inserir evento %s: %v", l.alvo, err)
+		}
+	}
+	// Ruído de outra ação: o filtro por ação tem de escondê-lo, com o cursor em jogo.
+	if _, err := db.Pool.Exec(ctx, `
+		insert into audit_log (id, actor_id, action, target, created_at)
+		values ($1, $2, $3, 'ruido', $4)`,
+		"00000000-0000-7000-8000-0000000000ff", admin, ActionUserDeactivated,
+		time.Date(2026, 1, 1, 11, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatalf("inserir ruído: %v", err)
+	}
+
+	// A ordem desc por (created_at, id): (10:00, ...01), (9:30, ...05), (9:30, ...02), (9:00, ...09), (9:00, ...03).
+	primeira, total, proximo, err := db.ListAudit(ctx, AuditFiltro{AtorID: admin, Acao: ActionUserCreated, Limit: 2})
+	if err != nil {
+		t.Fatalf("primeira página: %v", err)
+	}
+	if len(primeira) != 2 || total != 5 || proximo == nil {
+		t.Fatalf("primeira página: esperava 2 de 5 com cursor, veio %d de %d (%v)", len(primeira), total, proximo)
+	}
+
+	alvos := []string{primeira[0].Alvo, primeira[1].Alvo}
+	for proximo != nil {
+		pagina, _, seguinte, err := db.ListAudit(ctx, AuditFiltro{AtorID: admin, Acao: ActionUserCreated, Limit: 2, Apos: proximo})
+		if err != nil {
+			t.Fatalf("página seguinte: %v", err)
+		}
+		for _, e := range pagina {
+			alvos = append(alvos, e.Alvo)
+		}
+		proximo = seguinte
+	}
+
+	esperados := []string{"novo-1", "novo-2", "novo-3", "novo-4", "novo-5"}
+	if len(alvos) != len(esperados) {
+		t.Fatalf("nem pula nem repete: %v, esperava %v", alvos, esperados)
+	}
+	for i := range esperados {
+		if alvos[i] != esperados[i] {
+			t.Fatalf("ordem da chave (created_at, id): %v, esperava %v", alvos, esperados)
+		}
+	}
+}
