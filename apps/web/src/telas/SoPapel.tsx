@@ -14,12 +14,17 @@ import { alcanca, type Secao } from "./navegacao";
 export function SoPapel({ secao, children }: { secao: Secao; children: ReactNode }) {
   const sessao = useSessao();
   if (!alcanca(sessao.data?.role, secao)) {
-    return <SemPermissao secao={secao} />;
+    return <RecusaDePapel secao={secao} />;
   }
   return <>{children}</>;
 }
 
-function SemPermissao({ secao }: { secao: Secao }) {
+/**
+ * RecusaDePapel é a recusa de quem chegou sem alcançar. Ela também serve à tela que descobre a
+ * recusa **depois** de montada — o papel que mudou no servidor com a página aberta: a API responde
+ * `403`, e o que a pessoa vê é a mesma recusa, e não um erro.
+ */
+export function RecusaDePapel({ secao }: { secao: Secao }) {
   return (
     <>
       <h1 className="text-2xl font-semibold">{secao.rotulo}</h1>

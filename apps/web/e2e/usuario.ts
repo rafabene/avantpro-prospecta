@@ -58,6 +58,16 @@ export async function trocarSenha(page: Page): Promise<void> {
 }
 
 /**
+ * expectSenhaAtualizada espera a confirmação do sistema da troca de senha. O texto vai
+ * **filtrado** porque a casa de quem atende é a inbox, e ela tem mensagens próprias com o mesmo
+ * `role="status"`: sem o filtro, a asserção acharia duas, e quebraria por ambiguidade em vez de
+ * por defeito.
+ */
+export async function expectSenhaAtualizada(page: Page): Promise<void> {
+  await expect(page.getByRole("status").filter({ hasText: "Senha atualizada." })).toHaveText("Senha atualizada.");
+}
+
+/**
  * sessaoDeAdmin abre uma sessão de admin **do zero**: cria o usuário pelo comando de operação,
  * entra com a senha temporária e vence a troca obrigatória do primeiro acesso.
  *
@@ -70,11 +80,46 @@ export async function sessaoDeAdmin(page: Page, email: string): Promise<void> {
   await expect(page.getByRole("heading", { name: "Troca de senha" })).toBeVisible();
   await preencherTroca(page, temporaria, SENHA_DEFINITIVA);
   await trocarSenha(page);
-  await expect(page.getByRole("status")).toHaveText("Senha atualizada.");
+  await expectSenhaAtualizada(page);
 }
 
 /** sair encerra a sessão pela tela e espera o login. */
 export async function sair(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Sair" }).click();
   await expect(page.getByRole("heading", { name: "Entrar" })).toBeVisible();
+}
+
+/**
+ * chamarComASessao chama a API **com a sessão da página**, como a tela faria: o `fetch` sai da
+ * própria origem (o proxy do Vite manda para a API do e2e) e leva o token de CSRF, que o front lê
+ * do cookie que a API escreveu para isso. A escrita sem o token responde `INVALID_CSRF`, e a
+ * recusa que o teste quer provar é outra — daí o cuidado estar aqui, num lugar só.
+ *
+ * Serve ao que a tela ainda não faz: assumir, liberar e encerrar só ganham botão na #80.
+ */
+export async function chamarComASessao(
+  page: Page,
+  metodo: string,
+  caminho: string,
+  corpo?: unknown,
+): Promise<{ status: number; corpo: unknown }> {
+  return page.evaluate(
+    async ({ metodo, caminho, corpo }) => {
+      const csrf = document.cookie
+        .split("; ")
+        .find((parte) => parte.startsWith("__Host-csrf="))
+        ?.slice("__Host-csrf=".length);
+      const resposta = await fetch(caminho, {
+        method: metodo,
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": csrf ? decodeURIComponent(csrf) : "",
+        },
+        body: corpo === undefined ? undefined : JSON.stringify(corpo),
+      });
+      const texto = await resposta.text();
+      return { status: resposta.status, corpo: texto ? JSON.parse(texto) : null };
+    },
+    { metodo, caminho, corpo },
+  );
 }

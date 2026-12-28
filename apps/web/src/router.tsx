@@ -6,10 +6,12 @@ import Login from "./telas/Login";
 import TrocaDeSenha from "./telas/TrocaDeSenha";
 import AreaAutenticada from "./telas/AreaAutenticada";
 import Entrada from "./telas/Entrada";
+import Inbox from "./telas/Inbox";
+import Conversa from "./telas/Conversa";
 import Usuarios from "./telas/Usuarios";
 import Auditoria from "./telas/Auditoria";
 import { SoPapel } from "./telas/SoPapel";
-import { SECOES } from "./telas/navegacao";
+import { SECAO_DA_CONVERSA, SECOES, alcanca } from "./telas/navegacao";
 
 /**
  * A guarda lê **estado**, e não o resultado de uma requisição que falhou:
@@ -59,6 +61,16 @@ function TelaDeEspera() {
   );
 }
 
+/**
+ * A casa (`/`) é **duas** seções na mesma rota: a inbox de quem atende, e a tela de boas-vindas de
+ * quem não atende. A escolha sai da mesma lista que o menu lê — duas listas é como o menu e a
+ * tela passam a discordar sobre quem entra onde.
+ */
+function Casa() {
+  const sessao = useSessao();
+  return alcanca(sessao.data?.role, SECOES.inbox) ? <Inbox /> : <Entrada />;
+}
+
 const rotas = createBrowserRouter([
   { path: "/login", element: <Login /> },
   { path: "/troca-de-senha", element: <TrocaDeSenha /> },
@@ -71,9 +83,17 @@ const rotas = createBrowserRouter([
       {
         element: <AreaAutenticada />,
         children: [
-          { index: true, element: <Entrada /> },
+          { index: true, element: <Casa /> },
           // Cada rota declara a **seção** de onde a porteira e o menu tiram o papel: um lugar só
           // para o caminho, o rótulo e quem alcança.
+          {
+            path: SECAO_DA_CONVERSA.caminho,
+            element: (
+              <SoPapel secao={SECAO_DA_CONVERSA}>
+                <Conversa />
+              </SoPapel>
+            ),
+          },
           {
             path: SECOES.usuarios.caminho,
             element: (

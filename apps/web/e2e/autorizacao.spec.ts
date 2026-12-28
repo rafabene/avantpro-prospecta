@@ -1,5 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
-import { SENHA_DEFINITIVA, criarUsuarioDeOperacao, entrar, preencherTroca, trocarSenha } from "./usuario";
+import {
+  SENHA_DEFINITIVA,
+  chamarComASessao,
+  criarUsuarioDeOperacao,
+  entrar,
+  expectSenhaAtualizada,
+  preencherTroca,
+  trocarSenha,
+} from "./usuario";
 
 /**
  * O papel decide o que a pessoa alcança, e quem não é admin não alcança a administração.
@@ -15,11 +23,11 @@ test("quem não é admin não vê o item no menu nem alcança as telas de admini
   await entrar(page, email, temporaria);
   await preencherTroca(page, temporaria, SENHA_DEFINITIVA);
   await trocarSenha(page);
-  await expect(page.getByRole("status")).toHaveText("Senha atualizada.");
+  await expectSenhaAtualizada(page);
 
   // O menu traz o que o papel alcança — e só: a casa aparece, as telas de administração não.
   const menu = page.getByRole("navigation", { name: "Área autenticada" });
-  await expect(menu.getByText("Início")).toBeVisible();
+  await expect(menu.getByText("Inbox")).toBeVisible();
   await expect(menu.getByRole("link", { name: "Usuários", exact: true })).toHaveCount(0);
   await expect(menu.getByRole("link", { name: "Auditoria" })).toHaveCount(0);
 
@@ -43,7 +51,7 @@ test("a API recusa quem não é admin, e a tela não é a barreira", async ({ pa
   await entrar(page, email, temporaria);
   await preencherTroca(page, temporaria, SENHA_DEFINITIVA);
   await trocarSenha(page);
-  await expect(page.getByRole("status")).toHaveText("Senha atualizada.");
+  await expectSenhaAtualizada(page);
 
   // A tela esconde, mas quem decide é o servidor: a leitura da lista responde 403, com o código do
   // catálogo. É a prova que o teste de handler dá in-process, agora na stack de pé.
@@ -67,9 +75,9 @@ test("a API recusa quem não é admin, e a tela não é a barreira", async ({ pa
 });
 
 /**
- * escrever manda uma escrita com a sessão da página. Ela exige o token de CSRF, que o front lê do
- * cookie que a API escreveu para isso: o código tem de ser `FORBIDDEN` (papel), e não
- * `INVALID_CSRF` — um token faltando esconderia a recusa que o teste quer provar.
+ * escrever manda uma escrita com a sessão da página. O `chamarComASessao` é quem sabe levar o token
+ * de CSRF: o código tem de ser `FORBIDDEN` (papel), e não `INVALID_CSRF` — um token faltando
+ * esconderia a recusa que o teste quer provar.
  */
 async function escrever(
   page: Page,
@@ -77,22 +85,6 @@ async function escrever(
   caminho: string,
   corpo: unknown,
 ): Promise<{ status: number; code: string }> {
-  return page.evaluate(
-    async ({ metodo, caminho, corpo }) => {
-      const csrf = document.cookie
-        .split("; ")
-        .find((parte) => parte.startsWith("__Host-csrf="))
-        ?.slice("__Host-csrf=".length);
-      const resposta = await fetch(caminho, {
-        method: metodo,
-        headers: {
-          "Content-Type": "application/json",
-          "X-CSRF-Token": csrf ? decodeURIComponent(csrf) : "",
-        },
-        body: corpo === undefined ? undefined : JSON.stringify(corpo),
-      });
-      return { status: resposta.status, code: (await resposta.json()).code as string };
-    },
-    { metodo, caminho, corpo },
-  );
+  const resposta = await chamarComASessao(page, metodo, caminho, corpo);
+  return { status: resposta.status, code: (resposta.corpo as { code?: string })?.code ?? "" };
 }

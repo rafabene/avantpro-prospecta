@@ -149,14 +149,29 @@ export type EventoDaTrilha = components["schemas"]["AuditEntry"];
 /** Os três papéis fixos (ADR-018). */
 export type Papel = components["schemas"]["Role"];
 
+/**
+ * ErroDaApi é o erro de **leitura**: a mensagem para mostrar, e o `codigo` do Problem, que decide
+ * o comportamento da tela (a recusa de papel, o retry). Sem o código, a única saída seria comparar
+ * texto — e o texto é curado, não contrato.
+ */
+export class ErroDaApi extends Error {
+  readonly codigo: string;
+  constructor(codigo: string, mensagem: string) {
+    super(mensagem);
+    this.name = "ErroDaApi";
+    this.codigo = codigo;
+  }
+}
+
 /** Cambaleia a leitura do corpo para um `throw` com o texto da API, ou o genérico de transporte. */
 async function ler<T>(chamada: () => Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
   const resposta = await pedir(chamada);
   if (!resposta) {
-    throw new Error(SEM_RESPOSTA);
+    throw new ErroDaApi("SEM_RESPOSTA", SEM_RESPOSTA);
   }
   if (!resposta.response.ok || resposta.data === undefined) {
-    throw new Error(falhaDe(resposta.error).mensagem || SEM_RESPOSTA);
+    const falha = falhaDe(resposta.error);
+    throw new ErroDaApi(falha.codigo, falha.mensagem || SEM_RESPOSTA);
   }
   return resposta.data;
 }
@@ -216,6 +231,31 @@ export async function redefinirSenha(id: string): Promise<{ ok: true; senhaTempo
 export async function listarAuditoria(filtro: { ator_id?: string; acao?: string } = {}): Promise<EventoDaTrilha[]> {
   const corpo = await ler(() => api.GET("/api/v1/auditoria", { params: { query: filtro } }));
   return corpo.data;
+}
+
+/** Uma conversa da inbox, como a lista a devolve: o contato e a posse vêm resolvidos. */
+export type Conversa = components["schemas"]["Conversa"];
+/** Os quatro estados da conversa (ADR-005). */
+export type EstadoDaConversa = Conversa["estado"];
+
+/**
+ * Quantas conversas a fila pede por página. A ordem é por tempo de espera, então a primeira página
+ * é a mais urgente; a tela pede a seguinte quando o atendente alcança o fim dela.
+ */
+const CONVERSAS_POR_PAGINA = 50;
+
+/** A página da fila com o total, que diz se ainda há conversas atrás. */
+export type PaginaDaFila = { conversas: Conversa[]; total: number };
+
+/**
+ * listarConversas lê a fila da inbox. A ordem é do servidor — tempo de espera, não chegada da
+ * mensagem —, e a tela não reordena: duas ordens para a mesma fila é como elas passam a divergir.
+ */
+export async function listarConversas(pagina = 1): Promise<PaginaDaFila> {
+  const corpo = await ler(() =>
+    api.GET("/api/v1/conversas", { params: { query: { page: pagina, per_page: CONVERSAS_POR_PAGINA } } }),
+  );
+  return { conversas: corpo.data, total: corpo.meta.total };
 }
 
 /** trocarSenha devolve a falha com o texto do corpo, como o login. */

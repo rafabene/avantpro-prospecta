@@ -274,3 +274,63 @@ describe("administração", () => {
     expect(url).toContain("ator_id=0f3b6e5c-0000-4000-8000-000000000001");
   });
 });
+
+describe("inbox", () => {
+  const conversa = {
+    id: "0190a000-0000-7000-8000-000000000001",
+    contato_id: "0190a000-0000-7000-8000-000000000002",
+    contato: { id: "0190a000-0000-7000-8000-000000000002", nome: "Maria", telefone: "+5511999999999" },
+    estado: "aguardando_humano",
+    dono_id: null,
+    posse_expira_em: null,
+    dono: null,
+    ultima_mensagem_em: "2026-12-28T14:00:00Z",
+    aguardando_desde: "2026-12-28T13:00:00Z",
+  };
+
+  it("listarConversas devolve a página e o total", async () => {
+    responder(200, { data: [conversa], meta: { page: 1, per_page: 50, total: 61 } });
+    const { listarConversas } = await importarCliente();
+
+    const pagina = await listarConversas();
+
+    expect(pagina.total).toBe(61);
+    expect(pagina.conversas[0]?.contato.nome).toBe("Maria");
+    expect(pagina.conversas[0]?.estado).toBe("aguardando_humano");
+  });
+
+  it("pede a página pedida, com o tamanho de página do front", async () => {
+    const fetchFalso = responder(200, { data: [], meta: { page: 2, per_page: 50, total: 51 } });
+    const { listarConversas } = await importarCliente();
+
+    await listarConversas(2);
+
+    const [requisicao] = fetchFalso.mock.calls[0] as unknown as [Request];
+    const url = String(requisicao.url ?? requisicao);
+    expect(url).toContain("/api/v1/conversas");
+    expect(url).toContain("page=2");
+    expect(url).toContain("per_page=50");
+  });
+
+  it("a recusa de papel chega com o código, e não só com o texto", async () => {
+    // O `403` é **decisão** da tela — recusa, e não erro —, e a decisão sai do `code`: comparar o
+    // texto seria acoplar a tela ao texto curado da API.
+    responder(403, { code: "FORBIDDEN", detail: "Você não tem permissão para esta ação." });
+    const { ErroDaApi, listarConversas } = await importarCliente();
+
+    await expect(listarConversas()).rejects.toMatchObject({ codigo: "FORBIDDEN" });
+    await expect(listarConversas()).rejects.toBeInstanceOf(ErroDaApi);
+  });
+
+  it("sem resposta, o código é nosso e o texto é o único genérico do app", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("Failed to fetch");
+      }),
+    );
+    const { listarConversas } = await importarCliente();
+
+    await expect(listarConversas()).rejects.toMatchObject({ codigo: "SEM_RESPOSTA" });
+  });
+});

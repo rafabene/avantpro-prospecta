@@ -4,6 +4,7 @@ import {
   SENHA_TROCADA,
   criarUsuarioDeOperacao,
   entrar,
+  expectSenhaAtualizada,
   preencherTroca,
   sair,
   sessaoDeAdmin,
@@ -59,7 +60,7 @@ test("no primeiro acesso, entrar leva à troca, e a troca encerra o primeiro ace
   // dentro, e não é mandado ao login logo depois de trocar a própria senha.
   await preencherTroca(page, temporaria, SENHA_DEFINITIVA);
   await trocarSenha(page);
-  await expect(page.getByRole("status")).toHaveText("Senha atualizada.");
+  await expectSenhaAtualizada(page);
 
   // E o primeiro acesso acabou: a senha temporária deixou de valer.
   await sair(page);
@@ -76,7 +77,7 @@ test("depois do primeiro acesso, trocar a senha continua valendo, e a nova é a 
   await page.goto("/troca-de-senha");
   await preencherTroca(page, SENHA_DEFINITIVA, SENHA_TROCADA);
   await trocarSenha(page);
-  await expect(page.getByRole("status")).toHaveText("Senha atualizada.");
+  await expectSenhaAtualizada(page);
 
   await sair(page);
   await entrar(page, email, SENHA_TROCADA);
