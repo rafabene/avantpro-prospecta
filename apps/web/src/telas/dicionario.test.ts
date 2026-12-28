@@ -5,6 +5,7 @@ import {
   ROTULO_DO_ESTADO,
   ROTULO_DO_MOTIVO,
   autorDaMensagem,
+  caminhoDoAlvo,
   dinheiro,
   esperaDesde,
   marcasDaMensagem,
@@ -67,6 +68,28 @@ describe("rotuloDoAlvo", () => {
 
   it("sem alvo vira travessão", () => {
     expect(rotuloDoAlvo("login_succeeded", null, "")).toBe("—");
+  });
+});
+
+describe("caminhoDoAlvo", () => {
+  it("leva à conversa nas ações de conversa", () => {
+    // Nas ações de conversa o alvo é o id dela, e é o mesmo que a rota da conversa pede.
+    expect(caminhoDoAlvo("conversation_claimed", "0190a000-0000-7000-8000-000000000003")).toBe(
+      "/conversas/0190a000-0000-7000-8000-000000000003",
+    );
+    expect(caminhoDoAlvo("conversation_claim_expired", "0190a000")).toBe("/conversas/0190a000");
+  });
+
+  it("não leva a lugar nenhum quando o alvo não tem tela", () => {
+    // O caminho pedido, a conta sondada e o wamid da mensagem: a linha fica texto.
+    expect(caminhoDoAlvo("forbidden", "/api/v1/users")).toBeNull();
+    expect(caminhoDoAlvo("login_failed", "alguem@escola.test")).toBeNull();
+    expect(caminhoDoAlvo("message_edited", "wamid.abc")).toBeNull();
+    expect(caminhoDoAlvo("user_deactivated", "ana@escola.test")).toBeNull();
+  });
+
+  it("sem alvo não leva a lugar nenhum", () => {
+    expect(caminhoDoAlvo("conversation_claimed", "")).toBeNull();
   });
 });
 

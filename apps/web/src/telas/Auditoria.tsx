@@ -1,7 +1,8 @@
 import { useState } from "react";
+import { Link } from "react-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { listarAuditoria, listarTodosOsUsuarios, type EventoDaTrilha } from "../api/client";
-import { ACOES_ORDENADAS, quando, rotuloDaAcao, rotuloDoAlvo, rotuloDoDetalhe } from "./dicionario";
+import { ACOES_ORDENADAS, caminhoDoAlvo, quando, rotuloDaAcao, rotuloDoAlvo, rotuloDoDetalhe } from "./dicionario";
 import { Mensagem } from "./Mensagem";
 
 /**
@@ -104,6 +105,24 @@ function Trilha() {
   );
 }
 
+/**
+ * AlvoDaTrilha é **sobre quem o ato foi** — e vira link quando o alvo tem tela. Só a conversa tem:
+ * nas ações de conversa o alvo **é** o id dela, o mesmo que a rota da conversa pede. Os demais
+ * (caminho pedido, número, o wamid da mensagem) ficam texto: não há para onde ir.
+ */
+function AlvoDaTrilha({ evento }: { evento: EventoDaTrilha }) {
+  const texto = rotuloDoAlvo(evento.action, evento.alvo_email, evento.target);
+  const caminho = caminhoDoAlvo(evento.action, evento.target);
+  if (!caminho) {
+    return <>{texto}</>;
+  }
+  return (
+    <Link to={caminho} className="text-emerald-400 underline">
+      {texto}
+    </Link>
+  );
+}
+
 function TabelaDaTrilha({
   eventos,
   total,
@@ -150,8 +169,11 @@ function TabelaDaTrilha({
               {/* Falha de login não tem ator: quem falhou não chegou a ser ninguém. */}
               <td className="border-b border-neutral-900 py-2">{e.ator_email ?? "—"}</td>
               <td className="border-b border-neutral-900 py-2">{rotuloDaAcao(e.action)}</td>
-              {/* O alvo é sobre quem o ato foi: o e-mail do usuário, ou a referência rotulada. */}
-              <td className="border-b border-neutral-900 py-2">{rotuloDoAlvo(e.action, e.alvo_email, e.target)}</td>
+              {/* O alvo é sobre quem o ato foi: o e-mail do usuário, ou a referência rotulada —
+                  e, quando é a conversa, a linha leva até ela. */}
+              <td className="border-b border-neutral-900 py-2">
+                <AlvoDaTrilha evento={e} />
+              </td>
               {/* O detalhe é o que a linha não diz sozinha: a troca de papel, a reação do contato,
                   e — no número — o evento do próprio provedor, que vem no vocabulário dele. */}
               <td className="border-b border-neutral-900 py-2">{rotuloDoDetalhe(e.reason, e.motivo_email)}</td>
