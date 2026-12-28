@@ -146,6 +146,18 @@ export function rotuloDoAlvo(acao: string, alvoEmail: string | null | undefined,
 }
 
 /**
+ * caminhoDoAlvo é para onde a linha da trilha leva, quando o alvo tem tela. Só a conversa tem: nas
+ * ações de conversa o alvo **é** o id dela, e é o mesmo que a rota da conversa pede. Nos demais
+ * (caminho pedido, número, o wamid da mensagem) não há para onde ir, e a linha fica texto.
+ */
+export function caminhoDoAlvo(acao: string, alvo: string): string | null {
+  if (!alvo) {
+    return null;
+  }
+  return TIPO_DO_ALVO[acao] === "conversa" ? `/conversas/${alvo}` : null;
+}
+
+/**
  * Os detalhes que são código nosso e ganham palavra na tela. O registro guarda o código estável,
  * e a tradução é da interface — assim a linha antiga também fica legível.
  */
