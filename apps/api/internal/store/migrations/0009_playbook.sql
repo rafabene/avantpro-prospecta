@@ -34,9 +34,6 @@ CREATE TABLE playbook (
   latitude            double precision,
   longitude           double precision,
   link_mapa           text NOT NULL DEFAULT '',
-  -- Nome de quem recebe a aula experimental (o `[PROFESSORA]` dos roteiros). É texto, e não FK: a
-  -- professora pode não ser usuária do sistema, e o roteiro cita o nome, não o usuário.
-  professora_nome     text NOT NULL DEFAULT '',
   created_at          timestamptz NOT NULL DEFAULT now(),
   updated_at          timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT uniq_playbook_version UNIQUE (version),
@@ -108,7 +105,21 @@ CREATE TABLE numero_teste (
   CONSTRAINT uniq_numero_teste_playbook_telefone PRIMARY KEY (playbook_id, telefone)
 );
 
+-- Professoras que recebem a aula experimental (o `[PROFESSORA]` dos roteiros). É **lista**: a escola
+-- tem mais de uma professora, e o roteiro cita uma delas. Por isso tabela, e não coluna na versão.
+-- `nome` é texto, e **não** FK para `app_user`: a professora pode não ser usuária do sistema, e o
+-- roteiro cita o nome, não o usuário. A repetição dentro da versão é recusada — dois cadastros iguais
+-- seriam ambiguidade na hora de citar.
+CREATE TABLE professora (
+  id          uuid PRIMARY KEY,
+  playbook_id uuid NOT NULL REFERENCES playbook (id) ON DELETE CASCADE,
+  nome        text NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uniq_professora_playbook_nome UNIQUE (playbook_id, nome)
+);
+
 -- +goose Down
+DROP TABLE professora;
 DROP TABLE numero_teste;
 DROP TABLE palavra_chave;
 DROP TABLE mensagem_playbook;

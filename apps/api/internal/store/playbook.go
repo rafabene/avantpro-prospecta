@@ -30,12 +30,13 @@ type Playbook struct {
 	Latitude  *float64
 	Longitude *float64
 	LinkMapa  string
-	// Nome de quem recebe a aula experimental (o `[PROFESSORA]` dos roteiros).
-	ProfessoraNome string
-	Perguntas      []Pergunta
-	Mensagens      []MensagemPlaybook
-	PalavrasChave  []string
-	NumerosTeste   []string
+	// Quem recebe a aula experimental (o `[PROFESSORA]` dos roteiros). É **lista**: a escola tem mais
+	// de uma professora, e o roteiro cita uma delas.
+	Professoras   []string
+	Perguntas     []Pergunta
+	Mensagens     []MensagemPlaybook
+	PalavrasChave []string
+	NumerosTeste  []string
 }
 
 // Pergunta é uma pergunta de qualificação na sua posição do fluxo linear (ADR-008, regra 1): `Ordem`
@@ -76,10 +77,10 @@ func (p *Postgres) GravarPlaybook(ctx context.Context, pb Playbook) (string, err
 
 	if _, err := tx.Exec(ctx, `
 		insert into playbook (id, version, avaliacao_idade_min, avaliacao_idade_max, retorno_meses,
-		                      latitude, longitude, link_mapa, professora_nome)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+		                      latitude, longitude, link_mapa)
+		values ($1, $2, $3, $4, $5, $6, $7, $8)`,
 		id.String(), pb.Version, pb.AvaliacaoIdadeMin, pb.AvaliacaoIdadeMax, pb.RetornoMeses,
-		pb.Latitude, pb.Longitude, pb.LinkMapa, pb.ProfessoraNome); err != nil {
+		pb.Latitude, pb.Longitude, pb.LinkMapa); err != nil {
 		return "", fmt.Errorf("gravar o playbook: %w", err)
 	}
 
@@ -129,6 +130,18 @@ func (p *Postgres) GravarPlaybook(ctx context.Context, pb Playbook) (string, err
 		}
 	}
 
+	for _, nome := range pb.Professoras {
+		prid, err := uuid.NewV7()
+		if err != nil {
+			return "", fmt.Errorf("gerar id da professora: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `
+			insert into professora (id, playbook_id, nome)
+			values ($1, $2, $3)`, prid.String(), id.String(), nome); err != nil {
+			return "", fmt.Errorf("gravar a professora %q: %w", nome, err)
+		}
+	}
+
 	if err := tx.Commit(ctx); err != nil {
 		return "", fmt.Errorf("commit: %w", err)
 	}
@@ -142,11 +155,11 @@ func (p *Postgres) LerPlaybook(ctx context.Context, id string) (Playbook, error)
 	var pb Playbook
 	err := p.Pool.QueryRow(ctx, `
 		select id, version, avaliacao_idade_min, avaliacao_idade_max, retorno_meses,
-		       latitude, longitude, link_mapa, professora_nome
+		       latitude, longitude, link_mapa
 		from playbook
 		where id = $1`, id).Scan(
 		&pb.ID, &pb.Version, &pb.AvaliacaoIdadeMin, &pb.AvaliacaoIdadeMax, &pb.RetornoMeses,
-		&pb.Latitude, &pb.Longitude, &pb.LinkMapa, &pb.ProfessoraNome)
+		&pb.Latitude, &pb.Longitude, &pb.LinkMapa)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Playbook{}, ErrNotFound
 	}
@@ -164,6 +177,9 @@ func (p *Postgres) LerPlaybook(ctx context.Context, id string) (Playbook, error)
 		return Playbook{}, err
 	}
 	if pb.NumerosTeste, err = p.lerNumerosTeste(ctx, id); err != nil {
+		return Playbook{}, err
+	}
+	if pb.Professoras, err = p.lerProfessoras(ctx, id); err != nil {
 		return Playbook{}, err
 	}
 	return pb, nil
@@ -267,4 +283,29 @@ func (p *Postgres) lerNumerosTeste(ctx context.Context, playbookID string) ([]st
 		return nil, fmt.Errorf("listar os números de teste: %w", err)
 	}
 	return numeros, nil
+}
+
+func (p *Postgres) lerProfessoras(ctx context.Context, playbookID string) ([]string, error) {
+	rows, err := p.Pool.Query(ctx, `
+		select nome
+		from professora
+		where playbook_id = $1
+		order by nome`, playbookID)
+	if err != nil {
+		return nil, fmt.Errorf("listar as professoras: %w", err)
+	}
+	defer rows.Close()
+
+	var nomes []string
+	for rows.Next() {
+		var nome string
+		if err := rows.Scan(&nome); err != nil {
+			return nil, fmt.Errorf("ler a professora: %w", err)
+		}
+		nomes = append(nomes, nome)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("listar as professoras: %w", err)
+	}
+	return nomes, nil
 }
