@@ -9,8 +9,8 @@ import (
 )
 
 // playbookDeTeste é um playbook completo e válido, com o formato do contrato (ADR-008): a
-// configuração, uma pergunta de cada, um texto `service` e um `utility`, palavras-chave, um número de
-// teste e duas professoras. É a massa que a #99 vai semear a partir de `negocio/roteiros.md`.
+// configuração, uma pergunta de cada, um texto `service` e um `utility`, palavras-chave e um número
+// de teste. É a massa que a #99 vai semear a partir de `negocio/roteiros.md`.
 func playbookDeTeste() Playbook {
 	latitude, longitude := -23.5613, -46.6558
 	return Playbook{
@@ -21,7 +21,6 @@ func playbookDeTeste() Playbook {
 		Latitude:          &latitude,
 		Longitude:         &longitude,
 		LinkMapa:          "https://maps.example/escola",
-		Professoras:       []string{"Carla", "Marina"},
 		Perguntas: []Pergunta{
 			{Ordem: 1, Nome: "q_nome", Texto: "E o nome de quem vai dançar?"},
 			{Ordem: 2, Nome: "q_modalidade", Texto: "O interesse é mais Ballet ou Jazz?"},
@@ -43,7 +42,7 @@ func TestPlaybookMigracaoSobeReaplicaEDesce(t *testing.T) {
 	defer cancel()
 	dsn := startPostgres(t)
 
-	tabelas := []string{"playbook", "pergunta", "mensagem_playbook", "palavra_chave", "numero_teste", "professora"}
+	tabelas := []string{"playbook", "pergunta", "mensagem_playbook", "palavra_chave", "numero_teste"}
 
 	if err := Aplicar(ctx, dsn, Migracoes(), "up"); err != nil {
 		t.Fatalf("up: %v", err)
@@ -134,9 +133,6 @@ func TestGravarELerPlaybook(t *testing.T) {
 	}
 	if lido.LinkMapa != "https://maps.example/escola" {
 		t.Errorf("link do mapa: veio %q", lido.LinkMapa)
-	}
-	if len(lido.Professoras) != 2 || lido.Professoras[0] != "Carla" || lido.Professoras[1] != "Marina" {
-		t.Errorf("professoras: veio %v", lido.Professoras)
 	}
 
 	// As perguntas voltam **em ordem**, e não na ordem de inserção.
@@ -233,11 +229,6 @@ func TestPlaybookRecusaDadoEstruturalmenteInvalido(t *testing.T) {
 			"palavra-chave repetida na versão",
 			`insert into palavra_chave (id, playbook_id, palavra)
 			 values (` + fixo + `, $1, 'BALLET')`,
-		},
-		{
-			"professora repetida na versão",
-			`insert into professora (id, playbook_id, nome)
-			 values (` + fixo + `, $1, 'Marina')`,
 		},
 		{
 			"versão repetida",

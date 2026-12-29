@@ -17,6 +17,11 @@
 -- criaria **duas verdades** sobre o mesmo relógio — o que a ADR-023, regra 1, proíbe e a #100 vem
 -- desfazer. O lugar está reservado: a versão do playbook é o dono futuro do horário, e a #100 o
 -- anexa a esta tabela.
+--
+-- O **nome da professora** também **não** entra. A ADR-008 o lista entre os dados do playbook, mas
+-- quem recebe a aula experimental é a professora da **turma** em que a aula foi agendada, e o
+-- `[PROFESSORA]` da confirmação resolve por ela — guardá-lo aqui criaria a mesma duplicidade do
+-- horário. É dado da turma, na #102, como coluna ou cadastro próprio.
 CREATE TABLE playbook (
   id                  uuid PRIMARY KEY,
   -- A versão é a identidade do instantâneo: publicar incrementa (ADR-008, regra 2). Única porque só
@@ -105,21 +110,7 @@ CREATE TABLE numero_teste (
   CONSTRAINT uniq_numero_teste_playbook_telefone PRIMARY KEY (playbook_id, telefone)
 );
 
--- Professoras que recebem a aula experimental (o `[PROFESSORA]` dos roteiros). É **lista**: a escola
--- tem mais de uma professora, e o roteiro cita uma delas. Por isso tabela, e não coluna na versão.
--- `nome` é texto, e **não** FK para `app_user`: a professora pode não ser usuária do sistema, e o
--- roteiro cita o nome, não o usuário. A repetição dentro da versão é recusada — dois cadastros iguais
--- seriam ambiguidade na hora de citar.
-CREATE TABLE professora (
-  id          uuid PRIMARY KEY,
-  playbook_id uuid NOT NULL REFERENCES playbook (id) ON DELETE CASCADE,
-  nome        text NOT NULL,
-  created_at  timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT uniq_professora_playbook_nome UNIQUE (playbook_id, nome)
-);
-
 -- +goose Down
-DROP TABLE professora;
 DROP TABLE numero_teste;
 DROP TABLE palavra_chave;
 DROP TABLE mensagem_playbook;
