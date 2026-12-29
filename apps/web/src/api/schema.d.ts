@@ -450,6 +450,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/playbook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lê o playbook da escola
+         * @description Só `admin` (ADR-018). O roteiro da escola **como dado** (ADR-024): a configuração do atendimento, as perguntas de qualificação em ordem, os textos com a categoria de envio, as palavras-chave de entrada e os números de teste. É **um só**, editado no lugar — não há versão nem rascunho, e a conversa lê o playbook como ele está. `404` enquanto a escola não editou nada: não há playbook a ler, e o `404` diz que ele ainda não foi configurado.
+         */
+        get: operations["getPlaybook"];
+        /**
+         * Substitui o playbook da escola
+         * @description Só `admin` (ADR-018). Substituição **completa** do roteiro: o corpo é o playbook inteiro, e o que não vem nele deixa de existir. A validação das invariantes é **do servidor** e acontece **antes** de qualquer escrita: violação vira `422` com os campos em `errors[]` (`field` é o caminho do contrato, como `mensagens[0].categoria`) e **nada é gravado nem auditado**. Sucesso grava o playbook novo e entra na trilha (`playbook_changed`, ADR-024, regra 3). A **primeira** gravação cria o playbook; as demais o atualizam.
+         */
+        put: operations["substituirPlaybook"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/webhooks/whatsapp": {
         parameters: {
             query?: never;
@@ -589,6 +613,79 @@ export interface components {
             /** @description minutos desde a meia-noite; exclusivo, e 1440 é a meia-noite seguinte */
             fim: number;
         };
+        /** @description O roteiro da escola como dado (ADR-024): a configuração do atendimento, as perguntas de qualificação em ordem, os textos com categoria de envio, as palavras-chave de entrada e os números de teste. É **um só**, editado no lugar — a edição é o que a escola vê, e é o que a conversa usa no momento seguinte. */
+        Playbook: {
+            /** @description faixa da avaliação de adaptação, em anos: abaixo do mínimo, a criança entra no aniversário */
+            avaliacao_idade_min: number;
+            /** @description acima do máximo, a matrícula segue sem avaliação de adaptação */
+            avaliacao_idade_max: number;
+            /** @description meses até a pendência de retorno da criança não apta */
+            retorno_meses: number;
+            /**
+             * Format: double
+             * @description latitude do pin nativo; nula enquanto a escola não define a localização, e as duas coordenadas andam juntas
+             */
+            latitude: number | null;
+            /**
+             * Format: double
+             * @description longitude do pin nativo; nula junto com a latitude
+             */
+            longitude: number | null;
+            /** @description o link do botão "Ver no mapa"; vazio quando a escola não o define */
+            link_mapa: string;
+            /** @description as perguntas de qualificação na ordem do fluxo linear */
+            perguntas: components["schemas"]["Pergunta"][];
+            /** @description os textos do playbook, cada um com a categoria de envio */
+            mensagens: components["schemas"]["MensagemDoPlaybook"][];
+            /** @description as palavras-chave de entrada, sem ambiguidade: duas que casam a mesma entrada (ignorando caixa e acento) são recusadas com `422` */
+            palavras_chave: string[];
+            /** @description os números de teste; respondem sem persistir */
+            numeros_teste: string[];
+        };
+        /** @description Uma pergunta de qualificação na sua posição do fluxo linear (ADR-024, regra 4). A pergunta **declara o que espera**: `tipo_resposta` diz se é aberta ou fechada, e a fechada diz de onde vêm as alternativas. O `id` da linha **não** é exposto: ele é regerado a cada gravação, e quem continua o fluxo é o `escolha_id` da alternativa. */
+        Pergunta: {
+            /** @description a posição da pergunta no fluxo; única no playbook */
+            ordem: number;
+            /** @description a chave do roteiro (`q_nome`, `q_horario`); única no playbook */
+            nome: string;
+            /** @description o texto da pergunta, com marcadores `[DADO]` conhecidos */
+            texto: string;
+            /**
+             * @description `aberta` é texto livre; a `fechada` traz alternativas
+             * @enum {string}
+             */
+            tipo_resposta: "aberta" | "fechada";
+            /** @description de onde vêm as alternativas de uma fechada: `lista_fixa` é a que a escola edita (e a única que traz `alternativas`); `turmas`, `modalidades` e `objecoes` são **derivadas** do sistema, e não se copiam. Nula na pergunta aberta. */
+            fonte_alternativas: ("lista_fixa" | "turmas" | "modalidades" | "objecoes") | null;
+            /** @description as alternativas da pergunta de lista fixa; vazia nas demais */
+            alternativas: components["schemas"]["OpcaoPergunta"][];
+        };
+        /** @description Uma alternativa da pergunta fechada de **lista fixa** (ADR-024, regra 5). A alternativa tem `escolha_id` e `rotulo` porque é o `escolha_id` que continua o fluxo — ele é a chave que sobrevive à edição, e o `id` da linha não sai daqui. */
+        OpcaoPergunta: {
+            /** @description o id que vai no menu e volta em `mensagem.escolha_id`; única na pergunta */
+            escolha_id: string;
+            /** @description a posição da alternativa na pergunta; única na pergunta */
+            ordem: number;
+            /** @description o que a pessoa lê; único na pergunta */
+            rotulo: string;
+        };
+        /** @description Um texto do playbook com a categoria de envio (ADR-024, regra 7). O `nome` é a **chave** do texto, e é por ele que a leitura casa o template correspondente no catálogo do canal: o texto de `utility` ou `marketing` exige template aprovado no provedor. */
+        MensagemDoPlaybook: {
+            /** @description a chave do texto (`boas_vindas`, `retomar_visita`); única no playbook */
+            nome: string;
+            /** @description o texto, com marcadores `[DADO]` conhecidos */
+            texto: string;
+            categoria: components["schemas"]["CategoriaDoEnvio"];
+            /** @description **derivado**, só na leitura: se a categoria exige template aprovado no provedor — `true` para `utility` e `marketing`, `false` para `service` (que sai só na janela de 24h). O `PUT` o ignora. */
+            exige_template?: boolean;
+            /** @description **derivado**, só na leitura: se o template correspondente (casado pelo `nome` no catálogo do canal) está aprovado para envio. Sem canal ligado, ou com o canal fora, sai `false` com um aviso no log — o status **enriquece** a leitura, e não a derruba. O `PUT` o ignora. */
+            template_aprovado?: boolean;
+        };
+        /**
+         * @description a categoria do envio, que decide custo e risco no provedor (ADR-024, regra 7): `service` sai só na janela de 24h; `utility` e `marketing` exigem template aprovado (ADR-001).
+         * @enum {string}
+         */
+        CategoriaDoEnvio: "service" | "utility" | "marketing";
         /** @description O `409` das ações de posse: o Problem, com quem tem a posse quando é alguém da inbox. */
         PosseDeOutro: components["schemas"]["Problem"] & {
             dono?: {
@@ -1599,6 +1696,65 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             /** @description `HORARIO_INVALIDO` (faixa que não começa antes de terminar, ou fora de 0..1440) ou `HORARIO_SOBREPOSTO` (duas faixas do mesmo dia se sobrepõem), com os campos em `errors[]` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPlaybook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description O playbook da escola */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Playbook"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    substituirPlaybook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Playbook"];
+            };
+        };
+        responses: {
+            /** @description O playbook gravado */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Playbook"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            /** @description `PLAYBOOK_INVALIDO`: uma invariante do roteiro foi ferida — palavra-chave ambígua, marcador desconhecido, categoria ausente ou inválida, ordem ou nome repetidos, tipo e fonte de resposta incoerentes, alternativa indevida, faixa, prazo ou mapa inválidos —, com os campos em `errors[]` */
             422: {
                 headers: {
                     [name: string]: unknown;

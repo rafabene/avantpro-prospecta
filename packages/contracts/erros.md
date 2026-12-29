@@ -42,6 +42,12 @@ O que **esta** tabela decide: o `code`, o status HTTP e se vale tentar de novo. 
 | `HORARIO_INVALIDO` | 422 | não | faixa de atendimento que não começa antes de terminar, ou fora de 0..1440 | — |
 | `HORARIO_SOBREPOSTO` | 422 | não | duas faixas do mesmo dia se sobrepõem — o expediente seria ambíguo | — |
 
+## Playbook
+
+| Código | HTTP | Retry | Quando | Do provedor |
+| --- | --- | --- | --- | --- |
+| `PLAYBOOK_INVALIDO` | 422 | não | invariante do roteiro ferida — palavra-chave ambígua, marcador desconhecido, categoria ausente ou inválida, ordem ou nome repetidos, fonte/tipo incoerentes, alternativa indevida, faixa, prazo ou mapa —, com os campos em `errors[]` | — |
+
 ## Agenda
 
 | Código | HTTP | Retry | Quando | Do provedor |

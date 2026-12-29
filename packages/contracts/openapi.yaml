@@ -749,6 +749,64 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+  /api/v1/playbook:
+    get:
+      operationId: getPlaybook
+      summary: Lê o playbook da escola
+      description: >-
+        Só `admin` (ADR-018). O roteiro da escola **como dado** (ADR-024): a configuração do
+        atendimento, as perguntas de qualificação em ordem, os textos com a categoria de envio, as
+        palavras-chave de entrada e os números de teste. É **um só**, editado no lugar — não há
+        versão nem rascunho, e a conversa lê o playbook como ele está. `404` enquanto a escola não
+        editou nada: não há playbook a ler, e o `404` diz que ele ainda não foi configurado.
+      responses:
+        "200":
+          description: O playbook da escola
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Playbook" }
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+    put:
+      operationId: substituirPlaybook
+      summary: Substitui o playbook da escola
+      description: >-
+        Só `admin` (ADR-018). Substituição **completa** do roteiro: o corpo é o playbook inteiro, e
+        o que não vem nele deixa de existir. A validação das invariantes é **do servidor** e
+        acontece **antes** de qualquer escrita: violação vira `422` com os campos em `errors[]`
+        (`field` é o caminho do contrato, como `mensagens[0].categoria`) e **nada é gravado nem
+        auditado**. Sucesso grava o playbook novo e entra na trilha (`playbook_changed`, ADR-024,
+        regra 3). A **primeira** gravação cria o playbook; as demais o atualizam.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Playbook" }
+      responses:
+        "200":
+          description: O playbook gravado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Playbook" }
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "422":
+          description: >-
+            `PLAYBOOK_INVALIDO`: uma invariante do roteiro foi ferida — palavra-chave ambígua,
+            marcador desconhecido, categoria ausente ou inválida, ordem ou nome repetidos, tipo e
+            fonte de resposta incoerentes, alternativa indevida, faixa, prazo ou mapa inválidos —,
+            com os campos em `errors[]`
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
   /webhooks/whatsapp:
     get:
       operationId: verifyWebhook
@@ -985,6 +1043,154 @@ components:
           minimum: 1
           maximum: 1440
           description: minutos desde a meia-noite; exclusivo, e 1440 é a meia-noite seguinte
+    Playbook:
+      type: object
+      description: >-
+        O roteiro da escola como dado (ADR-024): a configuração do atendimento, as perguntas de
+        qualificação em ordem, os textos com categoria de envio, as palavras-chave de entrada e os
+        números de teste. É **um só**, editado no lugar — a edição é o que a escola vê, e é o que a
+        conversa usa no momento seguinte.
+      required:
+        [avaliacao_idade_min, avaliacao_idade_max, retorno_meses, latitude, longitude, link_mapa,
+         perguntas, mensagens, palavras_chave, numeros_teste]
+      properties:
+        avaliacao_idade_min:
+          type: integer
+          minimum: 0
+          description: >-
+            faixa da avaliação de adaptação, em anos: abaixo do mínimo, a criança entra no
+            aniversário
+        avaliacao_idade_max:
+          type: integer
+          minimum: 0
+          description: acima do máximo, a matrícula segue sem avaliação de adaptação
+        retorno_meses:
+          type: integer
+          minimum: 1
+          description: meses até a pendência de retorno da criança não apta
+        latitude:
+          type: [number, "null"]
+          format: double
+          minimum: -90
+          maximum: 90
+          description: >-
+            latitude do pin nativo; nula enquanto a escola não define a localização, e as duas
+            coordenadas andam juntas
+        longitude:
+          type: [number, "null"]
+          format: double
+          minimum: -180
+          maximum: 180
+          description: longitude do pin nativo; nula junto com a latitude
+        link_mapa:
+          type: string
+          description: o link do botão "Ver no mapa"; vazio quando a escola não o define
+        perguntas:
+          type: array
+          description: as perguntas de qualificação na ordem do fluxo linear
+          items: { $ref: "#/components/schemas/Pergunta" }
+        mensagens:
+          type: array
+          description: os textos do playbook, cada um com a categoria de envio
+          items: { $ref: "#/components/schemas/MensagemDoPlaybook" }
+        palavras_chave:
+          type: array
+          description: >-
+            as palavras-chave de entrada, sem ambiguidade: duas que casam a mesma entrada (ignorando
+            caixa e acento) são recusadas com `422`
+          items: { type: string }
+        numeros_teste:
+          type: array
+          description: os números de teste; respondem sem persistir
+          items: { type: string }
+    Pergunta:
+      type: object
+      description: >-
+        Uma pergunta de qualificação na sua posição do fluxo linear (ADR-024, regra 4). A pergunta
+        **declara o que espera**: `tipo_resposta` diz se é aberta ou fechada, e a fechada diz de onde
+        vêm as alternativas. O `id` da linha **não** é exposto: ele é regerado a cada gravação, e
+        quem continua o fluxo é o `escolha_id` da alternativa.
+      required: [ordem, nome, texto, tipo_resposta, fonte_alternativas, alternativas]
+      properties:
+        ordem:
+          type: integer
+          minimum: 1
+          description: a posição da pergunta no fluxo; única no playbook
+        nome:
+          type: string
+          description: "a chave do roteiro (`q_nome`, `q_horario`); única no playbook"
+        texto:
+          type: string
+          description: "o texto da pergunta, com marcadores `[DADO]` conhecidos"
+        tipo_resposta:
+          type: string
+          enum: [aberta, fechada]
+          description: "`aberta` é texto livre; a `fechada` traz alternativas"
+        fonte_alternativas:
+          description: >-
+            de onde vêm as alternativas de uma fechada: `lista_fixa` é a que a escola edita (e a
+            única que traz `alternativas`); `turmas`, `modalidades` e `objecoes` são **derivadas** do
+            sistema, e não se copiam. Nula na pergunta aberta.
+          oneOf:
+            - type: string
+              enum: [lista_fixa, turmas, modalidades, objecoes]
+            - type: "null"
+        alternativas:
+          type: array
+          description: as alternativas da pergunta de lista fixa; vazia nas demais
+          items: { $ref: "#/components/schemas/OpcaoPergunta" }
+    OpcaoPergunta:
+      type: object
+      description: >-
+        Uma alternativa da pergunta fechada de **lista fixa** (ADR-024, regra 5). A alternativa tem
+        `escolha_id` e `rotulo` porque é o `escolha_id` que continua o fluxo — ele é a chave que
+        sobrevive à edição, e o `id` da linha não sai daqui.
+      required: [escolha_id, ordem, rotulo]
+      properties:
+        escolha_id:
+          type: string
+          description: "o id que vai no menu e volta em `mensagem.escolha_id`; única na pergunta"
+        ordem:
+          type: integer
+          minimum: 1
+          description: a posição da alternativa na pergunta; única na pergunta
+        rotulo:
+          type: string
+          description: o que a pessoa lê; único na pergunta
+    MensagemDoPlaybook:
+      type: object
+      description: >-
+        Um texto do playbook com a categoria de envio (ADR-024, regra 7). O `nome` é a **chave** do
+        texto, e é por ele que a leitura casa o template correspondente no catálogo do canal: o
+        texto de `utility` ou `marketing` exige template aprovado no provedor.
+      required: [nome, texto, categoria]
+      properties:
+        nome:
+          type: string
+          description: "a chave do texto (`boas_vindas`, `retomar_visita`); única no playbook"
+        texto:
+          type: string
+          description: "o texto, com marcadores `[DADO]` conhecidos"
+        categoria:
+          $ref: "#/components/schemas/CategoriaDoEnvio"
+        exige_template:
+          type: boolean
+          description: >-
+            **derivado**, só na leitura: se a categoria exige template aprovado no provedor — `true`
+            para `utility` e `marketing`, `false` para `service` (que sai só na janela de 24h). O
+            `PUT` o ignora.
+        template_aprovado:
+          type: boolean
+          description: >-
+            **derivado**, só na leitura: se o template correspondente (casado pelo `nome` no catálogo
+            do canal) está aprovado para envio. Sem canal ligado, ou com o canal fora, sai `false`
+            com um aviso no log — o status **enriquece** a leitura, e não a derruba. O `PUT` o ignora.
+    CategoriaDoEnvio:
+      type: string
+      enum: [service, utility, marketing]
+      description: >-
+        a categoria do envio, que decide custo e risco no provedor (ADR-024, regra 7): `service` sai
+        só na janela de 24h; `utility` e `marketing` exigem template aprovado (ADR-001).
     PosseDeOutro:
       description: >-
         O `409` das ações de posse: o Problem, com quem tem a posse quando é alguém da inbox.
