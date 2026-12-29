@@ -4,6 +4,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -494,5 +495,66 @@ func TestPlaybookRecusaConfigInvalida(t *testing.T) {
 				t.Errorf("o banco deveria recusar: %s", c.nome)
 			}
 		})
+	}
+}
+
+// A recusa é **antes de qualquer escrita** (ADR-024, regra 6): um playbook com violação não grava e
+// não audita, e o que já estava lá continua inteiro. Prova o critério de aceite da #97 no caminho de
+// escrita — `SubstituirPlaybook` —, e não só na função de validação.
+func TestSubstituirPlaybookComViolacaoNaoGravaNemAudita(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+	admin := inserirUsuario(t, db, "dona@escola.test", "admin", true)
+
+	// Um playbook válido já gravado: é o "antes" que a recusa não pode tocar.
+	if err := db.SubstituirPlaybook(ctx, playbookDeTeste(), AuditEvent{AtorID: admin}); err != nil {
+		t.Fatalf("gravar o playbook: %v", err)
+	}
+	trilhaAntes := contar(t, ctx, db, "audit_log")
+
+	// O envio inválido: duas palavras-chave que colidem depois de ignorar caixa.
+	invalido := playbookDeTeste()
+	invalido.PalavrasChave = []string{"BALLET", "ballet"}
+	err := db.SubstituirPlaybook(ctx, invalido, AuditEvent{AtorID: admin})
+
+	var recusa *PlaybookInvalido
+	if !errors.As(err, &recusa) {
+		t.Fatalf("esperava PlaybookInvalido, veio %v", err)
+	}
+	if len(recusa.Violacoes) == 0 || recusa.Violacoes[0].Codigo != "PALAVRA_CHAVE_AMBIGUA" {
+		t.Fatalf("a violação deveria ser de palavra-chave ambígua: %+v", recusa.Violacoes)
+	}
+
+	// Nada mudou: as palavras-chave continuam as do playbook gravado, e a trilha não ganhou ato.
+	lido, err := db.LerPlaybook(ctx)
+	if err != nil {
+		t.Fatalf("ler o playbook: %v", err)
+	}
+	if len(lido.PalavrasChave) != 2 || lido.PalavrasChave[0] != "BALLET" || lido.PalavrasChave[1] != "JAZZ" {
+		t.Fatalf("o playbook gravado não podia mudar: veio %v", lido.PalavrasChave)
+	}
+	if trilhaDepois := contar(t, ctx, db, "audit_log"); trilhaDepois != trilhaAntes {
+		t.Fatalf("a recusa não pode auditar: a trilha foi de %d para %d", trilhaAntes, trilhaDepois)
+	}
+}
+
+// Antes de existir playbook, a recusa não pode **criar** a linha: a validação acontece antes do
+// `insert`, e a leitura segue sem playbook — ausência, e não meio-editado.
+func TestSubstituirPlaybookComViolacaoNaoCriaOLivro(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+	admin := inserirUsuario(t, db, "dona@escola.test", "admin", true)
+
+	invalido := playbookDeTeste()
+	invalido.Mensagens[0].Categoria = ""
+	err := db.SubstituirPlaybook(ctx, invalido, AuditEvent{AtorID: admin})
+
+	var recusa *PlaybookInvalido
+	if !errors.As(err, &recusa) {
+		t.Fatalf("esperava PlaybookInvalido, veio %v", err)
+	}
+	if linhas := contar(t, ctx, db, "playbook"); linhas != 0 {
+		t.Fatalf("a recusa não podia criar o playbook, veio %d linha(s)", linhas)
+	}
+	if _, err := db.LerPlaybook(ctx); err != ErrNotFound {
+		t.Fatalf("sem playbook gravado, a leitura deveria ser ErrNotFound, veio %v", err)
 	}
 }
