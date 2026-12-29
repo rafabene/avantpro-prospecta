@@ -195,7 +195,7 @@ func TestEmbeddedMigrationsCreateDropAndReapply(t *testing.T) {
 	tabelas := []string{
 		"app_user", "session", "audit_log", "contato", "conversa", "mensagem", "reaction", "channel",
 		"horario_atendimento", "politica_atendimento",
-		"playbook", "pergunta", "mensagem_playbook", "palavra_chave", "numero_teste",
+		"playbook", "pergunta", "opcao_pergunta", "mensagem_playbook", "palavra_chave", "numero_teste",
 	}
 
 	if err := Aplicar(ctx, dsn, base, "up"); err != nil {
@@ -264,6 +264,42 @@ func existsTable(t *testing.T, ctx context.Context, dsn, name string) bool {
 		)`, name).Scan(&exists)
 	if err != nil {
 		t.Fatalf("query table: %v", err)
+	}
+	return exists
+}
+
+// existsColumn e existsIndex respondem o que o esquema tem de coluna e de índice — o que o ciclo
+// `up`/`down` precisa provar sem abrir pool: a 0010 tira a `version`, põe o tipo na pergunta e o
+// índice da linha única, e o `down` devolve.
+func existsColumn(t *testing.T, ctx context.Context, dsn, tabela, coluna string) bool {
+	t.Helper()
+	return consultarEsquema(t, ctx, dsn, `
+		select exists (
+			select 1 from information_schema.columns
+			where table_schema = 'public' and table_name = $1 and column_name = $2
+		)`, tabela, coluna)
+}
+
+func existsIndex(t *testing.T, ctx context.Context, dsn, indice string) bool {
+	t.Helper()
+	return consultarEsquema(t, ctx, dsn, `
+		select exists (
+			select 1 from pg_indexes where schemaname = 'public' and indexname = $1
+		)`, indice)
+}
+
+func consultarEsquema(t *testing.T, ctx context.Context, dsn, query string, args ...any) bool {
+	t.Helper()
+
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatalf("open connection: %v", err)
+	}
+	defer db.Close()
+
+	var exists bool
+	if err := db.QueryRowContext(ctx, query, args...).Scan(&exists); err != nil {
+		t.Fatalf("query schema: %v", err)
 	}
 	return exists
 }

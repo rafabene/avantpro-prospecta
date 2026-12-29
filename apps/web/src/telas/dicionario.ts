@@ -98,6 +98,9 @@ export const ROTULO_DA_ACAO: Record<string, string> = {
   // O ato de mudar a política da escola (#228): o horário de atendimento e o SLA. O alvo é vazio —
   // a política é uma só, e o ato já diz sobre o que ele foi; o detalhe traz o antes → depois.
   attendance_policy_changed: "Política de atendimento alterada",
+  // O ato de editar o playbook (#96, ADR-024): salvar vale na hora, e cada edição entra na trilha.
+  // O alvo também é vazio — o playbook é um só —, e o detalhe traz o antes → depois compacto.
+  playbook_changed: "Playbook alterado",
 };
 
 /** As ações do filtro, em ordem alfabética do rótulo. */
