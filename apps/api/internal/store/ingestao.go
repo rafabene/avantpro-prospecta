@@ -262,10 +262,6 @@ func upsertContato(ctx context.Context, tx pgx.Tx, contato whatsapp.Contato) (st
 // Quando ela nasce na fila, `desde` é o início da espera. Ele só é gravado na abertura: a
 // próxima mensagem do mesmo contato acha a conversa e não o move — a fila é por tempo de espera,
 // e não pela última mensagem.
-//
-// A conversa nasce presa à **versão do playbook** publicada no momento da abertura (ADR-008,
-// regra 2): é a versão com que ela começou, e é nela que termina — publicar outra não a move. Fica
-// nula enquanto não houver playbook publicado; o primeiro é o seed (#99).
 func conversaAberta(ctx context.Context, tx pgx.Tx, contatoID, estado string, desde time.Time) (string, error) {
 	id, err := uuid.NewV7()
 	if err != nil {
@@ -274,9 +270,8 @@ func conversaAberta(ctx context.Context, tx pgx.Tx, contatoID, estado string, de
 
 	var conversaID string
 	err = tx.QueryRow(ctx, `
-		insert into conversa (id, contato_id, estado, aguardando_desde, playbook_id)
-		values ($1, $2, $3, case when $3 = $5 then $4::timestamptz end,
-		        (select id from playbook where version is not null order by version desc limit 1))
+		insert into conversa (id, contato_id, estado, aguardando_desde)
+		values ($1, $2, $3, case when $3 = $5 then $4::timestamptz end)
 		on conflict (contato_id) where estado <> 'encerrada' do nothing
 		returning id`, id, contatoID, estado, desde, estadoAguardandoHumano).Scan(&conversaID)
 	if errors.Is(err, pgx.ErrNoRows) {
