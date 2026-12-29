@@ -1,0 +1,297 @@
+package store
+
+import (
+	"testing"
+)
+
+// playbookValido é um roteiro completo e válido no formato da ADR-024: uma pergunta de cada tipo,
+// duas mensagens com categoria e um texto que usa marcadores conhecidos. É a base das recusas — cada
+// teste estraga **uma** coisa e espera a violação daquela regra. Gêmeo do `playbookDeTeste` da
+// integração, que vive em arquivo com build tag e não enxerga o unitário.
+func playbookValido() Playbook {
+	latitude, longitude := -23.5613, -46.6558
+	return Playbook{
+		AvaliacaoIdadeMin: 3,
+		AvaliacaoIdadeMax: 5,
+		RetornoMeses:      6,
+		Latitude:          &latitude,
+		Longitude:         &longitude,
+		LinkMapa:          "https://maps.example/escola",
+		Perguntas: []Pergunta{
+			{Ordem: 1, Nome: "q_nome", Texto: "E o nome de quem vai dançar?", TipoResposta: "aberta"},
+			{Ordem: 2, Nome: "q_modalidade", Texto: "O interesse é mais Ballet ou Jazz?",
+				TipoResposta: "fechada", FonteAlternativas: "modalidades"},
+			{Ordem: 3, Nome: "q_horario", Texto: "Perfeito, [NOME]! Qual horário funciona melhor?",
+				TipoResposta: "fechada", FonteAlternativas: "lista_fixa",
+				Alternativas: []OpcaoPergunta{
+					{EscolhaID: "h1", Ordem: 1, Rotulo: "Segunda 18h"},
+					{EscolhaID: "h2", Ordem: 2, Rotulo: "Quarta 17h"},
+				}},
+		},
+		Mensagens: []MensagemPlaybook{
+			{Nome: "boas_vindas", Texto: "Olá! Somos [ESCOLA].", Categoria: "service"},
+			{Nome: "lembrete_d_0", Texto: "Bom dia, [NOME]! A aula é hoje.", Categoria: "utility"},
+		},
+		PalavrasChave: []string{"BALLET", "JAZZ"},
+		NumerosTeste:  []string{"+5511900000000"},
+	}
+}
+
+func TestValidarPlaybookAceitaRoteiroValido(t *testing.T) {
+	if violacoes := ValidarPlaybook(playbookValido()); len(violacoes) != 0 {
+		t.Fatalf("esperava nenhuma violação, veio %+v", violacoes)
+	}
+}
+
+// O conjunto canônico aceita os marcadores que os roteiros usam — inclusive os que **não** estão no
+// cabeçalho de `roteiros.md` e as formas com índice (`[PLANO 2]`, `[DIA E HORÁRIO 1]`) —, e ignora
+// a diretiva de botão, que é anotação e não dado.
+func TestValidarPlaybookAceitaOsMarcadoresDosRoteiros(t *testing.T) {
+	pb := playbookValido()
+	pb.Mensagens = []MensagemPlaybook{{
+		Nome: "todos", Categoria: "utility",
+		Texto: "[ESCOLA] [NOME] [NOME DO ALUNO] [IDADE] [MODALIDADE] [DIAS E HORÁRIOS] [ENDEREÇO] " +
+			"[DATA E HORA] [FAIXA DE PREÇO] [PLANO] [PLANO 1] [PLANO 2] [PLANO 3] [PROFESSORA] " +
+			"[DIFERENCIAL] [DIFERENCIAL DA ESCOLA] [COMO CHEGAR / PORTARIA] [DURAÇÃO] [DIA] [HORÁRIO] " +
+			"[HORÁRIO 1] [HORÁRIO 2] [DIA E HORÁRIO 1] [DIA E HORÁRIO 2] [HORÁRIO DE ATENDIMENTO] " +
+			"[TURMA] [MÊS] [ATENDENTE] [FORMAS DE PAGAMENTO] " +
+			"[ORIENTAÇÃO DE VESTIMENTA PARA A PRIMEIRA AULA] [INFORMAÇÃO DE ESTACIONAMENTO] " +
+			"[INFORMAÇÃO DE ESTACIONAMENTO E ACESSO] [VALOR E CONDIÇÃO] [MOTIVO DA RECOMENDAÇÃO] " +
+			"[SUGESTÃO DE ATIVIDADE]\n[botão: Ver no mapa]",
+	}}
+	if violacoes := ValidarPlaybook(pb); len(violacoes) != 0 {
+		t.Fatalf("esperava nenhuma violação, veio %+v", violacoes)
+	}
+}
+
+// Cada invariante tem a sua recusa: o teste estraga uma coisa no roteiro válido e espera **uma**
+// violação com o código, a parte e o campo que a tela lê.
+func TestValidarPlaybookRecusaCadaInvariante(t *testing.T) {
+	casos := []struct {
+		nome   string
+		mexer  func(*Playbook)
+		codigo string
+		parte  string
+		indice int
+		campo  string
+	}{
+		{
+			"palavra-chave ambígua por caixa",
+			func(pb *Playbook) { pb.PalavrasChave = []string{"BALLET", "ballet"} },
+			"PALAVRA_CHAVE_AMBIGUA", partePalavrasChave, 1, "palavra",
+		},
+		{
+			"palavra-chave ambígua por acento",
+			func(pb *Playbook) { pb.PalavrasChave = []string{"AÇÃO", "acao"} },
+			"PALAVRA_CHAVE_AMBIGUA", partePalavrasChave, 1, "palavra",
+		},
+		{
+			"categoria ausente",
+			func(pb *Playbook) { pb.Mensagens[0].Categoria = "" },
+			"CATEGORIA_AUSENTE", parteMensagens, 0, "categoria",
+		},
+		{
+			"categoria fora da lista",
+			func(pb *Playbook) { pb.Mensagens[0].Categoria = "promocao" },
+			"CATEGORIA_INVALIDA", parteMensagens, 0, "categoria",
+		},
+		{
+			"texto de mensagem vazio",
+			func(pb *Playbook) { pb.Mensagens[0].Texto = "   " },
+			"TEXTO_VAZIO", parteMensagens, 0, "texto",
+		},
+		{
+			"nome de mensagem repetido",
+			func(pb *Playbook) { pb.Mensagens[1].Nome = "boas_vindas" },
+			"NOME_REPETIDO", parteMensagens, 1, "nome",
+		},
+		{
+			"marcador desconhecido na mensagem",
+			func(pb *Playbook) { pb.Mensagens[0].Texto = "Oi, [NOME COMPLETO]!" },
+			"MARCADOR_DESCONHECIDO", parteMensagens, 0, "texto",
+		},
+		{
+			"marcador desconhecido na pergunta",
+			func(pb *Playbook) { pb.Perguntas[0].Texto = "Oi, [QUALQUER COISA]?" },
+			"MARCADOR_DESCONHECIDO", partePerguntas, 0, "texto",
+		},
+		{
+			"ordem de pergunta não positiva",
+			func(pb *Playbook) { pb.Perguntas[0].Ordem = 0 },
+			"ORDEM_INVALIDA", partePerguntas, 0, "ordem",
+		},
+		{
+			"ordem de pergunta repetida",
+			func(pb *Playbook) { pb.Perguntas[1].Ordem = 1 },
+			"ORDEM_REPETIDA", partePerguntas, 1, "ordem",
+		},
+		{
+			"nome de pergunta repetido",
+			func(pb *Playbook) { pb.Perguntas[1].Nome = "q_nome" },
+			"NOME_REPETIDO", partePerguntas, 1, "nome",
+		},
+		{
+			"tipo de resposta fora da lista",
+			func(pb *Playbook) { pb.Perguntas[0].TipoResposta = "mista" },
+			"TIPO_RESPOSTA_INVALIDO", partePerguntas, 0, "tipo_resposta",
+		},
+		{
+			"pergunta aberta com fonte",
+			func(pb *Playbook) { pb.Perguntas[0].FonteAlternativas = "lista_fixa" },
+			"FONTE_INCOERENTE", partePerguntas, 0, "fonte_alternativas",
+		},
+		{
+			"pergunta fechada sem fonte",
+			func(pb *Playbook) { pb.Perguntas[1].FonteAlternativas = "" },
+			"FONTE_INCOERENTE", partePerguntas, 1, "fonte_alternativas",
+		},
+		{
+			"fonte fora da lista",
+			func(pb *Playbook) { pb.Perguntas[1].FonteAlternativas = "whatsapp" },
+			"FONTE_INVALIDA", partePerguntas, 1, "fonte_alternativas",
+		},
+		{
+			"alternativa em pergunta aberta",
+			func(pb *Playbook) {
+				pb.Perguntas[0].Alternativas = []OpcaoPergunta{{EscolhaID: "x", Ordem: 1, Rotulo: "Ballet"}}
+			},
+			"ALTERNATIVA_INDEVIDA", partePerguntas, 0, "alternativas",
+		},
+		{
+			"alternativa em pergunta de derivado",
+			func(pb *Playbook) {
+				pb.Perguntas[1].Alternativas = []OpcaoPergunta{{EscolhaID: "x", Ordem: 1, Rotulo: "Ballet"}}
+			},
+			"ALTERNATIVA_INDEVIDA", partePerguntas, 1, "alternativas",
+		},
+		{
+			"ordem de alternativa não positiva",
+			func(pb *Playbook) { pb.Perguntas[2].Alternativas[0].Ordem = 0 },
+			"ORDEM_INVALIDA", partePerguntas, 2, "alternativas[0].ordem",
+		},
+		{
+			"ordem de alternativa repetida",
+			func(pb *Playbook) { pb.Perguntas[2].Alternativas[1].Ordem = 1 },
+			"ORDEM_REPETIDA", partePerguntas, 2, "alternativas[1].ordem",
+		},
+		{
+			"escolha_id de alternativa repetido",
+			func(pb *Playbook) { pb.Perguntas[2].Alternativas[1].EscolhaID = "h1" },
+			"ESCOLHA_REPETIDA", partePerguntas, 2, "alternativas[1].escolha_id",
+		},
+		{
+			"rótulo de alternativa repetido",
+			func(pb *Playbook) { pb.Perguntas[2].Alternativas[1].Rotulo = "Segunda 18h" },
+			"ROTULO_REPETIDO", partePerguntas, 2, "alternativas[1].rotulo",
+		},
+		{
+			"faixa de avaliação invertida",
+			func(pb *Playbook) { pb.AvaliacaoIdadeMin, pb.AvaliacaoIdadeMax = 6, 3 },
+			"FAIXA_INVALIDA", parteConfiguracao, -1, "avaliacao_idade_min",
+		},
+		{
+			"faixa de avaliação negativa",
+			func(pb *Playbook) { pb.AvaliacaoIdadeMin = -1 },
+			"FAIXA_INVALIDA", parteConfiguracao, -1, "avaliacao_idade_min",
+		},
+		{
+			"prazo de retorno não positivo",
+			func(pb *Playbook) { pb.RetornoMeses = 0 },
+			"PRAZO_INVALIDO", parteConfiguracao, -1, "retorno_meses",
+		},
+		{
+			"coordenada solta",
+			func(pb *Playbook) { pb.Longitude = nil },
+			"MAPA_INVALIDO", parteConfiguracao, -1, "latitude",
+		},
+		{
+			"latitude fora da faixa",
+			func(pb *Playbook) { fora := 91.0; pb.Latitude = &fora },
+			"MAPA_INVALIDO", parteConfiguracao, -1, "latitude",
+		},
+		{
+			"longitude fora da faixa",
+			func(pb *Playbook) { fora := 181.0; pb.Longitude = &fora },
+			"MAPA_INVALIDO", parteConfiguracao, -1, "longitude",
+		},
+	}
+
+	for _, c := range casos {
+		t.Run(c.nome, func(t *testing.T) {
+			pb := playbookValido()
+			c.mexer(&pb)
+
+			violacoes := ValidarPlaybook(pb)
+			if len(violacoes) != 1 {
+				t.Fatalf("esperava uma violação, veio %+v", violacoes)
+			}
+			v := violacoes[0]
+			if v.Codigo != c.codigo || v.Parte != c.parte || v.Indice != c.indice || v.Campo != c.campo {
+				t.Errorf("violação = {%s %s[%d].%s}; queria {%s %s[%d].%s}",
+					v.Codigo, v.Parte, v.Indice, v.Campo, c.codigo, c.parte, c.indice, c.campo)
+			}
+			if v.Mensagem == "" {
+				t.Error("a violação precisa de texto para a tela")
+			}
+		})
+	}
+}
+
+// A recusa é do **conjunto**: um roteiro com mais de um defeito devolve todas as violações, e a tela
+// mostra todas de uma vez — não uma por reenvio.
+func TestValidarPlaybookDevolveTodasAsViolacoes(t *testing.T) {
+	pb := playbookValido()
+	pb.Mensagens[0].Categoria = ""
+	pb.PalavrasChave = []string{"JAZZ", "jazz"}
+	pb.Perguntas[0].Texto = "Oi, [DESCONHECIDO]?"
+
+	if violacoes := ValidarPlaybook(pb); len(violacoes) != 3 {
+		t.Fatalf("esperava três violações, veio %d: %+v", len(violacoes), violacoes)
+	}
+}
+
+func TestNormalizarPalavraChaveIgnoraCaixaEAcento(t *testing.T) {
+	casos := map[string]string{
+		"  BALLET ": "ballet",
+		"Ballet":    "ballet",
+		"ballet":    "ballet",
+		"JAZZ":      "jazz",
+		"AÇÃO":      "acao",
+		"Ação":      "acao",
+		"João":      "joao",
+		"":          "",
+	}
+	for entrada, quero := range casos {
+		t.Run(entrada, func(t *testing.T) {
+			if veio := NormalizarPalavraChave(entrada); veio != quero {
+				t.Errorf("NormalizarPalavraChave(%q) = %q; queria %q", entrada, veio, quero)
+			}
+		})
+	}
+}
+
+func TestMarcadorBaseTiraOIndiceDaRepeticao(t *testing.T) {
+	casos := map[string]string{
+		"DIA E HORÁRIO 2":        "DIA E HORÁRIO",
+		"PLANO 1":                "PLANO",
+		"HORÁRIO 2":              "HORÁRIO",
+		"NOME":                   "NOME",
+		"NOME DO ALUNO":          "NOME DO ALUNO",
+		"HORÁRIO DE ATENDIMENTO": "HORÁRIO DE ATENDIMENTO",
+	}
+	for entrada, quero := range casos {
+		t.Run(entrada, func(t *testing.T) {
+			if veio := marcadorBase(entrada); veio != quero {
+				t.Errorf("marcadorBase(%q) = %q; queria %q", entrada, veio, quero)
+			}
+		})
+	}
+}
+
+// A diretiva de botão `[botão: Ver no mapa]` não é marcador: é anotação de quem lê o roteiro, e fica
+// fora do texto que a pessoa recebe.
+func TestMarcadoresDesconhecidosIgnoraADiretivaDeBotao(t *testing.T) {
+	if fora := marcadoresDesconhecidos("texto\n[botão: Ver no mapa]"); len(fora) != 0 {
+		t.Fatalf("a diretiva de botão não é marcador, veio %v", fora)
+	}
+}

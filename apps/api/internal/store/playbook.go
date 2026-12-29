@@ -4,11 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"golang.org/x/text/unicode/norm"
 )
 
 // ActionPlaybookAlterado é a ação da trilha da edição do playbook (ADR-024, regra 3): salvar vale na
@@ -98,6 +102,362 @@ type querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
+// ViolacaoDoPlaybook é uma regra do roteiro que o playbook enviado fere. Carrega o que a tela
+// precisa para corrigir: **onde** (a parte do playbook, o índice do item e o campo) e **o quê** (o
+// texto). A forma espelha a `ViolacaoDaPolitica` — código estável e mensagem colada no campo —,
+// com a `Parte` a mais porque o playbook é um formulário só com quatro listas, e a tela precisa
+// saber em qual delas destacar.
+type ViolacaoDoPlaybook struct {
+	// Parte nomeia a parte do playbook a que a violação pertence: "configuracao", "perguntas",
+	// "mensagens" ou "palavras_chave".
+	Parte string
+	// Indice é a posição do item ofendido na lista da parte; -1 quando a violação é da configuração,
+	// que não é lista.
+	Indice int
+	// Campo é o campo do contrato dentro da parte: "texto", "categoria", "ordem", "palavra", etc.
+	// Na alternativa, carrega o caminho aninhado (`alternativas[1].escolha_id`), porque a opção não
+	// tem índice próprio no topo.
+	Campo string
+	// Codigo é o código estável do topo do Problem (`PALAVRA_CHAVE_AMBIGUA`, `MARCADOR_DESCONHECIDO`, ...).
+	Codigo string
+	// Mensagem é o texto para a tela, colado no campo.
+	Mensagem string
+}
+
+// PlaybookInvalido é a recusa de um roteiro que não pode ser gravado. Leva **todas** as violações:
+// a tela mostra todas de uma vez, e não uma por reenvio.
+type PlaybookInvalido struct {
+	Violacoes []ViolacaoDoPlaybook
+}
+
+func (e *PlaybookInvalido) Error() string {
+	return "o playbook enviado é inválido"
+}
+
+// As partes do playbook — o eixo "onde" da violação. São o que a tela edita separadamente, e o que
+// o campo do contrato compõe (`perguntas[2].texto`).
+const (
+	parteConfiguracao  = "configuracao"
+	partePerguntas     = "perguntas"
+	parteMensagens     = "mensagens"
+	partePalavrasChave = "palavras_chave"
+)
+
+// NormalizarPalavraChave é a forma **canônica** da palavra-chave para o teste de ambiguidade: sem
+// espaços nas pontas, em caixa baixa e **sem acento**. É a normalização que o motor aplica na borda
+// ao casar a entrada com a palavra cadastrada: `BALLET`, `Ballet` e `ballet` são a **mesma** palavra
+// para quem escreve, e `ação`/`acao` também. O banco guarda o que a escola escreveu e recusa só a
+// repetição exata — sensível a caixa e acento (`uniq_palavra_chave_playbook_palavra`); a ambiguidade
+// de verdade, a que o motor não desfaz, é recusada aqui, sobre esta forma.
+func NormalizarPalavraChave(palavra string) string {
+	// NFD separa a letra do acento; tirar as marcas combinantes deixa a letra base (á → a, ç → c).
+	decomposta := norm.NFD.String(strings.ToLower(strings.TrimSpace(palavra)))
+	var b strings.Builder
+	for _, r := range decomposta {
+		if unicode.Is(unicode.Mn, r) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// marcadoresConhecidos é o conjunto **canônico** de marcadores aceitos nos textos do playbook,
+// espelho de `negocio/roteiros.md`. Um `[MARCADOR]` fora deste conjunto não resolve para dado
+// nenhum, e a mensagem sairia com a lacuna que a ADR-024 (regra 8) proíbe.
+//
+// O cabeçalho de `roteiros.md` lista um **subconjunto** (ESCOLA, NOME, IDADE, MODALIDADE,
+// DIAS E HORÁRIOS, ENDEREÇO, DATA E HORA, FAIXA DE PREÇO, PLANO, PROFESSORA, DIFERENCIAL,
+// COMO CHEGAR / PORTARIA, NOME DO ALUNO); os textos usam outros a mais — DURAÇÃO, DIA, HORÁRIO,
+// TURMA, MÊS, ATENDENTE, FORMAS DE PAGAMENTO, ... —, e nomes quase iguais para o mesmo dado
+// (`[DIFERENCIAL]`/`[DIFERENCIAL DA ESCOLA]`, `[INFORMAÇÃO DE ESTACIONAMENTO]`/`... E ACESSO`). A
+// divergência entre o cabeçalho e os textos é decisão de **produto** em aberto (#97): o conjunto
+// abaixo é a **união** dos dois, o que o servidor aceita hoje. O marcador base aceita o índice da
+// repetição (`[PLANO 2]`, `[DIA E HORÁRIO 1]`), porque o número é da ocorrência, não do marcador.
+var marcadoresConhecidos = map[string]bool{
+	"ESCOLA":                 true,
+	"NOME":                   true,
+	"NOME DO ALUNO":          true,
+	"IDADE":                  true,
+	"MODALIDADE":             true,
+	"DIA":                    true,
+	"DIA E HORÁRIO":          true,
+	"DIAS E HORÁRIOS":        true,
+	"HORÁRIO":                true,
+	"HORÁRIO DE ATENDIMENTO": true,
+	"ENDEREÇO":               true,
+	"COMO CHEGAR / PORTARIA": true,
+	"DATA E HORA":            true,
+	"DURAÇÃO":                true,
+	"FAIXA DE PREÇO":         true,
+	"FORMAS DE PAGAMENTO":    true,
+	"PLANO":                  true,
+	"VALOR E CONDIÇÃO":       true,
+	"MOTIVO DA RECOMENDAÇÃO": true,
+	"PROFESSORA":             true,
+	"TURMA":                  true,
+	"DIFERENCIAL":            true,
+	"DIFERENCIAL DA ESCOLA":  true,
+	"MÊS":                    true,
+	"ATENDENTE":              true,
+	"ORIENTAÇÃO DE VESTIMENTA PARA A PRIMEIRA AULA": true,
+	"INFORMAÇÃO DE ESTACIONAMENTO":                  true,
+	"INFORMAÇÃO DE ESTACIONAMENTO E ACESSO":         true,
+	"SUGESTÃO DE ATIVIDADE":                         true,
+}
+
+// marcadorRe reconhece um marcador: `[` + inicial maiúscula + o resto, sem colchete. A inicial
+// maiúscula separa o **marcador** (o dado) da **diretiva** de botão `[botão: Ver no mapa]`, que é
+// anotação de quem lê o roteiro e não faz parte do texto que a pessoa recebe.
+var marcadorRe = regexp.MustCompile(`\[([A-ZÁÂÃÀÉÊÍÓÔÕÚÇ][^\[\]]*)\]`)
+
+// marcadoresDesconhecidos devolve, sem repetir e em ordem de aparição, os marcadores do texto fora
+// do conjunto canônico. O número no fim é o índice da repetição e não faz parte do nome:
+// `[PLANO 2]` casa com `PLANO`.
+func marcadoresDesconhecidos(texto string) []string {
+	var fora []string
+	vistos := map[string]bool{}
+	for _, m := range marcadorRe.FindAllStringSubmatch(texto, -1) {
+		nome := marcadorBase(m[1])
+		if marcadoresConhecidos[nome] || vistos[nome] {
+			continue
+		}
+		vistos[nome] = true
+		fora = append(fora, m[1])
+	}
+	return fora
+}
+
+// marcadorBase tira o índice da repetição do fim do marcador (`DIA E HORÁRIO 2` → `DIA E HORÁRIO`).
+func marcadorBase(nome string) string {
+	nome = strings.TrimSpace(nome)
+	i := strings.LastIndexByte(nome, ' ')
+	if i < 0 {
+		return nome
+	}
+	if _, err := strconv.Atoi(nome[i+1:]); err == nil {
+		return nome[:i]
+	}
+	return nome
+}
+
+// ValidarPlaybook recusa, sobre o **conjunto inteiro**, o que o banco não recusa sozinho com texto.
+// Espelha `ValidarPoliticaDeAtendimento`: as invariantes estruturais — categoria, tipo/fonte de
+// resposta, ordem e chave repetidas, alternativa, faixa, prazo, mapa — também são `CHECK`, `UNIQUE`
+// ou a FK composta do banco; aqui elas ganham **texto e campo**, em vez do 500 de um erro de SQL. O
+// que o banco **não** vê é a **ambiguidade da palavra-chave** (o `UNIQUE` é sensível a caixa e
+// acento) e o **marcador desconhecido**, e é aqui, no único lugar que vê o roteiro inteiro, que as
+// duas são recusadas. O critério é o da política: só o que a **tela** precisa endereçar vira
+// violação com campo; o que não tem onde ser corrigido fica só no banco.
+func ValidarPlaybook(pb Playbook) []ViolacaoDoPlaybook {
+	var violacoes []ViolacaoDoPlaybook
+
+	// Configuração — os campos do próprio playbook, que não são lista.
+	if pb.AvaliacaoIdadeMin < 0 || pb.AvaliacaoIdadeMax < pb.AvaliacaoIdadeMin {
+		violacoes = append(violacoes, ViolacaoDoPlaybook{
+			Parte: parteConfiguracao, Indice: -1, Campo: "avaliacao_idade_min", Codigo: "FAIXA_INVALIDA",
+			Mensagem: "A idade mínima precisa ser zero ou mais, e a máxima não pode ser menor que a mínima.",
+		})
+	}
+	if pb.RetornoMeses <= 0 {
+		violacoes = append(violacoes, ViolacaoDoPlaybook{
+			Parte: parteConfiguracao, Indice: -1, Campo: "retorno_meses", Codigo: "PRAZO_INVALIDO",
+			Mensagem: "O prazo de retorno precisa ser de pelo menos 1 mês.",
+		})
+	}
+	// As duas coordenadas andam juntas (o pin é um ponto), e cada uma tem a sua faixa.
+	switch {
+	case (pb.Latitude == nil) != (pb.Longitude == nil):
+		violacoes = append(violacoes, ViolacaoDoPlaybook{
+			Parte: parteConfiguracao, Indice: -1, Campo: "latitude", Codigo: "MAPA_INVALIDO",
+			Mensagem: "Latitude e longitude andam juntas: informe as duas ou nenhuma.",
+		})
+	default:
+		if pb.Latitude != nil && (*pb.Latitude < -90 || *pb.Latitude > 90) {
+			violacoes = append(violacoes, ViolacaoDoPlaybook{
+				Parte: parteConfiguracao, Indice: -1, Campo: "latitude", Codigo: "MAPA_INVALIDO",
+				Mensagem: "A latitude precisa estar entre -90 e 90.",
+			})
+		}
+		if pb.Longitude != nil && (*pb.Longitude < -180 || *pb.Longitude > 180) {
+			violacoes = append(violacoes, ViolacaoDoPlaybook{
+				Parte: parteConfiguracao, Indice: -1, Campo: "longitude", Codigo: "MAPA_INVALIDO",
+				Mensagem: "A longitude precisa estar entre -180 e 180.",
+			})
+		}
+	}
+
+	// Palavras-chave: a ambiguidade é do **conjunto**. Dois verbetes que normalizam para a mesma
+	// palavra casam a mesma entrada, e o motor não teria como escolher. A primeira fica; a seguinte
+	// vira violação, apontando a palavra que ela repete.
+	vista := map[string]int{}
+	for i, palavra := range pb.PalavrasChave {
+		chave := NormalizarPalavraChave(palavra)
+		if j, repetida := vista[chave]; repetida {
+			violacoes = append(violacoes, ViolacaoDoPlaybook{
+				Parte: partePalavrasChave, Indice: i, Campo: "palavra", Codigo: "PALAVRA_CHAVE_AMBIGUA",
+				Mensagem: fmt.Sprintf("Esta palavra é a mesma que %q depois de ignorar caixa e acento.", pb.PalavrasChave[j]),
+			})
+			continue
+		}
+		vista[chave] = i
+	}
+
+	// Perguntas: o nome e a ordem são únicos no roteiro, e a pergunta declara o que espera — o tipo e
+	// a fonte têm de ser coerentes (ADR-024, regra 5). A alternativa só existe para a lista fixa: o
+	// derivado não se copia, e a aberta não tem alternativa.
+	nomesPergunta := map[string]int{}
+	ordensPergunta := map[int]int{}
+	for i, q := range pb.Perguntas {
+		if q.Ordem <= 0 {
+			violacoes = append(violacoes, ViolacaoDoPlaybook{
+				Parte: partePerguntas, Indice: i, Campo: "ordem", Codigo: "ORDEM_INVALIDA",
+				Mensagem: "A posição da pergunta precisa ser maior que zero.",
+			})
+		} else if _, repetida := ordensPergunta[q.Ordem]; repetida {
+			violacoes = append(violacoes, ViolacaoDoPlaybook{
+				Parte: partePerguntas, Indice: i, Campo: "ordem", Codigo: "ORDEM_REPETIDA",
+				Mensagem: fmt.Sprintf("Já existe uma pergunta na posição %d.", q.Ordem),
+			})
+		} else {
+			ordensPergunta[q.Ordem] = i
+		}
+		if j, repetido := nomesPergunta[q.Nome]; repetido {
+			violacoes = append(violacoes, ViolacaoDoPlaybook{
+				Parte: partePerguntas, Indice: i, Campo: "nome", Codigo: "NOME_REPETIDO",
+				Mensagem: fmt.Sprintf("Já existe uma pergunta chamada %q (posição %d).", q.Nome, j+1),
+			})
+		} else {
+			nomesPergunta[q.Nome] = i
+		}
+
+		switch q.TipoResposta {
+		case "aberta":
+			if q.FonteAlternativas != "" {
+				violacoes = append(violacoes, ViolacaoDoPlaybook{
+					Parte: partePerguntas, Indice: i, Campo: "fonte_alternativas", Codigo: "FONTE_INCOERENTE",
+					Mensagem: "Uma pergunta aberta não tem fonte de alternativas.",
+				})
+			}
+		case "fechada":
+			switch q.FonteAlternativas {
+			case "":
+				violacoes = append(violacoes, ViolacaoDoPlaybook{
+					Parte: partePerguntas, Indice: i, Campo: "fonte_alternativas", Codigo: "FONTE_INCOERENTE",
+					Mensagem: "Uma pergunta fechada precisa dizer de onde vêm as alternativas.",
+				})
+			case "lista_fixa", "turmas", "modalidades", "objecoes":
+			default:
+				violacoes = append(violacoes, ViolacaoDoPlaybook{
+					Parte: partePerguntas, Indice: i, Campo: "fonte_alternativas", Codigo: "FONTE_INVALIDA",
+					Mensagem: "A fonte precisa ser lista_fixa, turmas, modalidades ou objecoes.",
+				})
+			}
+		default:
+			violacoes = append(violacoes, ViolacaoDoPlaybook{
+				Parte: partePerguntas, Indice: i, Campo: "tipo_resposta", Codigo: "TIPO_RESPOSTA_INVALIDO",
+				Mensagem: "O tipo de resposta precisa ser aberta ou fechada.",
+			})
+		}
+
+		// Alternativa só na lista fixa. A FK composta do banco recusa as outras; aqui ela ganha texto,
+		// e a tela sabe que o caminho é remover as alternativas (o derivado) ou trocar a fonte.
+		if len(q.Alternativas) > 0 && q.FonteAlternativas != "lista_fixa" {
+			violacoes = append(violacoes, ViolacaoDoPlaybook{
+				Parte: partePerguntas, Indice: i, Campo: "alternativas", Codigo: "ALTERNATIVA_INDEVIDA",
+				Mensagem: "Só a pergunta de lista fixa tem alternativas; o que é derivado não se copia.",
+			})
+		}
+
+		for _, marcador := range marcadoresDesconhecidos(q.Texto) {
+			violacoes = append(violacoes, ViolacaoDoPlaybook{
+				Parte: partePerguntas, Indice: i, Campo: "texto", Codigo: "MARCADOR_DESCONHECIDO",
+				Mensagem: fmt.Sprintf("O marcador [%s] não é conhecido do playbook.", marcador),
+			})
+		}
+
+		// As alternativas: ordem, rótulo e `escolha_id` são únicos **dentro** da pergunta (as três
+		// `UNIQUE` do banco). A chave do campo carrega o índice aninhado, porque a opção não tem
+		// índice próprio no topo do formulário.
+		ordensOpcao := map[int]bool{}
+		escolhas := map[string]bool{}
+		rotulos := map[string]bool{}
+		for k, o := range q.Alternativas {
+			campo := fmt.Sprintf("alternativas[%d]", k)
+			if o.Ordem <= 0 {
+				violacoes = append(violacoes, ViolacaoDoPlaybook{
+					Parte: partePerguntas, Indice: i, Campo: campo + ".ordem", Codigo: "ORDEM_INVALIDA",
+					Mensagem: "A posição da alternativa precisa ser maior que zero.",
+				})
+			} else if ordensOpcao[o.Ordem] {
+				violacoes = append(violacoes, ViolacaoDoPlaybook{
+					Parte: partePerguntas, Indice: i, Campo: campo + ".ordem", Codigo: "ORDEM_REPETIDA",
+					Mensagem: fmt.Sprintf("Já existe uma alternativa na posição %d.", o.Ordem),
+				})
+			} else {
+				ordensOpcao[o.Ordem] = true
+			}
+			if escolhas[o.EscolhaID] {
+				violacoes = append(violacoes, ViolacaoDoPlaybook{
+					Parte: partePerguntas, Indice: i, Campo: campo + ".escolha_id", Codigo: "ESCOLHA_REPETIDA",
+					Mensagem: fmt.Sprintf("Já existe uma alternativa com a escolha %q.", o.EscolhaID),
+				})
+			} else {
+				escolhas[o.EscolhaID] = true
+			}
+			if rotulos[o.Rotulo] {
+				violacoes = append(violacoes, ViolacaoDoPlaybook{
+					Parte: partePerguntas, Indice: i, Campo: campo + ".rotulo", Codigo: "ROTULO_REPETIDO",
+					Mensagem: fmt.Sprintf("Já existe uma alternativa com o rótulo %q.", o.Rotulo),
+				})
+			} else {
+				rotulos[o.Rotulo] = true
+			}
+		}
+	}
+
+	// Mensagens: cada texto tem categoria explícita (ADR-024, regra 7), texto não vazio e nome
+	// único, e cada marcador do texto tem de ser conhecido (regra 8).
+	nomesMensagem := map[string]int{}
+	for i, m := range pb.Mensagens {
+		if j, repetido := nomesMensagem[m.Nome]; repetido {
+			violacoes = append(violacoes, ViolacaoDoPlaybook{
+				Parte: parteMensagens, Indice: i, Campo: "nome", Codigo: "NOME_REPETIDO",
+				Mensagem: fmt.Sprintf("Já existe um texto chamado %q (posição %d).", m.Nome, j+1),
+			})
+		} else {
+			nomesMensagem[m.Nome] = i
+		}
+		switch m.Categoria {
+		case "":
+			violacoes = append(violacoes, ViolacaoDoPlaybook{
+				Parte: parteMensagens, Indice: i, Campo: "categoria", Codigo: "CATEGORIA_AUSENTE",
+				Mensagem: "Escolha a categoria do envio: service, utility ou marketing.",
+			})
+		case "service", "utility", "marketing":
+		default:
+			violacoes = append(violacoes, ViolacaoDoPlaybook{
+				Parte: parteMensagens, Indice: i, Campo: "categoria", Codigo: "CATEGORIA_INVALIDA",
+				Mensagem: "A categoria precisa ser service, utility ou marketing.",
+			})
+		}
+		if strings.TrimSpace(m.Texto) == "" {
+			violacoes = append(violacoes, ViolacaoDoPlaybook{
+				Parte: parteMensagens, Indice: i, Campo: "texto", Codigo: "TEXTO_VAZIO",
+				Mensagem: "O texto da mensagem não pode ficar vazio.",
+			})
+		}
+		for _, marcador := range marcadoresDesconhecidos(m.Texto) {
+			violacoes = append(violacoes, ViolacaoDoPlaybook{
+				Parte: parteMensagens, Indice: i, Campo: "texto", Codigo: "MARCADOR_DESCONHECIDO",
+				Mensagem: fmt.Sprintf("O marcador [%s] não é conhecido do playbook.", marcador),
+			})
+		}
+	}
+
+	return violacoes
+}
+
 // SubstituirPlaybook **substitui** o playbook único — a configuração e o conteúdo inteiro — numa
 // transação só (ADR-024): o banco nunca fica com o playbook pela metade, e a leitura seguinte já é a
 // edição. O verbo é o da política (`SubstituirPoliticaDeAtendimento`), porque a operação é a mesma:
@@ -107,11 +467,17 @@ type querier interface {
 // A edição é um **ato auditado** (ADR-024, regra 3): quem mudou entra na trilha na **mesma
 // transação** do ato, com o antes → depois compacto no motivo — ato sem prova não acontece (ADR-018).
 //
-// A validação das invariantes de negócio (palavra-chave sem ambiguidade, oferta apenas de turma com
-// vaga) é da #97 e **não** entra aqui. O que entra é o que é estrutural, e o **banco** já o recusa:
-// categoria fora da lista, tipo/fonte incoerentes, alternativa em pergunta que não é de lista fixa,
-// ordem, nome ou escolha repetidos, faixa invertida, coordenada solta.
+// A validação das invariantes de negócio e das estruturais acontece **antes** de qualquer escrita
+// (`ValidarPlaybook`): violação é recusa com texto, e o banco não fica meio-editado nem a trilha
+// ganha um ato que não houve. A palavra-chave sem ambiguidade, que o `UNIQUE` do banco não vê por
+// ser sensível a caixa e acento, e o marcador desconhecido moram lá; as demais repetem, com texto, o
+// que o banco já recusa — categoria, tipo/fonte, alternativa, ordem, nome, escolha, faixa, prazo e
+// mapa — para a tela mostrar no campo, em vez do 500 de um erro de SQL.
 func (p *Postgres) SubstituirPlaybook(ctx context.Context, pb Playbook, autor AuditEvent) error {
+	if violacoes := ValidarPlaybook(pb); len(violacoes) > 0 {
+		return &PlaybookInvalido{Violacoes: violacoes}
+	}
+
 	tx, err := p.Pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
