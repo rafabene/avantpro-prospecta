@@ -82,9 +82,17 @@ func TestPlaybookMigracaoSobeReaplicaEDesce(t *testing.T) {
 		t.Fatalf("ler o playbook gravado: %v", err)
 	}
 
-	// `down` reverte a última migração — esta —, e as tabelas somem.
-	if err := Aplicar(ctx, dsn, Migracoes(), "down"); err != nil {
-		t.Fatalf("down: %v", err)
+	// `down` reverte uma migração por chamada, da mais recente para a mais antiga. A 0010
+	// (rascunho e vínculo da conversa, #96) está acima desta, então descer até o esquema que criou
+	// o playbook pode custar mais de uma: o laço desce **enquanto** a tabela existir, e não conta
+	// quantas migrações vieram depois.
+	for i := 0; existsTable(t, ctx, dsn, "playbook"); i++ {
+		if i == 10 {
+			t.Fatal("descer as migrações não derrubou o playbook")
+		}
+		if err := Aplicar(ctx, dsn, Migracoes(), "down"); err != nil {
+			t.Fatalf("down %d: %v", i+1, err)
+		}
 	}
 	for _, tabela := range tabelas {
 		if existsTable(t, ctx, dsn, tabela) {
