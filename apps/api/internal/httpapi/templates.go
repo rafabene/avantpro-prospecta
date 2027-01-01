@@ -24,23 +24,23 @@ const maxVariavelDoTemplate = 1024
 
 // categoriasDeTemplate traduz a categoria do canal para a do contrato.
 var categoriasDeTemplate = map[string]api.CategoriaDeTemplate{
-	whatsapp.CategoriaMarketing:    api.Marketing,
-	whatsapp.CategoriaUtilidade:    api.Utilidade,
-	whatsapp.CategoriaAutenticacao: api.Autenticacao,
+	whatsapp.CategoriaMarketing:    api.CategoriaDeTemplateMarketing,
+	whatsapp.CategoriaUtilidade:    api.CategoriaDeTemplateUtilidade,
+	whatsapp.CategoriaAutenticacao: api.CategoriaDeTemplateAutenticacao,
 }
 
 func categoriaDoTemplate(categoria string) api.CategoriaDeTemplate {
 	if traduzida, ok := categoriasDeTemplate[strings.ToUpper(categoria)]; ok {
 		return traduzida
 	}
-	return api.Outra
+	return api.CategoriaDeTemplateOutra
 }
 
 // semOptIn diz se o template precisa de opt-in que ainda não guardamos: sem evidência de opt-in,
 // não sai template de marketing (regras de negócio). Quando o opt-in existir, a regra passa a
 // olhar o contato.
 func semOptIn(t whatsapp.Template) bool {
-	return categoriaDoTemplate(t.Categoria) == api.Marketing
+	return categoriaDoTemplate(t.Categoria) == api.CategoriaDeTemplateMarketing
 }
 
 // custoDaCategoria é o preço estimado da categoria, em centavos, ou nulo quando não há preço

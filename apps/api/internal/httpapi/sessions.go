@@ -64,6 +64,8 @@ type authenticator struct {
 	conversas Conversas
 	// politica é a política da escola (#228): o horário e o SLA, lidos a cada requisição.
 	politica Politica
+	// playbook é o roteiro da escola como dado (ADR-024): a leitura única e o `PUT` do conjunto.
+	playbook Playbook
 	// janela é a consulta ao canal; nula sem canal ligado, e aí vale a regra local.
 	janela ConsultaDeJanela
 	// envio é a porta de envio do canal; nula sem canal ligado, e aí o envio responde `503`.

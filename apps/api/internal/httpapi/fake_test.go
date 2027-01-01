@@ -81,6 +81,12 @@ type fakeBanco struct {
 	politica        store.PoliticaDeAtendimento
 	politicaErr     error
 	autorDaPolitica store.AuditEvent
+
+	// O playbook (#98): a leitura devolve o que o teste pôs (ou ErrNotFound); a escrita valida como
+	// o store (chama a mesma função) e guarda o ato, para o handler ser testado na tradução.
+	playbook        store.Playbook
+	playbookErr     error
+	autorDoPlaybook store.AuditEvent
 }
 
 // chamadaDePosse é o que o handler pediu ao banco: a ação, a conversa, o ator e o prazo.
@@ -618,6 +624,23 @@ func (f *fakeBanco) SubstituirPoliticaDeAtendimento(_ context.Context, faixas []
 	}
 	f.autorDaPolitica = autor
 	f.politica = store.PoliticaDeAtendimento{Horario: store.NovoHorario(time.UTC, faixas), SLA: sla}
+	return nil
+}
+
+// LerPlaybook devolve o que o teste pôs (ou o erro, tipicamente ErrNotFound): a leitura real é do
+// banco (integração).
+func (f *fakeBanco) LerPlaybook(context.Context) (store.Playbook, error) {
+	return f.playbook, f.playbookErr
+}
+
+// SubstituirPlaybook valida como o store — chama a **mesma** função — e guarda o ato, para o teste
+// do handler conferir o 422 com texto e a auditoria sem um banco de verdade.
+func (f *fakeBanco) SubstituirPlaybook(_ context.Context, pb store.Playbook, autor store.AuditEvent) error {
+	if violacoes := store.ValidarPlaybook(pb); len(violacoes) > 0 {
+		return &store.PlaybookInvalido{Violacoes: violacoes}
+	}
+	f.autorDoPlaybook = autor
+	f.playbook = pb
 	return nil
 }
 

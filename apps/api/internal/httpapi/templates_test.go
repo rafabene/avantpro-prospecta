@@ -79,11 +79,11 @@ func TestCatalogoDeTemplatesSoComOEnviavel(t *testing.T) {
 	if marketing.Nome != "matricula_aberta" || visita.Nome != "retomar_visita" {
 		t.Fatalf("em ordem de nome: %s", rec.Body.String())
 	}
-	if visita.Categoria != api.Utilidade || !visita.Enviavel || visita.Motivo != nil || visita.Idioma != "pt_BR" ||
+	if visita.Categoria != api.CategoriaDeTemplateUtilidade || !visita.Enviavel || visita.Motivo != nil || visita.Idioma != "pt_BR" ||
 		visita.Corpo != "Olá {{nome}}, a visita de {{dia}} continua de pé?" || len(visita.Variaveis) != 2 {
 		t.Fatalf("o template de utilidade sai enviável, com o texto e as variáveis: %+v", visita)
 	}
-	if marketing.Categoria != api.Marketing || marketing.Enviavel || marketing.Motivo == nil || *marketing.Motivo != api.SemOptIn {
+	if marketing.Categoria != api.CategoriaDeTemplateMarketing || marketing.Enviavel || marketing.Motivo == nil || *marketing.Motivo != api.SemOptIn {
 		t.Fatalf("marketing não é enviável sem opt-in: %+v", marketing)
 	}
 	if marketing.Variaveis == nil {
@@ -148,7 +148,7 @@ func TestEnvioDeTemplateComAJanelaFechada(t *testing.T) {
 	if m.Tipo != api.MensagemTipoTemplate || m.Corpo == nil || *m.Corpo != "Olá Ana, a visita de sexta continua de pé?" {
 		t.Fatalf("o texto aprovado, preenchido: %s", rec.Body.String())
 	}
-	if m.Template == nil || m.Template.Nome != "retomar_visita" || m.Template.Categoria != api.Utilidade {
+	if m.Template == nil || m.Template.Nome != "retomar_visita" || m.Template.Categoria != api.CategoriaDeTemplateUtilidade {
 		t.Fatalf("o template e a categoria: %s", rec.Body.String())
 	}
 	if m.Autor == nil || m.Autor.Id.String() != bank.user.ID {

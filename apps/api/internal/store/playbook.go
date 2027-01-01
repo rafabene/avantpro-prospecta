@@ -118,7 +118,9 @@ type ViolacaoDoPlaybook struct {
 	// Na alternativa, carrega o caminho aninhado (`alternativas[1].escolha_id`), porque a opção não
 	// tem índice próprio no topo.
 	Campo string
-	// Codigo é o código estável do topo do Problem (`PALAVRA_CHAVE_AMBIGUA`, `MARCADOR_DESCONHECIDO`, ...).
+	// Codigo é o motivo do campo — o `errors[].code` do Problem (`PALAVRA_CHAVE_AMBIGUA`,
+	// `MARCADOR_DESCONHECIDO`, ...). O `code` de **topo** é `PLAYBOOK_INVALIDO`: a falha é do roteiro
+	// inteiro, e o motivo específico mora no campo.
 	Codigo string
 	// Mensagem é o texto para a tela, colado no campo.
 	Mensagem string

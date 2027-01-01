@@ -31,6 +31,7 @@ type Banco interface {
 	CanalEstado
 	Conversas
 	Politica
+	Playbook
 	Eventos
 	auth.SessionRepository
 }
@@ -62,6 +63,7 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db Banco, canal *Canal, avi
 		audit:           db,
 		conversas:       db,
 		politica:        db,
+		playbook:        db,
 		eventos:         db,
 		avisos:          avisos,
 		sessions:        auth.NewSessionService(db, cfg.SessionIdleTTL, cfg.SessionAbsoluteTTL, nil),
@@ -223,6 +225,19 @@ func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authen
 			// prazo do conjunto é o playbook (F1.1), que a ADR-018 também reserva ao admin.
 			metodo: http.MethodPut, caminho: "/api/v1/politica-de-atendimento", handler: authn.substituirPoliticaDeAtendimento,
 			acesso: acessoPorPapel, papeis: []role{roleAdmin}, // editar a política da escola é do admin (ADR-018)
+		},
+		{
+			// O playbook é o roteiro da escola como dado (ADR-024): ler é do admin, como a política —
+			// é configuração que muda o que o cliente lê, e não o dia a dia do atendimento.
+			metodo: http.MethodGet, caminho: "/api/v1/playbook", handler: authn.getPlaybook,
+			acesso: acessoPorPapel, papeis: []role{roleAdmin}, // ler o playbook é configuração do admin (ADR-018)
+		},
+		{
+			// Editar o playbook é o ato que a trilha guarda (`playbook_changed`, ADR-024 regra 3): o
+			// roteiro muda o que o cliente lê, e a ADR-018 o reserva ao admin. O `PUT` substitui o
+			// conjunto e cria a linha na primeira gravação.
+			metodo: http.MethodPut, caminho: "/api/v1/playbook", handler: authn.substituirPlaybook,
+			acesso: acessoPorPapel, papeis: []role{roleAdmin}, // editar o playbook é do admin (ADR-018)
 		},
 	}
 
