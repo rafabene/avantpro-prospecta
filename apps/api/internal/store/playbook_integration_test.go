@@ -171,8 +171,8 @@ func TestSeedDoPlaybookSobeComOBancoNovo(t *testing.T) {
 	}
 
 	// As mensagens, por categoria: o roteiro dá a categoria de cada envio, e o seed não a inventa.
-	if len(pb.Mensagens) != 42 {
-		t.Fatalf("mensagens: esperava 42, veio %d", len(pb.Mensagens))
+	if len(pb.Mensagens) != 50 {
+		t.Fatalf("mensagens: esperava 50, veio %d", len(pb.Mensagens))
 	}
 	porCategoria := map[string]int{}
 	nomes := map[string]bool{}
@@ -180,12 +180,13 @@ func TestSeedDoPlaybookSobeComOBancoNovo(t *testing.T) {
 		porCategoria[m.Categoria]++
 		nomes[m.Nome] = true
 	}
-	if porCategoria["service"] != 34 || porCategoria["utility"] != 5 || porCategoria["marketing"] != 3 {
+	if porCategoria["service"] != 39 || porCategoria["utility"] != 7 || porCategoria["marketing"] != 4 {
 		t.Errorf("mensagens por categoria: veio %v", porCategoria)
 	}
 	// O **papel da mensagem no roteiro** (#257): o seed o traz, e a validação lá em cima já provou que
-	// ele passa. Quem envia: o roteiro manda o bot em quarenta e a **equipe** nas duas de uso humano —
-	// *"o bot **nunca** os envia"* —, e é isso que o motor de envio vai consultar antes de mandar.
+	// ele passa. Quem envia: o roteiro manda o bot em quarenta e sete e a **equipe** nas três de uso
+	// humano — *"o bot **nunca** os envia"* —, e é isso que o motor de envio vai consultar antes de
+	// mandar.
 	porNome := map[string]MensagemPlaybook{}
 	porDono := map[string]int{}
 	for _, m := range pb.Mensagens {
@@ -198,10 +199,10 @@ func TestSeedDoPlaybookSobeComOBancoNovo(t *testing.T) {
 			t.Errorf("o gatilho de %q está fora do conjunto: %q", m.Nome, m.Gatilho)
 		}
 	}
-	if porDono["bot"] != 40 || porDono["equipe"] != 2 {
+	if porDono["bot"] != 47 || porDono["equipe"] != 3 {
 		t.Errorf("dono das mensagens: veio %v", porDono)
 	}
-	for _, nome := range []string{"nao_aprovada", "retorno_6_meses"} {
+	for _, nome := range []string{"nao_aprovada", "retorno_6_meses", "retorno_6_meses_aluno"} {
 		if m := porNome[nome]; m.Dono != "equipe" {
 			t.Errorf("%s é de uso humano, e o bot nunca a envia: veio dono %q", nome, m.Dono)
 		}
@@ -391,6 +392,29 @@ func TestSeedDoPlaybookSobeComOBancoNovo(t *testing.T) {
 		!strings.Contains(texto, "aqui na escola.\n\nSe precisar") {
 		t.Errorf("a confirmacao_template não podia citar os responsáveis, e mantém os dois parágrafos: %q", texto)
 	}
+	// VII. Quem fala por si (#258): a mensagem que o aluno recebe não fala **dele** em terceira pessoa —
+	// o `[NOME DO ALUNO]` dela seria o mesmo `[NOME]`. São as chaves novas, ao lado da mensagem de hoje;
+	// **escolher entre as duas é do motor (F1.4)**, pela coluna `lead.quem_escreve`, e ele ainda não
+	// existe. Aqui o que se prova é que o par existe e que cada um diz o que tem de dizer.
+	for _, nome := range []string{
+		"lembrete_d_menos_1_aluno", "reagendamento_apos_falta_aluno", "pos_aula_aluno",
+		"faixa_inexistente_aluno", "sem_vaga_aluno", "followup_24h_aluno",
+		"followup_valor_aluno", "retorno_6_meses_aluno",
+	} {
+		if texto := textoDaMensagem(t, ctx, db, nome); strings.Contains(texto, "[NOME DO ALUNO]") {
+			t.Errorf("%s é de quem fala por si e não podia citar o aluno em terceira pessoa: %q", nome, texto)
+		}
+	}
+	// E a outra metade da regra: a mensagem de hoje é a do **responsável**, e nela o nome da criança
+	// continua — quem responde pela criança é quem a recebe.
+	for _, nome := range []string{
+		"lembrete_d_menos_1", "reagendamento_apos_falta", "pos_aula",
+		"faixa_inexistente", "sem_vaga", "followup_24h", "followup_valor", "retorno_6_meses",
+	} {
+		if texto := textoDaMensagem(t, ctx, db, nome); !strings.Contains(texto, "[NOME DO ALUNO]") {
+			t.Errorf("%s é a mensagem do responsável e deveria citar o aluno: %q", nome, texto)
+		}
+	}
 }
 
 // O ciclo `up → up no-op → down → up` da **cadeia de migrações**. O `down` derruba **tudo** o que o
@@ -436,7 +460,7 @@ func TestSeedDoPlaybookSobeReaplicaEDesce(t *testing.T) {
 		t.Fatalf("reaplicar: %v", err)
 	}
 	contagens := map[string]int{
-		"playbook": 1, "pergunta": 4, "opcao_pergunta": 2, "mensagem_playbook": 42,
+		"playbook": 1, "pergunta": 4, "opcao_pergunta": 2, "mensagem_playbook": 50,
 		"palavra_chave": 2, "texto_da_escola": 9, "horario_do_playbook": 10,
 	}
 	for tabela, quero := range contagens {
@@ -1251,7 +1275,7 @@ func TestSubstituirPlaybookComViolacaoNaoCriaOLivro(t *testing.T) {
 	if categoria != "service" {
 		t.Fatalf("o seed não podia mudar com a recusa: boas_vindas veio %q", categoria)
 	}
-	if len(lido.Mensagens) != 42 {
+	if len(lido.Mensagens) != 50 {
 		t.Fatalf("o seed não podia mudar com a recusa: veio %d mensagens", len(lido.Mensagens))
 	}
 }

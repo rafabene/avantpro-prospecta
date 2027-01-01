@@ -372,7 +372,7 @@ export function porQueNaoSai(pendencia: PendenciaDaMensagem): string {
 
 /**
  * porQueNaoSaiCurto é a mesma pendência em duas ou três palavras, para o **selo** da linha fechada.
- * Ele é o que faz a lista de quarenta mensagens dizer o que falta sem abrir quarenta formulários.
+ * Ele é o que faz a lista de cinquenta mensagens dizer o que falta sem abrir cinquenta formulários.
  */
 export function porQueNaoSaiCurto(pendencia: PendenciaDaMensagem): string {
   switch (pendencia.tipo) {

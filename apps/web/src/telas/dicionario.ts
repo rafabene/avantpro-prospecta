@@ -690,6 +690,11 @@ export const MENSAGENS_DO_ROTEIRO: Record<string, RotuloDaMensagem> = {
     quando: "Véspera da aula, às 18h.",
     grupo: "Agendamento",
   },
+  lembrete_d_menos_1_aluno: {
+    titulo: "Lembrete da véspera — quando o aluno fala por si",
+    quando: "Véspera da aula, às 18h, quando quem escreve é o aluno.",
+    grupo: "Agendamento",
+  },
   lembrete_d_0: {
     titulo: "Lembrete do dia da aula",
     quando: "2 horas antes do início da aula, com piso às 8h da manhã.",
@@ -698,6 +703,11 @@ export const MENSAGENS_DO_ROTEIRO: Record<string, RotuloDaMensagem> = {
   reagendamento_apos_falta: {
     titulo: "Convite para remarcar depois da falta",
     quando: "48 horas depois de a equipe marcar a falta. Sai uma vez só.",
+    grupo: "Agendamento",
+  },
+  reagendamento_apos_falta_aluno: {
+    titulo: "Convite para remarcar depois da falta — quando o aluno fala por si",
+    quando: "48 horas depois de a equipe marcar a falta, e quem escreve é o aluno. Sai uma vez só.",
     grupo: "Agendamento",
   },
   confirmacao_template: {
@@ -718,6 +728,11 @@ export const MENSAGENS_DO_ROTEIRO: Record<string, RotuloDaMensagem> = {
   pos_aula: {
     titulo: "Agradecimento depois da aula",
     quando: "2 horas depois da aula, se a conversa ainda estiver aberta.",
+    grupo: "Depois da aula",
+  },
+  pos_aula_aluno: {
+    titulo: "Agradecimento depois da aula — quando o aluno fala por si",
+    quando: "2 horas depois da aula, com a conversa aberta e quem escreve sendo o aluno.",
     grupo: "Depois da aula",
   },
   fechamento_gentil: {
@@ -745,9 +760,19 @@ export const MENSAGENS_DO_ROTEIRO: Record<string, RotuloDaMensagem> = {
     quando: "Não existe turma para a idade ou a modalidade.",
     grupo: "Fora do roteiro",
   },
+  faixa_inexistente_aluno: {
+    titulo: "Sem turma para essa idade — quando o aluno fala por si",
+    quando: "Não existe turma para a idade ou a modalidade, e quem escreve é o aluno.",
+    grupo: "Fora do roteiro",
+  },
   sem_vaga: {
     titulo: "Turmas completas",
     quando: "Nenhuma turma compatível tem vaga.",
+    grupo: "Fora do roteiro",
+  },
+  sem_vaga_aluno: {
+    titulo: "Turmas completas — quando o aluno fala por si",
+    quando: "Nenhuma turma compatível tem vaga, e quem escreve é o aluno.",
     grupo: "Fora do roteiro",
   },
   abaixo_da_idade_minima: {
@@ -795,6 +820,11 @@ export const MENSAGENS_DO_ROTEIRO: Record<string, RotuloDaMensagem> = {
     quando: "20 horas depois da última mensagem da pessoa, com a conversa aberta.",
     grupo: "Retomada e objeções",
   },
+  followup_24h_aluno: {
+    titulo: "Retorno no dia seguinte — quando o aluno fala por si",
+    quando: "20 horas depois da última mensagem da pessoa, com a conversa aberta e quem escreve sendo o aluno.",
+    grupo: "Retomada e objeções",
+  },
   objecao_preco: {
     titulo: "Objeção: preço — responsável",
     quando: "A pessoa diz que o valor pesou.",
@@ -818,6 +848,11 @@ export const MENSAGENS_DO_ROTEIRO: Record<string, RotuloDaMensagem> = {
   followup_valor: {
     titulo: "O que a escola tem de diferente",
     quando: "4 dias depois de a conversa ser encerrada sem matrícula.",
+    grupo: "Retomada e objeções",
+  },
+  followup_valor_aluno: {
+    titulo: "O que a escola tem de diferente — quando o aluno fala por si",
+    quando: "4 dias depois de a conversa ser encerrada sem matrícula, e quem escreve é o aluno.",
     grupo: "Retomada e objeções",
   },
   followup_7d: {
@@ -858,6 +893,11 @@ export const MENSAGENS_DO_ROTEIRO: Record<string, RotuloDaMensagem> = {
   retorno_6_meses: {
     titulo: "Retorno depois dos meses combinados",
     quando: "Chega a data combinada de tentar de novo. Sai sempre fora da conversa.",
+    grupo: "A equipe envia",
+  },
+  retorno_6_meses_aluno: {
+    titulo: "Retorno depois dos meses combinados — quando o aluno fala por si",
+    quando: "Chega a data combinada de tentar de novo, e quem escreve é o aluno. Sai sempre fora da conversa.",
     grupo: "A equipe envia",
   },
 };
