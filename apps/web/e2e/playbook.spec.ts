@@ -85,11 +85,12 @@ test("editar o playbook pela tela vale na hora", async ({ page }) => {
   const perguntaDoNome = page.locator("fieldset").filter({ hasText: "E o nome de quem vai dançar?" });
   await expect(perguntaDoNome.getByText("q_nome", { exact: true })).toHaveCount(1);
 
-  // O resumo do topo é o que a escola abre a tela para ver: o que falta. Dos nove textos da escola, os
-  // que o seed traz (o nome e o endereço) já estão preenchidos; os outros **sete** nascem em branco,
-  // e é o vazio deles que mantém as mensagens que os usam paradas.
+  // O resumo do topo é o que a escola abre a tela para ver: o que falta. Os nove textos da escola vêm
+  // do seed — o dado do piloto —, então **nenhum** nasce em branco: nenhuma mensagem fica parada por
+  // falta de texto da escola. O que continua pendente é o **modelo**: `utility` e `marketing` esperam
+  // a aprovação do WhatsApp.
   await expect(page.getByRole("link", { name: "O que a escola escreve sobre si" })).toBeVisible();
-  await expect(page.getByText("7 de 9 ainda em branco")).toBeVisible();
+  await expect(page.getByText("9 preenchidos")).toBeVisible();
   await expect(page.getByText(/ainda não saem/).first()).toBeVisible();
 
   // O título da pergunta é o texto dela, e não a chave — é o que a escola reconhece.

@@ -8,8 +8,10 @@
 -- idênticos aos da cadeia que esta migração substitui. Daqui em diante, toda mudança é migração nova.
 --
 -- Duas dívidas assumidas convivem aqui, e as duas já vinham declaradas: o **dado da escola no código**
--- (o roteiro, o horário e o nome/endereço, que a tela torna editáveis) e o **seed na migração**. Quem as
--- paga é a tela do Playbook, que devolve o roteiro à escola sem deploy.
+-- (o roteiro, o horário, os textos da escola e o mapa — nome, endereço, duração, preço e pin —, que a
+-- tela torna editáveis) e o **seed na migração**. Quem as paga é a tela do Playbook, que devolve o
+-- roteiro à escola sem deploy. O dado do **piloto** no código é a exceção registrada — o `AGENTS.md`
+-- pede placeholder, e o produto decidiu que o banco novo nasce com o que a escola-piloto já pratica.
 
 -- `user` é palavra reservada no PostgreSQL; o nome `app_user` evita quoting em toda query.
 CREATE TABLE app_user (
@@ -429,11 +431,12 @@ CREATE TABLE horario_do_playbook (
 -- por quê. O que entra é o roteiro (com a categoria de cada envio e os marcadores no meio do texto,
 -- que é como a mensagem sai) e os textos da escola que os marcadores leem.
 --
--- O dado da escola que não é texto (as coordenadas e o link do mapa) fica nulo: (0,0) é coordenada
--- válida, e um default que mente seria pior que a ausência. Os textos da escola entram com o valor
--- vazio, exceto o nome e o endereço, que são os únicos dados que existem hoje — a linha vazia é a lista
--- do que falta preencher, e não dado falso, e é ela que mantém a mensagem parada em vez de sair com
--- lacuna. O dado da escola vive no código até a tela torná-lo editável; é a dívida assumida da migração.
+-- Os textos da escola e o mapa (as coordenadas e o link do botão "Ver no mapa") entram com o **dado do
+-- piloto**: é o que a escola já pratica, e é o que faz o banco novo nascer com o roteiro preenchido em
+-- vez de lacunas. É a exceção registrada do **dado do cliente no código** — o `AGENTS.md` pede
+-- placeholder, e o produto decidiu semear o piloto —, e a tela do Playbook é quem a paga, tornando cada
+-- valor editável. Vazio continua sendo estado válido para a escola: ela apaga o que o piloto trouxe, e o
+-- marcador vazio mantém a mensagem parada em vez de sair com lacuna.
 --
 -- Idempotência: o seed inteiro é guardado por uma checagem de existência do playbook, e não por um
 -- `on conflict do nothing` tabela a tabela. O id da linha única é fixo, e é o pai de todo o conteúdo;
@@ -453,9 +456,10 @@ BEGIN
   END IF;
 
   -- A configuração. A faixa da avaliação de adaptação (3..5 anos), o prazo de retorno (6 meses) e o SLA
-  -- (20 min) são decisão de produto; as coordenadas e o link do mapa ficam nulos/vazios.
-  INSERT INTO playbook (id, avaliacao_idade_min, avaliacao_idade_max, retorno_meses, sla_minutos)
-  VALUES (v_playbook, 3, 5, 6, 20);
+  -- (20 min) são decisão de produto; o mapa e o pin são dado do piloto, e entram preenchidos — a
+  -- exceção registrada do dado do cliente no código.
+  INSERT INTO playbook (id, avaliacao_idade_min, avaliacao_idade_max, retorno_meses, latitude, longitude, link_mapa, sla_minutos)
+  VALUES (v_playbook, 3, 5, 6, -16.3336224, -48.9305463, 'https://maps.app.goo.gl/FEdsjWXJfBhhM9sd9', 20);
 
   -- As perguntas de qualificação, na ordem do fluxo linear: o banco guarda a sequência, não o grafo.
   -- `q_nome` é aberta; `q_modalidade` e `q_horario` são fechadas de derivado (as modalidades que o
@@ -508,7 +512,7 @@ Somos [ESCOLA], com Ballet e Jazz para várias idades.
 Me conta só uma coisa: qual a idade de quem vai dançar? Se for para você, é só dizer.$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'fora_do_horario', $txt$(anexo à resposta) Ah, e o nosso atendimento humano funciona [HORÁRIO DE ATENDIMENTO]. Fora desse horário eu sigo por aqui e a equipe responde na abertura.$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'aviso_horario_aluno', $txt$Recebemos sua mensagem 😊 O atendimento humano funciona [HORÁRIO DE ATENDIMENTO] — a equipe responde na abertura.$txt$, 'service'),
-    (gen_random_uuid(), v_playbook, 'retomada_experimental', $txt$Que bom te ver por aqui de novo, [NOME]! Já vi que vocês fizeram aula com a gente antes 😊
+    (gen_random_uuid(), v_playbook, 'retomada_experimental', $txt$Que bom te ver por aqui de novo, [NOME]! Já vi que você já fez aula com a gente antes 😊
 
 Deixei sua conversa com a nossa equipe para continuar de onde paramos.$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'confirmacao', $txt$Perfeito, [NOME]! Sua aula experimental está marcada para [DATA E HORA], aqui na escola.
@@ -520,7 +524,9 @@ Quem vai receber vocês é [PROFESSORA]. Os responsáveis podem ficar por aqui d
 Pode chegar com 10 minutos de antecedência. Se precisar remarcar, é só me avisar por aqui. Até lá! 😊$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'localizacao_agendamento', $txt$Endereço: [ENDEREÇO]. [COMO CHEGAR / PORTARIA].
 
-Vou mandar a localização aqui para você abrir direto no mapa 👇$txt$, 'service'),
+Vou mandar a localização aqui para você abrir direto no mapa.
+
+[botão: Ver no mapa]$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'lembrete_d_menos_1', $txt$Oi, [NOME]! Amanhã é a aula experimental de [NOME DO ALUNO], às [HORÁRIO], aqui na escola.
 
 Endereço: [ENDEREÇO]
@@ -530,7 +536,7 @@ Roupa confortável e chegar 10 minutos antes já ajudam bastante. Qualquer impre
 [botão: Ver no mapa]$txt$, 'utility'),
     (gen_random_uuid(), v_playbook, 'lembrete_d_0', $txt$Bom dia, [NOME]! Hoje é o dia da aula experimental, às [HORÁRIO].
 
-Ficamos em [ENDEREÇO]. Leve água e venha com roupa confortável — a aula dura cerca de [DURAÇÃO].
+Ficamos em [ENDEREÇO]. Leve água e venha com roupa confortável — a aula dura [DURAÇÃO].
 
 [botão: Ver no mapa]
 
@@ -542,27 +548,29 @@ Aconteceu algo que a gente possa ajudar? Se quiser remarcar, me diz o dia e o ho
 É só me responder por aqui 😊$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'pos_aula', $txt$Foi ótimo receber [NOME DO ALUNO] hoje 😊
 
-Obrigado por ter vindo conhecer a nossa escola.
+Que bom que você veio conhecer a nossa escola.
 
 Qualquer dúvida sobre turma, horário ou valores, é só me chamar por aqui — quem cuida disso é a nossa equipe, e eu te ajudo a falar com a pessoa certa.$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'fechamento_gentil', $txt$Imagina 😊 Fico por aqui então.
 
 Se surgir qualquer dúvida sobre horário, turma ou valores, é só me chamar que eu te ajudo a falar com a pessoa certa. E se um dia quiser voltar, a porta fica aberta.$txt$, 'service'),
-    (gen_random_uuid(), v_playbook, 'reencaminhar', $txt$Boa pergunta! Isso quem dá a aula te explica direto. Para eu já reservar: qual desses dois horários funciona melhor, [HORÁRIO 1] ou [HORÁRIO 2]?$txt$, 'service'),
+    (gen_random_uuid(), v_playbook, 'reencaminhar', $txt$Entendi 😊 Isso quem dá a aula te explica direto. Se quiser, eu já te mostro os horários com vaga — é só me dizer.$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'escalonamento', $txt$Deixei sua conversa com a nossa equipe — te respondemos por aqui 😊 O atendimento humano funciona [HORÁRIO DE ATENDIMENTO].$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'retomada', $txt$Oi! Ficou alguma dúvida? Se eu puder ajudar com algo mais, é só me dizer 😊$txt$, 'service'),
-    (gen_random_uuid(), v_playbook, 'faq_duracao', $txt$Cada aula dura cerca de [DURAÇÃO]. A aula experimental tem a mesma duração de uma aula normal 😊$txt$, 'service'),
+    (gen_random_uuid(), v_playbook, 'faq_duracao', $txt$Cada aula dura [DURAÇÃO]. A aula experimental tem a mesma duração de uma aula normal 😊$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'faq_vestimenta', $txt$[ORIENTAÇÃO DE VESTIMENTA PARA A PRIMEIRA AULA]. Se quiser, traga uma garrafinha de água.$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'faq_estacionamento', $txt$[INFORMAÇÃO DE ESTACIONAMENTO].$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'faq_pagamento', $txt$Aceitamos [FORMAS DE PAGAMENTO]. Os valores e as condições a gente apresenta na aula experimental, junto com o plano que combina com a turma 😊$txt$, 'service'),
-    (gen_random_uuid(), v_playbook, 'preco', $txt$Boa pergunta, [NOME]! As turmas de [MODALIDADE] ficam entre [FAIXA DE PREÇO] por mês, dependendo da frequência e do plano.
+    (gen_random_uuid(), v_playbook, 'preco', $txt$Boa pergunta, [NOME]! As turmas de [MODALIDADE] ficam entre [FAIXA DE PREÇO], dependendo da frequência e do plano.
 
-Na aula experimental eu te mostro o que cabe no horário dela, com o valor fechado.
+Na aula experimental eu te mostro o que cabe no horário, com o valor fechado.
 
 Quer que eu reserve um horário?$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'localizacao', $txt$Ficamos em [ENDEREÇO]. [COMO CHEGAR / PORTARIA].
 
-Vou te mandar a localização aqui para facilitar 😊 Se quiser, já reservo uma aula experimental gratuita para você conhecer o espaço e a equipe.$txt$, 'service'),
+Vou te mandar a localização aqui para facilitar 😊 Se quiser, já reservo uma aula experimental gratuita para você conhecer o espaço e a equipe.
+
+[botão: Ver no mapa]$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'faixa_inexistente', $txt$[NOME], no momento não temos turma de [MODALIDADE] para [IDADE] anos.
 
 Posso anotar o interesse de [NOME DO ALUNO] e te avisar assim que abrirmos uma turma para essa idade?$txt$, 'service'),
@@ -571,7 +579,7 @@ Posso anotar o interesse de [NOME DO ALUNO] e te avisar assim que abrirmos uma t
 Posso anotar o interesse de [NOME DO ALUNO] e te avisar assim que abrir uma vaga?$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'abaixo_da_idade_minima', $txt$O ideal para começar com a nossa metodologia é ter 3 anos completos.
 
-Me conta a data de aniversário? A gente faz questão de começar essa vida na dança com um presente nosso no dia do aniversário 🎁$txt$, 'service'),
+Me conta a data de nascimento? A gente faz questão de começar essa vida na dança com um presente nosso no dia do aniversário 🎁$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'aniversario', $txt$Parabéns, [NOME]! 🎉
 
 Queremos celebrar com você: neste mês, a aula experimental de Ballet ou Jazz é o nosso presente.
@@ -582,10 +590,10 @@ Queremos celebrar com você: neste mês, a aula experimental de Ballet ou Jazz �
 1) O valor
 2) O horário
 3) A distância até a escola
-4) Ela ainda está tímida com a ideia$txt$, 'service'),
+4) A timidez com a ideia$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'followup_24h', $txt$Oi, [NOME]! Passando para saber se ficou alguma dúvida depois da aula de [NOME DO ALUNO] 😊
 
-Se quiser, eu vejo a vaga e os horários disponíveis para vocês.$txt$, 'service'),
+Se quiser, eu vejo a vaga e os horários disponíveis.$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'objecao_preco', $txt$[NOME], sobre o valor: o que a gente viu na aula continua valendo.
 
 Se o investimento for o ponto agora, me conta o que caberia no orçamento de vocês. Condição especial quem cuida é a direção, então eu levo seu caso e te respondo com o que existir.$txt$, 'service'),
@@ -599,11 +607,11 @@ A turma da idade de [NOME DO ALUNO] tem acompanhamento de perto nas primeiras se
 Quer que eu veja a matrícula?$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'objecao_transporte', $txt$[NOME], sobre chegar até a escola: ficamos em [ENDEREÇO], e [COMO CHEGAR / PORTARIA]. [INFORMAÇÃO DE ESTACIONAMENTO].
 
-Se o deslocamento for o problema, me conta de onde vocês vêm que eu vejo o melhor caminho e os horários que facilitam.$txt$, 'service'),
+Se o deslocamento for o problema, me conta de onde você vem que eu vejo o melhor caminho e os horários que facilitam.$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'followup_valor', $txt$[NOME], queria te contar uma coisa que nem todo mundo sabe: [DIFERENCIAL].
 
-Se fizer sentido para a [NOME DO ALUNO], eu vejo a vaga e os horários para vocês.$txt$, 'marketing'),
-    (gen_random_uuid(), v_playbook, 'followup_7d', $txt$[NOME], não quero te deixar sem retorno: se ainda quiser ver a vaga e as condições, é só responder que eu vejo para vocês.
+Se fizer sentido para [NOME DO ALUNO], eu vejo a vaga e os horários para vocês.$txt$, 'marketing'),
+    (gen_random_uuid(), v_playbook, 'followup_7d', $txt$[NOME], não quero te deixar sem retorno: se ainda quiser ver a vaga e as condições, é só responder que eu vejo.
 
 Se não for o momento, encerro por aqui — e a porta fica aberta para quando quiser voltar.$txt$, 'marketing'),
     (gen_random_uuid(), v_playbook, 'opt_out_total', $txt$Pronto, [NOME]: não vou mais enviar mensagens por aqui. Se um dia quiser voltar, é só me chamar 😊$txt$, 'service'),
@@ -612,12 +620,12 @@ Se não for o momento, encerro por aqui — e a porta fica aberta para quando qu
 Continuo mandando apenas o lembrete da aula quando houver uma marcada. Se preferir não receber nada, é só responder SAIR.$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'confirmacao_template', $txt$Olá, [NOME]! Sua aula experimental está confirmada para [DATA E HORA], aqui na escola.
 
-Os responsáveis podem acompanhar. Se precisar remarcar, é só responder esta mensagem.
+Se precisar remarcar, é só responder esta mensagem.
 
 [botão: Ver no mapa]$txt$, 'utility'),
     (gen_random_uuid(), v_playbook, 'reagendamento_template', $txt$Olá, [NOME]! Sentimos sua falta na aula de [DIA].
 
-Quer remarcar? Responda com o dia e o horário que funcionam melhor que a gente vê a vaga para vocês.$txt$, 'utility'),
+Quer remarcar? Responda com o dia e o horário que funcionam melhor que a gente vê a vaga.$txt$, 'utility'),
     (gen_random_uuid(), v_playbook, 'confirmacao_teen', $txt$Perfeito, [NOME]! Sua aula está marcada para [DATA E HORA], aqui na escola.
 
 Endereço: [ENDEREÇO]. [COMO CHEGAR / PORTARIA].
@@ -629,25 +637,25 @@ A turma [TURMA] é de [IDADE] anos e a professora acompanha de perto. Quer que e
     (gen_random_uuid(), v_playbook, 'objecao_preco_teen', $txt$[NOME], sobre o valor: o que a gente viu na aula continua valendo.
 
 Se quem cuida disso não for você, me diga que eu falo com essa pessoa — assim você não precisa resolver isso sozinha(o).$txt$, 'service'),
-    (gen_random_uuid(), v_playbook, 'card_planos', $txt$[NOME], para a [NOME DO ALUNO] eu recomendo o [PLANO 2], porque [MOTIVO DA RECOMENDAÇÃO].
+    (gen_random_uuid(), v_playbook, 'card_planos', $txt$[NOME], para [NOME DO ALUNO] eu recomendo o [PLANO 2], porque [MOTIVO DA RECOMENDAÇÃO].
 
 • [PLANO 1] — [VALOR E CONDIÇÃO]
-• [PLANO 2] — [VALOR E CONDIÇÃO]  ← o que eu recomendo
+• [PLANO 2] — [VALOR E CONDIÇÃO]
 • [PLANO 3] — [VALOR E CONDIÇÃO]
 
 A matrícula na turma [TURMA] garante a vaga. Quer que eu já reserve?
 
 Se quem decide for outra pessoa, me avisa que eu falo com ela junto.$txt$, 'service'),
-    (gen_random_uuid(), v_playbook, 'nao_aprovada', $txt$[NOME], obrigada por trazer a [NOME DO ALUNO] hoje 💛
+    (gen_random_uuid(), v_playbook, 'nao_aprovada', $txt$[NOME], agradecemos por trazer [NOME DO ALUNO] hoje 💛
 
-Nesta idade a gente observa muito a adaptação: se a criança já consegue acompanhar os comandos e a rotina da turma. Hoje ela ainda está nesse processo, e isso é comum — não é um problema.
+Nesta idade a gente observa muito a adaptação: se a criança já consegue acompanhar os comandos e a rotina da turma. Hoje ainda está nesse processo, e isso é comum — não é um problema.
 
 Nossa sugestão é tentar de novo em [MÊS]. Quer que eu te avise quando chegar a data?$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'retorno_6_meses', $txt$Oi, [NOME]! Aqui é [ATENDENTE], da nossa escola 😊
 
-Quando a [NOME DO ALUNO] fez aula com a gente, combinamos de conversar de novo em [MÊS] — chegou a hora!
+Quando [NOME DO ALUNO] fez aula com a gente, combinamos de conversar de novo em [MÊS] — chegou a hora!
 
-Ela está com [IDADE] anos agora. Quer marcar uma nova aula ou já falar de matrícula?$txt$, 'utility');
+[NOME DO ALUNO] está com [IDADE] anos agora. Quer marcar uma nova aula ou já falar de matrícula?$txt$, 'utility');
 
   -- As palavras-chave de entrada: as modalidades que a escola oferece, e a palavra que a `q_modalidade`
   -- cita. As do opt-out e o `[PALAVRA DA CAMPANHA]` do Reels não entram: são outro mecanismo e um nome
@@ -670,18 +678,19 @@ Ela está com [IDADE] anos agora. Quer marcar uma nova aula ou já falar de matr
     (v_playbook, 5, 1020, 1170),
     (v_playbook, 6, 540, 720);
 
-  -- Os textos da escola que os marcadores leem, um por marcador do conjunto fechado. O nome e o endereço
-  -- são os únicos dados que existem hoje; os outros nascem vazios.
+  -- Os textos da escola que os marcadores leem, um por marcador do conjunto fechado. Os nove entram com
+  -- o dado do piloto: o nome e o endereço já vinham, e os outros sete passam a vir — e o endereço, que
+  -- era em inglês, fica em **português** (o produto é pt-BR).
   INSERT INTO texto_da_escola (playbook_id, marcador, valor) VALUES
-    (v_playbook, 'COMO CHEGAR / PORTARIA', ''),
-    (v_playbook, 'DIFERENCIAL', ''),
-    (v_playbook, 'DURAÇÃO', ''),
-    (v_playbook, 'ENDEREÇO', 'Rua L3, QD 3, Jardim Europa, Anápolis, Brazil 75094-580'),
+    (v_playbook, 'COMO CHEGAR / PORTARIA', 'No prédio da Avant Tênis Club, localizado no Jardim Europa, abaixo da Hope Select.'),
+    (v_playbook, 'DIFERENCIAL', 'ensino da dança com amor e seriedade, respeitando a idade e o físico individual de cada um.'),
+    (v_playbook, 'DURAÇÃO', 'aproximadamente 1 hora'),
+    (v_playbook, 'ENDEREÇO', 'Rua L3, QD 3, Jardim Europa, Anápolis, Brasil 75094-580'),
     (v_playbook, 'ESCOLA', 'o Ballet Cynthia Ramos'),
-    (v_playbook, 'FAIXA DE PREÇO', ''),
-    (v_playbook, 'FORMAS DE PAGAMENTO', ''),
-    (v_playbook, 'INFORMAÇÃO DE ESTACIONAMENTO', ''),
-    (v_playbook, 'ORIENTAÇÃO DE VESTIMENTA PARA A PRIMEIRA AULA', '');
+    (v_playbook, 'FAIXA DE PREÇO', 'R$ 180 e R$ 297 por mês'),
+    (v_playbook, 'FORMAS DE PAGAMENTO', 'cartão, Pix, dinheiro e boleto bancário.'),
+    (v_playbook, 'INFORMAÇÃO DE ESTACIONAMENTO', 'Estacionamento fácil em frente a escola.'),
+    (v_playbook, 'ORIENTAÇÃO DE VESTIMENTA PARA A PRIMEIRA AULA', 'Roupa de malha, confortável, descalça e cabelos presos.');
 END $$;
 -- +goose StatementEnd
 

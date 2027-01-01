@@ -131,12 +131,16 @@ func TestSeedDoPlaybookSobeComOBancoNovo(t *testing.T) {
 		t.Fatalf("o seed precisa passar na validação, veio %+v", violacoes)
 	}
 
-	// A configuração: a faixa e o prazo são decisão de produto; o dado da escola (o mapa) não entra.
+	// A configuração: a faixa e o prazo são decisão de produto; o mapa e o pin são **dado do piloto**, e
+	// o seed os traz preenchidos — a exceção registrada do dado do cliente no código.
 	if pb.AvaliacaoIdadeMin != 3 || pb.AvaliacaoIdadeMax != 5 || pb.RetornoMeses != 6 {
 		t.Errorf("configuração: veio %d..%d, retorno %d", pb.AvaliacaoIdadeMin, pb.AvaliacaoIdadeMax, pb.RetornoMeses)
 	}
-	if pb.Latitude != nil || pb.Longitude != nil || pb.LinkMapa != "" {
-		t.Errorf("o dado da escola não entra no seed: veio (%v, %v) %q", pb.Latitude, pb.Longitude, pb.LinkMapa)
+	if pb.Latitude == nil || *pb.Latitude != -16.3336224 || pb.Longitude == nil || *pb.Longitude != -48.9305463 {
+		t.Errorf("o pin do piloto: veio (%v, %v)", pb.Latitude, pb.Longitude)
+	}
+	if pb.LinkMapa != "https://maps.app.goo.gl/FEdsjWXJfBhhM9sd9" {
+		t.Errorf("o link do mapa do piloto: veio %q", pb.LinkMapa)
 	}
 
 	// As perguntas de qualificação, na ordem do fluxo, cada uma declarando o que espera.
@@ -199,13 +203,16 @@ func TestSeedDoPlaybookSobeComOBancoNovo(t *testing.T) {
 		t.Errorf("números de teste: o seed não implica nenhum, veio %v", pb.NumerosTeste)
 	}
 
-	// Os textos da escola: os **nove** marcadores, um por vez. O seed os cria **vazios** — o dado é da
-	// escola e não o temos —, e vazio é o que mantém a mensagem que usa o marcador parada (ADR-024,
-	// regra 8). A exceção são o **nome** e o **endereço**, os únicos dados que **existem** hoje; a tela
-	// os torna editáveis — a mesma dívida do roteiro, paga pela tela.
+	// Os textos da escola: os **nove** marcadores, um por vez. Todos entram com o **dado do piloto** — a
+	// exceção registrada do dado do cliente no código, como o mapa —, e o teste afirma um punhado
+	// representativo (o endereço em português, a duração, o preço) e que **nenhum** ficou vazio: é o
+	// vazio que mantém a mensagem que usa o marcador parada (ADR-024, regra 8), e o banco novo nasce com
+	// o roteiro preenchido.
 	semeados := map[string]string{
-		"ESCOLA":   "o Ballet Cynthia Ramos",
-		"ENDEREÇO": "Rua L3, QD 3, Jardim Europa, Anápolis, Brazil 75094-580",
+		"ESCOLA":         "o Ballet Cynthia Ramos",
+		"ENDEREÇO":       "Rua L3, QD 3, Jardim Europa, Anápolis, Brasil 75094-580",
+		"DURAÇÃO":        "aproximadamente 1 hora",
+		"FAIXA DE PREÇO": "R$ 180 e R$ 297 por mês",
 	}
 	if len(pb.TextosDaEscola) != len(marcadoresDaEscola) {
 		t.Fatalf("textos da escola: esperava %d, veio %d", len(marcadoresDaEscola), len(pb.TextosDaEscola))
@@ -220,14 +227,11 @@ func TestSeedDoPlaybookSobeComOBancoNovo(t *testing.T) {
 			t.Errorf("o seed deveria semear o marcador %q", marcador)
 			continue
 		}
-		if esperado, temDado := semeados[marcador]; temDado {
-			if valor != esperado {
-				t.Errorf("o dado semeado de %q veio %q, esperava %q", marcador, valor, esperado)
-			}
-			continue
+		if valor == "" {
+			t.Errorf("o seed do piloto não podia deixar %q vazio", marcador)
 		}
-		if valor != "" {
-			t.Errorf("o valor de %q é da escola, e o seed não o inventa: veio %q", marcador, valor)
+		if esperado, temDado := semeados[marcador]; temDado && valor != esperado {
+			t.Errorf("o dado semeado de %q veio %q, esperava %q", marcador, valor, esperado)
 		}
 	}
 
@@ -272,6 +276,56 @@ func TestSeedDoPlaybookSobeComOBancoNovo(t *testing.T) {
 	}
 	if texto := textoDaMensagem(t, ctx, db, "objecao_timidez_teen"); strings.Contains(texto, "insegura na") {
 		t.Errorf("a objecao_timidez_teen não podia falar só com a menina: %q", texto)
+	}
+
+	// As correções desta revisão de leitura, por **classe de defeito** — o `antes → depois` das
+	// dezessete está no diff do seed; aqui ficam as que representam as classes, para o seed não regredir.
+
+	// I. O gênero presumido: quem dança não é menina (nem menino). O texto usa o nome, não o pronome.
+	for _, nome := range []string{"preco", "followup_valor", "retorno_6_meses", "card_planos", "pergunta_objecao"} {
+		texto := textoDaMensagem(t, ctx, db, nome)
+		for _, presumido := range []string{"horário dela", "para a [NOME DO ALUNO]", "Quando a [NOME DO ALUNO]", "Ela está com", "Ela ainda está tímida"} {
+			if strings.Contains(texto, presumido) {
+				t.Errorf("%s não podia presumir o gênero (%q): %q", nome, presumido, texto)
+			}
+		}
+	}
+	// II. O "vocês" (a família) onde a mensagem serve a quem fala por si. Fica no `objecao_preco`, que
+	// fala do orçamento **da família** e tem a `_teen` para o adolescente.
+	for _, nome := range []string{"retomada_experimental", "reagendamento_template", "followup_7d", "objecao_transporte", "followup_24h"} {
+		if texto := textoDaMensagem(t, ctx, db, nome); strings.Contains(texto, "vocês") {
+			t.Errorf("%s não podia tratar quem lê como um grupo: %q", nome, texto)
+		}
+	}
+	// III. O agradecimento não tem gênero: quem escreve é a escola, e não uma pessoa.
+	for _, nome := range []string{"nao_aprovada", "pos_aula"} {
+		texto := textoDaMensagem(t, ctx, db, nome)
+		if strings.Contains(texto, "obrigada") || strings.Contains(texto, "Obrigado") {
+			t.Errorf("%s não podia agradecer em gênero: %q", nome, texto)
+		}
+	}
+	// IV. O marcador que não identifica a turma (horário sem o dia) e a saudação que presume pergunta.
+	if texto := textoDaMensagem(t, ctx, db, "reencaminhar"); strings.Contains(texto, "[HORÁRIO 1]") ||
+		strings.Contains(texto, "Boa pergunta") {
+		t.Errorf("a reencaminhar não podia perguntar por horário sem o dia: %q", texto)
+	}
+	// V. O botão do mapa, declarado nas duas mensagens que mandam abrir a localização.
+	for _, nome := range []string{"localizacao", "localizacao_agendamento"} {
+		if texto := textoDaMensagem(t, ctx, db, nome); !strings.Contains(texto, "[botão: Ver no mapa]") {
+			t.Errorf("%s deveria declarar o botão do mapa: %q", nome, texto)
+		}
+	}
+	// VI. As soltas: a data que o gatilho pede, a anotação que vazava e o responsável que não existe no
+	// template.
+	if texto := textoDaMensagem(t, ctx, db, "abaixo_da_idade_minima"); !strings.Contains(texto, "data de nascimento") {
+		t.Errorf("a abaixo_da_idade_minima deveria pedir a data de nascimento: %q", texto)
+	}
+	if texto := textoDaMensagem(t, ctx, db, "card_planos"); strings.Contains(texto, "← o que eu recomendo") {
+		t.Errorf("o card_planos não podia vazar a anotação do roteiro: %q", texto)
+	}
+	if texto := textoDaMensagem(t, ctx, db, "confirmacao_template"); strings.Contains(texto, "Os responsáveis") ||
+		!strings.Contains(texto, "aqui na escola.\n\nSe precisar") {
+		t.Errorf("a confirmacao_template não podia citar os responsáveis, e mantém os dois parágrafos: %q", texto)
 	}
 }
 
