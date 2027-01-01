@@ -280,9 +280,7 @@ func TestHorarioESLANoPlaybookMigracaoSobeReaplicaEDesce(t *testing.T) {
 	}
 
 	// O `down` derruba tudo o que o `up` criou, e o `up` de novo devolve o dado ao playbook.
-	if err := Aplicar(ctx, dsn, Migracoes(), "down"); err != nil {
-		t.Fatalf("down: %v", err)
-	}
+	descerTudo(t, ctx, dsn, Migracoes())
 	if existsTable(t, ctx, dsn, "horario_do_playbook") {
 		t.Fatal("o down deveria derrubar a horario_do_playbook")
 	}

@@ -241,6 +241,105 @@ func TestEmbeddedMigrationsCreateDropAndReapply(t *testing.T) {
 	}
 }
 
+// descerTudo reverte **todas** as migrações, uma por arquivo. Com a cadeia em mais de uma, um `down`
+// devolve só a última — e "o `down` derruba tudo o que o `up` criou" é o que os testes do ciclo querem
+// provar. Os passos saem do próprio FS, para o teste não envelhecer quando entrar a próxima migração.
+func descerTudo(t *testing.T, ctx context.Context, dsn string, base fs.FS) {
+	t.Helper()
+
+	entradas, err := fs.ReadDir(base, ".")
+	if err != nil {
+		t.Fatalf("listar migrações: %v", err)
+	}
+	total := 0
+	for _, entrada := range entradas {
+		if !entrada.IsDir() && strings.HasSuffix(entrada.Name(), ".sql") {
+			total++
+		}
+	}
+	if total == 0 {
+		t.Fatal("deveria haver migrações embutidas")
+	}
+	for i := 0; i < total; i++ {
+		if err := Aplicar(ctx, dsn, base, "down"); err != nil {
+			t.Fatalf("down %d: %v", i+1, err)
+		}
+	}
+}
+
+// A migração `0002` (#257) é uma migração nova, e é o ciclo dela que este teste prova — não o da
+// `0001`: o `up` traz as quatro colunas com o dado do roteiro, o `down` **devolve o estado anterior**
+// (as colunas saem inteiras, com os seus `CHECK`, e as 42 mensagens do seed continuam lá) e o `up` de
+// novo traz tudo de volta. É o que o padrão de dados e migrações pede: `up`, `down` e reaplicar.
+func TestMigracao0002SobeDesceEDevolveOEstadoAnterior(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+
+	dsn := startPostgres(t)
+	base := Migracoes()
+	colunas := []string{"dono", "assunto", "gatilho", "espera_minutos"}
+
+	afirmarColunas := func(etapa string, quero bool) {
+		t.Helper()
+		for _, coluna := range colunas {
+			if tem := existsColumn(t, ctx, dsn, "mensagem_playbook", coluna); tem != quero {
+				t.Fatalf("%s: a coluna %s deveria existir=%v", etapa, coluna, quero)
+			}
+		}
+	}
+
+	if err := Aplicar(ctx, dsn, base, "up"); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	afirmarColunas("o up", true)
+	// O dado do roteiro veio: as duas mensagens de uso humano, e uma espera da cadência.
+	if veio := escalar(t, ctx, dsn, `select count(*)::text from mensagem_playbook where dono = 'equipe'`); veio != "2" {
+		t.Errorf("o up deveria deixar 2 mensagens de equipe, veio %s", veio)
+	}
+	if veio := escalar(t, ctx, dsn, `select espera_minutos::text from mensagem_playbook where nome = 'followup_7d'`); veio != "10080" {
+		t.Errorf("a espera da followup_7d veio %s", veio)
+	}
+
+	// `down` é **um passo**, e ele reverte só a `0002`: as colunas saem e o estado da `0001` volta.
+	if err := Aplicar(ctx, dsn, base, "down"); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	afirmarColunas("o down", false)
+	if veio := escalar(t, ctx, dsn, `select count(*)::text from mensagem_playbook`); veio != "42" {
+		t.Errorf("o down não podia apagar as mensagens do seed, veio %s", veio)
+	}
+	if veio := escalar(t, ctx, dsn, `select texto from mensagem_playbook where nome = 'boas_vindas'`); !strings.Contains(veio, "quem vai dançar") {
+		t.Errorf("o texto do seed deveria sobreviver ao down: %q", veio)
+	}
+
+	// Reaplicar depois de reverter: o ciclo fecha, com o dado do roteiro de volta.
+	if err := Aplicar(ctx, dsn, base, "up"); err != nil {
+		t.Fatalf("reaplicar: %v", err)
+	}
+	afirmarColunas("o up depois do down", true)
+	if veio := escalar(t, ctx, dsn, `select dono from mensagem_playbook where nome = 'nao_aprovada'`); veio != "equipe" {
+		t.Errorf("o dado do roteiro deveria voltar com a reaplicação, veio %s", veio)
+	}
+}
+
+// escalar lê um único valor do banco como texto — o que o ciclo da migração precisa provar sem abrir
+// pool. Quem chama usa `::text` para não depender do tipo.
+func escalar(t *testing.T, ctx context.Context, dsn, query string, args ...any) string {
+	t.Helper()
+
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatalf("open connection: %v", err)
+	}
+	defer db.Close()
+
+	var valor string
+	if err := db.QueryRowContext(ctx, query, args...).Scan(&valor); err != nil {
+		t.Fatalf("query value: %v", err)
+	}
+	return valor
+}
+
 func TestComandoInvalidoEhRecusado(t *testing.T) {
 	if err := Aplicar(context.Background(), "", fixtureMigrations(), "drop"); err == nil {
 		t.Fatal("unknown command should fail before touching the database")

@@ -97,6 +97,54 @@ func TestMarcadorDaEscolaReconheceSoOConjuntoFechado(t *testing.T) {
 	}
 }
 
+// ponteiroInteiro é o ponteiro que o `espera_minutos` anulável usa nos testes — o mesmo que o contrato
+// gera para um campo opcional.
+func ponteiroInteiro(n int) *int { return &n }
+
+// A constante do Go é a **origem** dos conjuntos fechados do papel da mensagem no roteiro (#257), e o
+// `CHECK` da `mensagem_playbook` a espelha: este teste guarda o lado do código (o tamanho, a ausência de
+// repetição e o que fica de fora), e o de integração insere cada valor dela no banco para provar que as
+// duas listas não divergem (padrão de dados e migrações).
+func TestDonoEGatilhoDaMensagemReconhecemSoOConjuntoFechado(t *testing.T) {
+	if len(donosDaMensagem) != 2 {
+		t.Fatalf("quem envia é o bot ou a equipe, veio %v", donosDaMensagem)
+	}
+	if donoPadrao != "bot" {
+		t.Errorf("a mensagem nova nasce do bot, veio %q", donoPadrao)
+	}
+	for _, dono := range donosDaMensagem {
+		if !donoDaMensagem(dono) {
+			t.Errorf("%q deveria ser um dono do roteiro", dono)
+		}
+	}
+	// A régua é a string exata: o caso do valor cru não vale, e o vazio é o "não veio no corpo", que a
+	// validação deixa passar e a escrita preserva.
+	for _, fora := range []string{"", "BOT", "Equipe", "diretor", "sistema"} {
+		if donoDaMensagem(fora) {
+			t.Errorf("%q não é um dono do roteiro", fora)
+		}
+	}
+
+	if len(gatilhosDaMensagem) < 10 {
+		t.Fatalf("as âncoras do roteiro são muitas, veio %d", len(gatilhosDaMensagem))
+	}
+	vistos := map[string]bool{}
+	for _, gatilho := range gatilhosDaMensagem {
+		if vistos[gatilho] {
+			t.Errorf("a constante repete o gatilho %q", gatilho)
+		}
+		vistos[gatilho] = true
+		if !gatilhoDaMensagem(gatilho) {
+			t.Errorf("%q deveria ser um gatilho do roteiro", gatilho)
+		}
+	}
+	for _, fora := range []string{"", "ENTRADA", "quando_der", "bot", "utm_source"} {
+		if gatilhoDaMensagem(fora) {
+			t.Errorf("%q não é um gatilho do roteiro", fora)
+		}
+	}
+}
+
 // O conjunto canônico aceita os marcadores que os roteiros usam — inclusive os que **não** estão no
 // cabeçalho de `roteiros.md` e as formas com índice (`[DIA E HORÁRIO 2]`, `[HORÁRIO 1]`) —, e ignora
 // a diretiva de botão, que é anotação e não dado.
@@ -282,6 +330,24 @@ func TestValidarPlaybookRecusaCadaInvariante(t *testing.T) {
 			"marcador do texto da escola repetido",
 			func(pb *Playbook) { pb.TextosDaEscola[1].Marcador = "ENDEREÇO" },
 			"MARCADOR_REPETIDO", parteTextosDaEscola, 1, "marcador",
+		},
+		{
+			// O papel da mensagem no roteiro (#257): `dono` e `gatilho` são conjuntos **fechados**, e a
+			// espera não pode ser negativa. O **vazio** passa — é o corpo do `PUT`, que os preserva —, e
+			// quem recusa o valor de fora é a mesma régua do `CHECK` do banco.
+			"dono fora do conjunto",
+			func(pb *Playbook) { pb.Mensagens[0].Dono = "diretor" },
+			"DONO_INVALIDO", parteMensagens, 0, "dono",
+		},
+		{
+			"gatilho desconhecido do roteiro",
+			func(pb *Playbook) { pb.Mensagens[0].Gatilho = "quando_der" },
+			"GATILHO_INVALIDO", parteMensagens, 0, "gatilho",
+		},
+		{
+			"espera negativa até o envio",
+			func(pb *Playbook) { pb.Mensagens[0].EsperaMinutos = ponteiroInteiro(-1) },
+			"ESPERA_INVALIDA", parteMensagens, 0, "espera_minutos",
 		},
 	}
 

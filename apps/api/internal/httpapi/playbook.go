@@ -103,9 +103,22 @@ func playbookDoRecurso(body api.Playbook) store.Playbook {
 
 	mensagens := make([]store.MensagemPlaybook, 0, len(body.Mensagens))
 	for _, m := range body.Mensagens {
-		mensagens = append(mensagens, store.MensagemPlaybook{
+		mensagem := store.MensagemPlaybook{
 			Nome: m.Nome, Texto: m.Texto, Categoria: string(m.Categoria),
-		})
+			EsperaMinutos: m.EsperaMinutos,
+		}
+		// O papel da mensagem no roteiro (#257) é opcional no corpo: quem o manda vale, e quem o omite
+		// manda vazio — é o store que **preserva** o que está gravado, casando pelo `nome`.
+		if m.Dono != nil {
+			mensagem.Dono = string(*m.Dono)
+		}
+		if m.Assunto != nil {
+			mensagem.Assunto = *m.Assunto
+		}
+		if m.Gatilho != nil {
+			mensagem.Gatilho = string(*m.Gatilho)
+		}
+		mensagens = append(mensagens, mensagem)
 	}
 
 	textos := make([]store.TextoDaEscola, 0, len(body.TextosDaEscola))
@@ -161,10 +174,27 @@ func recursoDoPlaybook(pb store.Playbook, aprovados map[string]bool) api.Playboo
 		// O derivado só olha o catálogo quando a categoria exige template: em `service` não há o que
 		// aprovar, e `false` diria o contrário do que a tela deve mostrar (`exige_template` decide).
 		aprovado := exige && aprovados[m.Nome]
-		mensagens = append(mensagens, api.MensagemDoPlaybook{
+		mensagem := api.MensagemDoPlaybook{
 			Nome: m.Nome, Texto: m.Texto, Categoria: api.CategoriaDoEnvio(m.Categoria),
 			ExigeTemplate: &exige, TemplateAprovado: &aprovado,
-		})
+			EsperaMinutos: m.EsperaMinutos,
+		}
+		// O papel da mensagem no roteiro (#257) sai na leitura, e é o que o motor, a cadência e a
+		// biblioteca consomem. O valor vazio não sai: `dono` e `gatilho` são enums do contrato, e a
+		// mensagem sem lugar no fluxo (a que a escola cria) sai com `gatilho` nulo.
+		if m.Dono != "" {
+			dono := api.MensagemDoPlaybookDono(m.Dono)
+			mensagem.Dono = &dono
+		}
+		if m.Assunto != "" {
+			assunto := m.Assunto
+			mensagem.Assunto = &assunto
+		}
+		if m.Gatilho != "" {
+			gatilho := api.MensagemDoPlaybookGatilho(m.Gatilho)
+			mensagem.Gatilho = &gatilho
+		}
+		mensagens = append(mensagens, mensagem)
 	}
 
 	textos := make([]api.TextoDaEscola, 0, len(pb.TextosDaEscola))
