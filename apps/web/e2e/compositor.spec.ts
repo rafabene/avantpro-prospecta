@@ -145,14 +145,42 @@ test("a janela que fecha durante a digitação troca o modo, sem perder o texto"
   // A janela fecha **enquanto** ele digita: o provedor passa a dizer fechada, e o envio de texto é
   // recusado com `JANELA_FECHADA` antes de chegar ao provedor.
   await controlarJanela(request, telefone, false);
-  await page.getByRole("button", { name: "Enviar" }).click();
 
-  // O modo troca, a tela diz por quê, e o texto continua à vista.
-  await expect(page.getByRole("alert").filter({ hasText: "A janela de mensagem livre fechou" })).toBeVisible();
+  // A troca de modo tem **dois caminhos**, e o produto não promete qual deles acontece:
+  //
+  //  - o clique chega antes da releitura da conversa, e é a recusa `JANELA_FECHADA` que invalida a
+  //    conversa e troca o modo;
+  //  - a releitura chega antes — o tempo real invalida a mesma chave (`conversa.posse` do assumir,
+  //    `conversa.mensagem`) —, e a tela troca de modo **sozinha**, com o mesmo aviso, sem clique.
+  //
+  // Exigir o clique era exigir que o primeiro caminho vencesse sempre. A releitura é um `GET` que
+  // pergunta a janela ao provedor, e ele pode estar em voo quando a janela fecha: sob carga ele
+  // volta com a janela fechada e a tela troca de modo antes do clique. O botão, então, já não
+  // aceita clique — sem template escolhido ele fica desabilitado —, e o caso morria esperando 30 s
+  // por uma ação que a tela não tinha mais, com o aviso e o texto guardado já à vista.
+  //
+  // O envio continua sendo tentado, e o caso espera o **desfecho**, que é o mesmo nos dois caminhos
+  // e é o que o título promete. Perder a corrida não é defeito: sem troca de modo pelo servidor, não
+  // havia envio a fazer. O que o caso afirma abaixo vale nos dois caminhos — e é ele, e não o
+  // clique, que diz se a tela cumpriu o que promete.
+  const aviso = page.getByRole("alert").filter({ hasText: /A janela de (mensagem livre|24 horas) fechou/ });
+  await Promise.all([
+    // Se o clique sai, é a recusa do servidor que troca o modo. Se ele não sai, é porque a releitura
+    // já trocou: o `catch` é a corrida perdida, e não uma falha engolida — o desfecho afirmado
+    // abaixo é o mesmo, e o prazo curto existe para um clique que não vai acontecer não consumir o
+    // tempo do caso.
+    page.getByRole("button", { name: "Enviar" }).click({ timeout: 5_000 }).catch(() => undefined),
+    expect(aviso).toBeVisible(),
+  ]);
+
+  // O modo trocou, a tela diz por quê — o aviso da troca, ou a recusa do servidor quando é ela quem
+  // chega primeiro —, e o texto continua à vista, com a tela dizendo que o guardou.
+  await expect(page.getByText(/Guardei o que você escreveu/)).toBeVisible();
   await expect(page.getByText(texto)).toBeVisible();
   await expect(page.getByLabel("Mensagem")).toHaveCount(0);
   await expect(page.getByLabel("Template")).toBeVisible();
-  // Nada saiu: a recusa acontece antes do provedor.
+  // Nada saiu: nem a thread ganhou a mensagem, nem o provedor a recebeu.
+  await expect(page.getByRole("listitem").filter({ hasText: texto })).toHaveCount(0);
   expect(await enviadosNoProvedor(request, telefone)).toHaveLength(0);
 
   await devolverAFila(page, id);
