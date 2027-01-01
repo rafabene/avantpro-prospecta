@@ -464,7 +464,7 @@ describe("o vocabulário do playbook", () => {
     // (`faq_estacionamento`, que é exatamente o que a escola não reconhece). O seed é a fonte da lista,
     // e é ele que este teste lê — uma mensagem nova no roteiro sem entrada aqui falha aqui.
     const seed = readFileSync(
-      new URL("../../../api/internal/store/migrations/0012_seed_do_playbook.sql", import.meta.url),
+      new URL("../../../api/internal/store/migrations/0001_esquema_inicial.sql", import.meta.url),
       "utf8",
     );
     const doSeed = [...seed.matchAll(/v_playbook, '([a-z0-9_]+)', \$txt\$/g)].map((m) => m[1]!);

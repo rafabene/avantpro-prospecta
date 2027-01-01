@@ -48,7 +48,7 @@ type Playbook struct {
 	PalavrasChave []string
 	NumerosTeste  []string
 	// TextosDaEscola é o outro lado dos marcadores: o dado que `[ENDEREÇO]`, `[DURAÇÃO]` e os demais
-	// resolvem no envio. É o que a escola escreve sobre si mesma (0011).
+	// resolvem no envio. É o que a escola escreve sobre si mesma.
 	TextosDaEscola []TextoDaEscola
 }
 
@@ -61,7 +61,7 @@ type Playbook struct {
 //   - `Valor` é o que a escola **escreve**, e é o que ela edita. **Vazio é estado válido** — "ainda não
 //     escreveu" — e **não envia**: a mensagem que usa o marcador fica parada em vez de sair com lacuna
 //     (ADR-024, regra 8). Por isso a validação não recusa o vazio: recusá-lo impediria a escola de salvar
-//     um roteiro pela metade, e o seed (0012) não passaria pela própria porta de escrita.
+//     um roteiro pela metade, e o seed não passaria pela própria porta de escrita.
 type TextoDaEscola struct {
 	Marcador string
 	Valor    string
@@ -232,7 +232,7 @@ var marcadoresConhecidos = map[string]bool{
 var marcadorRe = regexp.MustCompile(`\[([A-ZÁÂÃÀÉÊÍÓÔÕÚÇ][^\[\]]*)\]`)
 
 // marcadoresDaEscola é o conjunto **fechado** dos marcadores que a **escola escreve** — os que têm valor na
-// tabela `texto_da_escola` (0011), um por marcador. É **subconjunto** de `marcadoresConhecidos`: aquele é
+// tabela `texto_da_escola`, um por marcador. É **subconjunto** de `marcadoresConhecidos`: aquele é
 // tudo o que o servidor aceita num texto, e este é o que a escola dita sobre si mesma. Ficam de fora, e por
 // quê:
 //
@@ -248,7 +248,7 @@ var marcadorRe = regexp.MustCompile(`\[([A-ZÁÂÃÀÉÊÍÓÔÕÚÇ][^\[\]]*)\]
 // A lista é a **mesma** do `CHECK` da `texto_da_escola`, e é um teste que prova que as duas não divergem
 // (padrão de dados e migrações): esta é a origem, e a migração a espelha. A ordem é a da leitura de quem
 // preenche — identidade, endereço e acesso, operação da aula, o que a escola tem de diferente, e o
-// comercial —, e é a ordem em que o seed (0012) grava os nove.
+// comercial —, e é a ordem em que o seed grava os nove.
 var marcadoresDaEscola = []string{
 	"ESCOLA",
 	"ENDEREÇO",
@@ -523,7 +523,7 @@ func ValidarPlaybook(pb Playbook) []ViolacaoDoPlaybook {
 	//
 	// O **valor vazio passa**: é estado válido — "a escola ainda não escreveu" —, e quem o pune é o envio,
 	// que **cancela** a mensagem que usa o marcador (ADR-024, regra 8). Recusá-lo aqui impediria a escola de
-	// salvar um roteiro pela metade e o próprio seed (0012) não passaria por esta porta.
+	// salvar um roteiro pela metade e o próprio seed não passaria por esta porta.
 	marcadoresVistos := map[string]int{}
 	for i, t := range pb.TextosDaEscola {
 		if !marcadorDaEscola(t.Marcador) {
@@ -550,7 +550,7 @@ func ValidarPlaybook(pb Playbook) []ViolacaoDoPlaybook {
 // edição. O verbo é o da política (`SubstituirPoliticaDeAtendimento`), porque a operação é a mesma:
 // editar é substituir no lugar, o que não veio deixa de existir, e não há rascunho nem publicar. A
 // gravação **cria** a linha quando ela não existe e, quando existe — o caso do banco novo, que já nasce
-// com o playbook do seed (0012) —, **atualiza** a mesma linha: o roteiro da escola é substituído, nunca
+// com o playbook do seed —, **atualiza** a mesma linha: o roteiro da escola é substituído, nunca
 // acumulado.
 //
 // A edição é um **ato auditado** (ADR-024, regra 3): quem mudou entra na trilha na **mesma
@@ -751,7 +751,7 @@ func apagarConteudo(ctx context.Context, tx pgx.Tx, playbookID string) error {
 // LerPlaybook lê o playbook único da escola e o seu conteúdo, na ordem em que o fluxo usa: as
 // perguntas por `ordem` (com as alternativas por `ordem`), os textos por `nome`, os textos da escola por
 // `marcador`, palavras e números como vieram. A leitura **não toma id**: só existe um playbook (ADR-024).
-// Devolve ErrNotFound quando não há linha — o banco novo **nasce** com o playbook do seed (0012), e a
+// Devolve ErrNotFound quando não há linha — o banco novo **nasce** com o playbook do seed, e a
 // ausência é o que sobra quando a linha sai (o `down` da migração, ou a escola sem roteiro).
 func (p *Postgres) LerPlaybook(ctx context.Context) (Playbook, error) {
 	return lerPlaybook(ctx, p.Pool)
