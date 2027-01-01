@@ -9,6 +9,7 @@ describe("menuDe", () => {
       "Usuários",
       "Auditoria",
       "Política de atendimento",
+      "Playbook",
     ]);
   });
 
@@ -56,6 +57,12 @@ describe("alcanca", () => {
     expect(alcanca("admin", SECOES.politica)).toBe(true);
     expect(alcanca("atendente", SECOES.politica)).toBe(false);
     expect(alcanca("professora", SECOES.politica)).toBe(false);
+  });
+
+  it("o playbook também é configuração do admin: quem atende não o edita", () => {
+    expect(alcanca("admin", SECOES.playbook)).toBe(true);
+    expect(alcanca("atendente", SECOES.playbook)).toBe(false);
+    expect(alcanca("professora", SECOES.playbook)).toBe(false);
   });
 
   it("as duas seções da casa apontam para a mesma rota", () => {

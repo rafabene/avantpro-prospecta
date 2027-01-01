@@ -13,6 +13,7 @@ import Usuarios from "./telas/Usuarios";
 import Auditoria from "./telas/Auditoria";
 import Pendencias from "./telas/Pendencias";
 import PoliticaDeAtendimento from "./telas/PoliticaDeAtendimento";
+import Playbook from "./telas/Playbook";
 import { SoPapel } from "./telas/SoPapel";
 import { SECAO_DA_CONVERSA, SECOES, alcanca } from "./telas/navegacao";
 
@@ -119,6 +120,14 @@ const rotas = createBrowserRouter([
                 element: (
                   <SoPapel secao={SECOES.politica}>
                     <PoliticaDeAtendimento />
+                  </SoPapel>
+                ),
+              },
+              {
+                path: SECOES.playbook.caminho,
+                element: (
+                  <SoPapel secao={SECOES.playbook}>
+                    <Playbook />
                   </SoPapel>
                 ),
               },

@@ -1,12 +1,16 @@
 import type {
+  CategoriaDeEnvio,
   CategoriaDeTemplate,
   EstadoDaConversa,
+  FonteDeAlternativas,
+  MarcadorDaEscola,
   Mensagem,
   MidiaDaMensagem,
   OrigemDaMensagem,
   Papel,
   Pendencia,
   StatusDaMensagem,
+  TipoDeResposta,
 } from "../api/client";
 
 /**
@@ -529,3 +533,483 @@ export function posicoesDasFaixas(dias: Record<number, LinhaDeFaixa[]>): { dia: 
   return posicoes;
 }
 
+/**
+ * A seção da tela do **playbook** (#101, ADR-024): o vocabulário do roteiro. Como no resto do
+ * dicionário, o valor cru (`lista_fixa`, `utility`) nunca vai à tela.
+ *
+ * O que a tela do playbook **não** mostra cru não é só enum: são os **nomes de encanamento** — a
+ * chave da pergunta (`q_nome`), a do texto (`faq_estacionamento`) e o marcador do dado da escola
+ * (`ENDEREÇO`). Os três continuam existindo e nenhum pode sumir: o contrato os exige (o `PUT` é do
+ * conjunto), a chave do texto **é** o nome do template no provedor (ADR-025) e o marcador é o que
+ * liga o texto do roteiro ao dado da escola (ADR-024, regra 8). O que muda é o **lugar** deles: eles
+ * descem a "detalhe técnico", e quem a escola lê primeiro é o que ela reconhece — o **quando** a
+ * mensagem sai, **o que** a pergunta fala, **que dado** falta escrever.
+ */
+
+/** Rótulo do tipo de resposta da pergunta (ADR-024, regra 5). A ajuda abaixo explica cada um. */
+export const ROTULO_DO_TIPO_DE_RESPOSTA: Record<TipoDeResposta, string> = {
+  aberta: "Texto livre",
+  fechada: "Opções para escolher",
+};
+
+export const TIPOS_DE_RESPOSTA: TipoDeResposta[] = ["aberta", "fechada"];
+
+/**
+ * Rótulo da fonte das alternativas (ADR-024, regra 5). A lista fixa é **dado**, que a escola edita;
+ * as demais são **derivadas** do próprio sistema, e o rótulo diz isso sem a palavra "sistema" — quem
+ * manda na vaga é a turma, e é a turma que a escola conhece.
+ */
+export const ROTULO_DA_FONTE_DE_ALTERNATIVAS: Record<FonteDeAlternativas, string> = {
+  lista_fixa: "A lista que eu escrevo aqui",
+  turmas: "As turmas com vaga",
+  modalidades: "As modalidades que a escola atende",
+  objecoes: "Os motivos de objeção já registrados",
+};
+
+export const FONTES_DE_ALTERNATIVAS: FonteDeAlternativas[] = ["lista_fixa", "turmas", "modalidades", "objecoes"];
+
+/**
+ * O que cada fonte significa, na frase que a tela mostra **abaixo** da escolha. Só a lista fixa se
+ * edita; nas outras, quem escreve a lista é o sistema, e a frase diz de onde ela sai — para ninguém
+ * procurar onde mexer.
+ */
+export const ONDE_NASCEM_AS_ALTERNATIVAS: Record<FonteDeAlternativas, string> = {
+  lista_fixa: "As opções são suas: escreva abaixo as respostas que vão aparecer para a pessoa.",
+  turmas: "As opções vêm das turmas com vaga, e não se editam aqui: quem manda na vaga é a turma.",
+  modalidades:
+    "As opções vêm das modalidades que a escola atende, e não se editam aqui: quem manda é o cadastro de turmas.",
+  objecoes:
+    "As opções vêm dos motivos de objeção já registrados, e não se editam aqui: quem os registra é o atendimento.",
+};
+
+/**
+ * Rótulo da **categoria de envio** do playbook (ADR-024, regra 7), que decide custo e risco no
+ * provedor. O rótulo é o que a escola reconhece no dia a dia — "só dentro da conversa", "oferta" —, e
+ * não o nome que a Meta dá à categoria. Não confundir com `ROTULO_DA_CATEGORIA`, que é a categoria do
+ * **template** do catálogo (`utilidade`, `marketing`, `autenticacao`): são enums diferentes, com
+ * nomes parecidos.
+ */
+export const ROTULO_DA_CATEGORIA_DE_ENVIO: Record<CategoriaDeEnvio, string> = {
+  service: "Só dentro da conversa",
+  utility: "Aviso que pode chegar depois",
+  marketing: "Oferta",
+};
+
+export const CATEGORIAS_DE_ENVIO: CategoriaDeEnvio[] = ["service", "utility", "marketing"];
+
+/** A ajuda de cada categoria: a consequência dela, na língua da escola. */
+export const O_QUE_A_CATEGORIA_SIGNIFICA: Record<CategoriaDeEnvio, string> = {
+  service:
+    "Sai só se a pessoa escreveu para a escola nas últimas 24 horas. Não tem custo nem precisa de aprovação.",
+  utility:
+    "Pode chegar mesmo sem conversa aberta — o lembrete da aula é assim. O WhatsApp precisa aprovar um modelo com este texto, e a aprovação tem custo.",
+  marketing:
+    "Oferta ou promoção. Também precisa de modelo aprovado, e só chega a quem aceitou receber ofertas.",
+};
+
+/**
+ * O que acontece com o envio, dada a categoria que a tela **está editando** e o que o canal respondeu
+ * (`template_aprovado`). É o **selo** da mensagem: a escola não precisa saber o que é `utility`, mas
+ * precisa saber se a mensagem sai — e, quando não sai, por quê.
+ */
+export function oQueAconteceNoEnvio(categoria: CategoriaDeEnvio, aprovado: boolean): string {
+  switch (categoria) {
+    case "service":
+      return "Sai dentro da conversa — nas 24 horas seguintes à última mensagem da pessoa.";
+    case "utility":
+    case "marketing":
+      return aprovado
+        ? "Sai sempre: o WhatsApp já aprovou o modelo."
+        : "Fora da conversa ela ainda não sai: o WhatsApp não aprovou o modelo.";
+  }
+}
+
+/** O título e o gatilho de cada texto do roteiro, e em que momento do atendimento ele aparece. */
+export type RotuloDaMensagem = {
+  /** O título curto: o que a mensagem é, na palavra da escola. */
+  titulo: string;
+  /** **Quando** ela sai — o gatilho do roteiro, em uma linha (`negocio/roteiros.md`). */
+  quando: string;
+  /** O momento do atendimento: é por ele que a tela agrupa as mensagens. */
+  grupo: string;
+};
+
+/**
+ * O vocabulário dos textos do roteiro, pela chave que o servidor guarda (`boas_vindas`,
+ * `lembrete_d_menos_1`). É o mesmo movimento de `ROTULO_DA_ACAO`: chave estável que o produto
+ * conhece, rótulo que a escola lê.
+ *
+ * Duas decisões declaradas:
+ *
+ * - o **título** vem daqui e o **gatilho** vem de `negocio/roteiros.md`, que é a fonte — este mapa é
+ *   um **espelho** dela, e a dívida é a mesma que a tela já paga em `ROTULO_DA_ACAO`: mensagem nova no
+ *   roteiro sem entrada aqui aparece pelo próprio nome. O teste `dicionario.test.ts` trava o espelho
+ *   contra o seed, e é ele que impede a divergência silenciosa;
+ * - o **gatilho não é campo do modelo**. Ele diz quando a mensagem sai, é o que a escola usa para
+ *   reconhecê-la, e hoje vive só na documentação do produto — a lacuna está no relatório da #101.
+ */
+export const MENSAGENS_DO_ROTEIRO: Record<string, RotuloDaMensagem> = {
+  boas_vindas: {
+    titulo: "Boas-vindas",
+    quando: "Primeira mensagem da pessoa, por palavra-chave ou por anúncio.",
+    grupo: "Entrada",
+  },
+  boas_vindas_reels: {
+    titulo: "Boas-vindas de quem veio do Reels",
+    quando: "Primeira mensagem vinda de campanha de Reels.",
+    grupo: "Entrada",
+  },
+  fora_do_horario: {
+    titulo: "Aviso de fora do horário",
+    quando: "Linha anexada à primeira resposta, fora do expediente.",
+    grupo: "Entrada",
+  },
+  aviso_horario_aluno: {
+    titulo: "Aviso de horário para quem já é aluno",
+    quando: "Aluno ou ex-aluno escreve fora do expediente.",
+    grupo: "Entrada",
+  },
+  retomada_experimental: {
+    titulo: "Retomada de quem já fez aula",
+    quando: "Contato já fez aula experimental antes. Não ganha segunda aula gratuita.",
+    grupo: "Entrada",
+  },
+  confirmacao: {
+    titulo: "Confirmação para o responsável",
+    quando: "A pessoa escolhe o horário e a vaga é reservada. Aula de criança, dita a quem responde por ela.",
+    grupo: "Agendamento",
+  },
+  localizacao_agendamento: {
+    titulo: "Endereço, logo depois da confirmação",
+    quando: "No mesmo minuto da confirmação, para a pessoa tocar no mapa.",
+    grupo: "Agendamento",
+  },
+  lembrete_d_menos_1: {
+    titulo: "Lembrete da véspera",
+    quando: "Véspera da aula, às 18h.",
+    grupo: "Agendamento",
+  },
+  lembrete_d_0: {
+    titulo: "Lembrete do dia da aula",
+    quando: "2 horas antes do início da aula, com piso às 8h da manhã.",
+    grupo: "Agendamento",
+  },
+  reagendamento_apos_falta: {
+    titulo: "Convite para remarcar depois da falta",
+    quando: "48 horas depois de a equipe marcar a falta. Sai uma vez só.",
+    grupo: "Agendamento",
+  },
+  confirmacao_template: {
+    titulo: "Confirmação fora da conversa",
+    quando: "A aula é agendada sem a pessoa ter escrito para a escola agora.",
+    grupo: "Agendamento",
+  },
+  reagendamento_template: {
+    titulo: "Convite para remarcar fora da conversa",
+    quando: "A falta é reofertada sem conversa aberta.",
+    grupo: "Agendamento",
+  },
+  confirmacao_teen: {
+    titulo: "Confirmação para adolescentes e adultos",
+    quando: "A mesma escolha, quando quem vai dançar tem 12 anos ou mais.",
+    grupo: "Agendamento",
+  },
+  pos_aula: {
+    titulo: "Agradecimento depois da aula",
+    quando: "2 horas depois da aula, se a conversa ainda estiver aberta.",
+    grupo: "Depois da aula",
+  },
+  fechamento_gentil: {
+    titulo: "Encerramento gentil",
+    quando: "A pessoa sinaliza que a conversa acabou — “ok”, “obrigada”.",
+    grupo: "Depois da aula",
+  },
+  reencaminhar: {
+    titulo: "Assunto que a professora responde",
+    quando: "Primeira mensagem fora do roteiro, que as dúvidas abaixo não cobrem.",
+    grupo: "Fora do roteiro",
+  },
+  escalonamento: {
+    titulo: "Passagem para a equipe",
+    quando: "Segunda mensagem fora do roteiro, pedido de humano ou assunto sensível.",
+    grupo: "Fora do roteiro",
+  },
+  retomada: {
+    titulo: "Retomada da conversa parada",
+    quando: "22 horas sem resposta, no meio da qualificação.",
+    grupo: "Fora do roteiro",
+  },
+  faixa_inexistente: {
+    titulo: "Sem turma para essa idade",
+    quando: "Não existe turma para a idade ou a modalidade.",
+    grupo: "Fora do roteiro",
+  },
+  sem_vaga: {
+    titulo: "Turmas completas",
+    quando: "Nenhuma turma compatível tem vaga.",
+    grupo: "Fora do roteiro",
+  },
+  abaixo_da_idade_minima: {
+    titulo: "Criança abaixo da idade mínima",
+    quando: "A idade informada é menor que a idade mínima do cadastro.",
+    grupo: "Fora do roteiro",
+  },
+  faq_duracao: {
+    titulo: "Dúvida: quanto dura a aula",
+    quando: "A pessoa pergunta a duração.",
+    grupo: "Dúvidas frequentes",
+  },
+  faq_vestimenta: {
+    titulo: "Dúvida: o que vestir",
+    quando: "A pessoa pergunta o que levar para a primeira aula.",
+    grupo: "Dúvidas frequentes",
+  },
+  faq_estacionamento: {
+    titulo: "Dúvida: estacionamento e acesso",
+    quando: "A pessoa pergunta onde estacionar ou como entrar.",
+    grupo: "Dúvidas frequentes",
+  },
+  faq_pagamento: {
+    titulo: "Dúvida: formas de pagamento",
+    quando: "A pessoa pergunta como se paga.",
+    grupo: "Dúvidas frequentes",
+  },
+  preco: {
+    titulo: "Dúvida: preço",
+    quando: "A pessoa pergunta o valor durante a qualificação.",
+    grupo: "Dúvidas frequentes",
+  },
+  localizacao: {
+    titulo: "Dúvida: onde fica a escola",
+    quando: "A pessoa pergunta o endereço.",
+    grupo: "Dúvidas frequentes",
+  },
+  pergunta_objecao: {
+    titulo: "Pergunta o que pesou",
+    quando: "A pessoa indica que não vai fechar — inclusive “vou pensar”.",
+    grupo: "Retomada e objeções",
+  },
+  followup_24h: {
+    titulo: "Retorno no dia seguinte",
+    quando: "20 horas depois da última mensagem da pessoa, com a conversa aberta.",
+    grupo: "Retomada e objeções",
+  },
+  objecao_preco: {
+    titulo: "Objeção: preço — responsável",
+    quando: "A pessoa diz que o valor pesou.",
+    grupo: "Retomada e objeções",
+  },
+  objecao_horario: {
+    titulo: "Objeção: horário",
+    quando: "A pessoa diz que o horário não serve.",
+    grupo: "Retomada e objeções",
+  },
+  objecao_timidez: {
+    titulo: "Objeção: timidez — responsável",
+    quando: "A criança está com receio da ideia.",
+    grupo: "Retomada e objeções",
+  },
+  objecao_transporte: {
+    titulo: "Objeção: distância",
+    quando: "A distância até a escola pesou.",
+    grupo: "Retomada e objeções",
+  },
+  followup_valor: {
+    titulo: "O que a escola tem de diferente",
+    quando: "4 dias depois de a conversa ser encerrada sem matrícula.",
+    grupo: "Retomada e objeções",
+  },
+  followup_7d: {
+    titulo: "Último convite",
+    quando: "7 dias depois de a conversa ser encerrada sem matrícula.",
+    grupo: "Retomada e objeções",
+  },
+  objecao_timidez_teen: {
+    titulo: "Objeção: timidez — adolescentes e adultos",
+    quando: "Quem vai fazer a aula está com receio, e tem 12 anos ou mais.",
+    grupo: "Retomada e objeções",
+  },
+  objecao_preco_teen: {
+    titulo: "Objeção: preço — adolescentes e adultos",
+    quando: "Quem tem 12 anos ou mais falou do valor. Menor de 18: quem decide é o responsável.",
+    grupo: "Retomada e objeções",
+  },
+  aniversario: {
+    titulo: "Parabéns de aniversário",
+    quando: "No aniversário de quem ainda não tem a idade mínima.",
+    grupo: "Datas especiais",
+  },
+  opt_out_total: {
+    titulo: "Confirmação de descadastro",
+    quando: "A pessoa escreve SAIR, PARAR ou CANCELAR.",
+    grupo: "Descadastro",
+  },
+  opt_out_marketing: {
+    titulo: "Sem ofertas, mantendo os lembretes",
+    quando: "A pessoa escreve SEM OFERTAS ou NÃO QUERO OFERTAS.",
+    grupo: "Descadastro",
+  },
+  card_planos: {
+    titulo: "Card de planos",
+    quando: "A família pede os planos e a equipe envia. O bot nunca envia valores.",
+    grupo: "A equipe envia",
+  },
+  nao_aprovada: {
+    titulo: "Avaliação de adaptação: não apta",
+    quando: "A equipe registra que a criança ainda não está pronta para a turma.",
+    grupo: "A equipe envia",
+  },
+  retorno_6_meses: {
+    titulo: "Retorno depois dos meses combinados",
+    quando: "Chega a data combinada de tentar de novo. Sai sempre fora da conversa.",
+    grupo: "A equipe envia",
+  },
+};
+
+/** A ordem dos grupos na tela é a do atendimento: da entrada à equipe. */
+export const GRUPOS_DE_MENSAGENS: string[] = [
+  "Entrada",
+  "Agendamento",
+  "Depois da aula",
+  "Fora do roteiro",
+  "Dúvidas frequentes",
+  "Retomada e objeções",
+  "Datas especiais",
+  "Descadastro",
+  "A equipe envia",
+];
+
+/** O grupo de quem o produto ainda não conhece: mensagem criada pela escola, ou nova no roteiro. */
+export const GRUPO_DAS_DESCONHECIDAS = "Outras mensagens";
+
+/** rotuloDaMensagem é o título do texto do roteiro; sem entrada, cai na própria chave, como a ação. */
+export function rotuloDaMensagem(nome: string): string {
+  return MENSAGENS_DO_ROTEIRO[nome]?.titulo ?? nome;
+}
+
+/** quandoSai é o gatilho do texto, em uma linha; sem entrada, a tela não inventa um. */
+export function quandoSai(nome: string): string {
+  return MENSAGENS_DO_ROTEIRO[nome]?.quando ?? "";
+}
+
+/** grupoDaMensagem é o momento do atendimento em que o texto aparece na tela. */
+export function grupoDaMensagem(nome: string): string {
+  return MENSAGENS_DO_ROTEIRO[nome]?.grupo ?? GRUPO_DAS_DESCONHECIDAS;
+}
+
+/** Um dado da escola como a **escola** o reconhece: o que ela escreve ali, e para que serve. */
+export type EntradaDoTextoDaEscola = {
+  /** A pergunta que a escola entende — e o rótulo do campo. Onde o roteiro diz `[MARCADOR]`. */
+  pergunta: string;
+  /** A linha de ajuda: o que entra, e o que a mensagem faz com isso. */
+  ajuda: string;
+  /** O exemplo do campo vazio: ensina sem inventar o dado da escola. */
+  exemplo: string;
+  /** Como o texto é citado no aviso de pendência — "falta **o endereço**". */
+  assunto: string;
+  /** O bloco em que ele aparece: identidade, acesso, aula, diferencial, valores. */
+  grupo: string;
+};
+
+/**
+ * O vocabulário dos **textos da escola**, pelo marcador do contrato. O marcador é do produto e não se
+ * edita (ADR-024, regra 8); o que a escola lê é uma **pergunta**, e a pergunta vem daqui.
+ *
+ * A ordem dos grupos é a da leitura de quem preenche, como a do seed: a identidade, o endereço e o
+ * acesso, a operação da aula, o que a escola tem de diferente, e o comercial.
+ */
+export const TEXTOS_DA_ESCOLA: Record<MarcadorDaEscola, EntradaDoTextoDaEscola> = {
+  ESCOLA: {
+    pergunta: "Qual o nome da escola, como ele aparece nas mensagens?",
+    ajuda: "É o nome que a família lê no meio das mensagens. Escreva como ele deve soar na frase.",
+    exemplo: "Escola Piloto de Dança",
+    assunto: "o nome da escola",
+    grupo: "Identidade",
+  },
+  ENDEREÇO: {
+    pergunta: "Qual o endereço da escola?",
+    ajuda: "Rua, número, bairro e cidade — como você diria no WhatsApp.",
+    exemplo: "Rua das Acácias, 120 — Jardim Europa, São Paulo",
+    assunto: "o endereço",
+    grupo: "Endereço e acesso",
+  },
+  "COMO CHEGAR / PORTARIA": {
+    pergunta: "Como a família chega e entra na escola?",
+    ajuda: "O que ajuda a achar a porta: a referência da rua, o interfone, o que a portaria pede.",
+    exemplo: "Ficamos ao lado da padaria; no interfone, digite 12.",
+    assunto: "como chegar e entrar",
+    grupo: "Endereço e acesso",
+  },
+  "INFORMAÇÃO DE ESTACIONAMENTO": {
+    pergunta: "Onde dá para estacionar?",
+    ajuda: "O que existe perto: estacionamento próprio, conveniado, vaga na rua.",
+    exemplo: "Temos convênio com o estacionamento da esquina.",
+    assunto: "o estacionamento",
+    grupo: "Endereço e acesso",
+  },
+  DURAÇÃO: {
+    pergunta: "Quanto dura cada aula?",
+    ajuda: "Vale para a aula experimental também: ela dura o mesmo que uma aula normal.",
+    exemplo: "50 minutos",
+    assunto: "a duração da aula",
+    grupo: "A aula",
+  },
+  "ORIENTAÇÃO DE VESTIMENTA PARA A PRIMEIRA AULA": {
+    pergunta: "O que a criança veste na primeira aula?",
+    ajuda: "A primeira aula não exige uniforme: diga o que serve e o que ela deve trazer.",
+    exemplo: "Venha com roupa confortável e meia; a sapatilha fica para depois.",
+    assunto: "a roupa da primeira aula",
+    grupo: "A aula",
+  },
+  DIFERENCIAL: {
+    pergunta: "O que a sua escola tem de diferente?",
+    ajuda:
+      "Turma pequena, professora com formação, apresentação no fim do ano. Nunca invente prova social nem escassez.",
+    exemplo: "Turmas de no máximo 12 alunas, com apresentação no fim do ano.",
+    assunto: "o diferencial da escola",
+    grupo: "O que nos diferencia",
+  },
+  "FORMAS DE PAGAMENTO": {
+    pergunta: "Quais formas de pagamento vocês aceitam?",
+    ajuda: "Só as formas. Valor e condição são apresentados na aula experimental, com o plano da turma.",
+    exemplo: "Pix, cartão de crédito e boleto",
+    assunto: "as formas de pagamento",
+    grupo: "Valores",
+  },
+  "FAIXA DE PREÇO": {
+    pergunta: "Entre quanto e quanto fica a mensalidade?",
+    ajuda:
+      "Só a faixa — o valor fechado nunca é dito pelo bot, e é apresentado na aula. Ex.: “de 300 a 450 reais por mês”.",
+    exemplo: "de 300 a 450 reais por mês",
+    assunto: "a faixa de preço",
+    grupo: "Valores",
+  },
+};
+
+/** A ordem dos blocos dos textos da escola na tela: a da leitura de quem preenche. */
+export const GRUPOS_DE_TEXTO_DA_ESCOLA: string[] = [
+  "Identidade",
+  "Endereço e acesso",
+  "A aula",
+  "O que nos diferencia",
+  "Valores",
+];
+
+/**
+ * assuntoDoMarcador é como o dado entra na frase de pendência: "falta **o endereço**". Recebe texto
+ * porque o marcador vem do **texto do roteiro**, e um marcador que o produto não conhece (o servidor o
+ * recusaria) ainda tem de caber numa frase.
+ */
+export function assuntoDoMarcador(marcador: string): string {
+  return textoDaEscolaDoMarcador(marcador)?.assunto ?? `o texto de [${marcador}]`;
+}
+
+/** A entrada do dicionário para um marcador; `undefined` para um que o produto não tem. */
+export function textoDaEscolaDoMarcador(marcador: string): EntradaDoTextoDaEscola | undefined {
+  return (TEXTOS_DA_ESCOLA as Record<string, EntradaDoTextoDaEscola | undefined>)[marcador];
+}
+
+/** A pergunta da escola para o marcador; sem entrada, cai no próprio marcador. */
+export function perguntaDoMarcador(marcador: string): string {
+  return textoDaEscolaDoMarcador(marcador)?.pergunta ?? marcador;
+}

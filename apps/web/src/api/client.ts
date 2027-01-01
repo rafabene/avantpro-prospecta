@@ -370,6 +370,53 @@ export async function salvarPoliticaDeAtendimento(
   return { ok: true as const, politica: resposta.data };
 }
 
+/**
+ * O roteiro da escola como dado (ADR-024), editado no lugar pela tela do Playbook (#101). A leitura é
+ * **única** — não há id —, e a escrita é o `PUT` do conjunto: a tela edita o playbook inteiro e o
+ * envia de uma vez. `404` é estado, e não falha: a escola nunca o configurou.
+ */
+export type Playbook = components["schemas"]["Playbook"];
+/** Uma pergunta de qualificação na sua posição do fluxo linear (ADR-024, regra 4). */
+export type PerguntaDoPlaybook = components["schemas"]["Pergunta"];
+/** Uma alternativa da pergunta fechada de **lista fixa**; o `escolha_id` é a chave do fluxo. */
+export type AlternativaDaPergunta = components["schemas"]["OpcaoPergunta"];
+/** Um texto do playbook com a categoria de envio (ADR-024, regra 7). */
+export type MensagemDoPlaybook = components["schemas"]["MensagemDoPlaybook"];
+/** Um dado da escola endereçado pelo marcador que um texto usa (ADR-024, regra 8). */
+export type TextoDaEscola = components["schemas"]["TextoDaEscola"];
+/** O tipo de resposta da pergunta (ADR-024, regra 5). A fechada traz alternativas, a aberta não. */
+export type TipoDeResposta = PerguntaDoPlaybook["tipo_resposta"];
+/** De onde vêm as alternativas da pergunta fechada: a lista fixa (editável) ou um derivado do sistema. */
+export type FonteDeAlternativas = NonNullable<PerguntaDoPlaybook["fonte_alternativas"]>;
+/** A categoria do envio, que decide custo e risco no provedor (ADR-024, regra 7). */
+export type CategoriaDeEnvio = components["schemas"]["CategoriaDoEnvio"];
+/** Um marcador do conjunto **fechado** que a escola escreve — vocabulário do produto, ela não o edita. */
+export type MarcadorDaEscola = TextoDaEscola["marcador"];
+
+/**
+ * lerPlaybook lê o playbook da escola. O `404` chega como `ErroDaApi` de código `NOT_FOUND`, e é a
+ * tela que o traduz em "configure o playbook": não existe roteiro, e não é falha.
+ */
+export async function lerPlaybook(): Promise<Playbook> {
+  return ler(() => api.GET("/api/v1/playbook"));
+}
+
+/**
+ * salvarPlaybook substitui o playbook inteiro — o `PUT` do conjunto, e não edições por item. A falha
+ * traz o `detail` e os `campos`: o `422` do roteiro inválido diz qual parte e qual campo
+ * (`mensagens[0].categoria`, `perguntas[2].alternativas[1].escolha_id`) e por quê.
+ */
+export async function salvarPlaybook(playbook: Playbook): Promise<{ ok: true; playbook: Playbook } | Falha> {
+  const resposta = await pedir(() => api.PUT("/api/v1/playbook", { body: playbook }));
+  if (!resposta) {
+    return falhaSemResposta();
+  }
+  if (!resposta.response.ok || !resposta.data) {
+    return falhaDe(resposta.error);
+  }
+  return { ok: true as const, playbook: resposta.data };
+}
+
 /** Uma conversa da inbox, como a lista a devolve: o contato e a posse vêm resolvidos. */
 export type Conversa = components["schemas"]["Conversa"];
 /** Os quatro estados da conversa (ADR-005). */
