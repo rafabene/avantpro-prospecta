@@ -277,9 +277,17 @@ func TestHorarioESLANoPlaybookMigracaoSobeReaplicaEDesce(t *testing.T) {
 		t.Fatalf("o up repetido não podia duplicar as faixas, veio %d", veio)
 	}
 
-	// O `down` devolve as tabelas antigas **com o dado**: as dez faixas e os 20 min voltam.
-	if err := Aplicar(ctx, dsn, Migracoes(), "down"); err != nil {
-		t.Fatalf("down: %v", err)
+	// O `down` devolve as tabelas antigas **com o dado**: as dez faixas e os 20 min voltam. Ele reverte
+	// **uma** migração por vez, a última aplicada; as que vierem depois da 0013 (hoje, a 0015 dos
+	// marcadores) saem antes, e o laço para quando a `horario_atendimento` volta. É o que mantém o teste
+	// alheio ao número de migrações — foi o que a 0011, e agora a 0015, quebraram nele.
+	for i := 0; !existsTable(t, ctx, dsn, "horario_atendimento"); i++ {
+		if i > 10 {
+			t.Fatal("o `down` não chegou à 0013")
+		}
+		if err := Aplicar(ctx, dsn, Migracoes(), "down"); err != nil {
+			t.Fatalf("down %d: %v", i+1, err)
+		}
 	}
 	for _, tabela := range []string{"horario_atendimento", "politica_atendimento"} {
 		if !existsTable(t, ctx, dsn, tabela) {

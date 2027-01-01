@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // playbookDeTeste é um playbook completo e válido no formato da ADR-024: a configuração, uma pergunta
@@ -210,7 +212,7 @@ func TestSeedDoPlaybookSobeComOBancoNovo(t *testing.T) {
 		t.Errorf("números de teste: o seed não implica nenhum, veio %v", pb.NumerosTeste)
 	}
 
-	// Os textos da escola: os doze marcadores, um por vez, e **todos com o valor vazio** — o dado é da
+	// Os textos da escola: os nove marcadores, um por vez, e **todos com o valor vazio** — o dado é da
 	// escola e não o temos. Vazio é o que mantém a mensagem que usa o marcador parada (ADR-024, regra 8), e
 	// é por isso que o seed não inventa endereço nem duração.
 	if len(pb.TextosDaEscola) != len(marcadoresDaEscola) {
@@ -292,7 +294,7 @@ func TestSeedDoPlaybookSobeReaplicaEDesce(t *testing.T) {
 	if err := Aplicar(ctx, dsn, Migracoes(), "up"); err != nil {
 		t.Fatalf("reaplicar: %v", err)
 	}
-	contagens := map[string]int{"pergunta": 4, "opcao_pergunta": 2, "mensagem_playbook": 43, "palavra_chave": 2, "texto_da_escola": 12}
+	contagens := map[string]int{"pergunta": 4, "opcao_pergunta": 2, "mensagem_playbook": 43, "palavra_chave": 2, "texto_da_escola": 9}
 	for tabela, quero := range contagens {
 		if veio := contar(t, ctx, db, tabela); veio != quero {
 			t.Errorf("depois de reaplicar, %s: esperava %d, veio %d", tabela, quero, veio)
@@ -428,6 +430,139 @@ func marcadoresDoCheck(t *testing.T, ctx context.Context, db *Postgres) []string
 		marcadores = append(marcadores, achado[1])
 	}
 	return marcadores
+}
+
+// A `0015` consolida os marcadores: o valor do nome longo **migra** para o curto quando o curto está
+// vazio, a linha do removido sai, e o texto que o seed gravou com o marcador antigo fica na forma nova.
+// O teste prova os **dois** lados de cada par — o curto já escrito é preservado, e o longo o preenche
+// quando o curto está vazio —, e fecha o ciclo `up → down → up` com o `down` no meio.
+func TestMarcadoresConsolidadosMoveODadoECicla(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	dsn := startPostgres(t)
+
+	if err := Aplicar(ctx, dsn, Migracoes(), "up"); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	db, err := Connect(ctx, dsn)
+	if err != nil {
+		t.Fatalf("conectar: %v", err)
+	}
+	t.Cleanup(db.Close)
+
+	// Depois do `up`, o texto do seed já está consolidado e as três linhas saíram.
+	if texto := textoDaMensagem(t, ctx, db, "nao_aprovada"); strings.Contains(texto, "SUGESTÃO DE ATIVIDADE") ||
+		strings.Contains(texto, "Nesse meio tempo") {
+		t.Errorf("a nao_aprovada não podia mais citar a sugestão: %q", texto)
+	}
+	if texto := textoDaMensagem(t, ctx, db, "followup_valor"); !strings.Contains(texto, "[DIFERENCIAL]") ||
+		strings.Contains(texto, "[DIFERENCIAL DA ESCOLA]") {
+		t.Errorf("o followup_valor deveria usar o marcador curto: %q", texto)
+	}
+	if texto := textoDaMensagem(t, ctx, db, "faq_estacionamento"); !strings.Contains(texto, "[INFORMAÇÃO DE ESTACIONAMENTO]") ||
+		strings.Contains(texto, "E ACESSO") {
+		t.Errorf("o faq_estacionamento deveria usar o marcador curto: %q", texto)
+	}
+	if linhas := contar(t, ctx, db, "texto_da_escola"); linhas != len(marcadoresDaEscola) {
+		t.Fatalf("o up deveria deixar %d textos da escola, veio %d", len(marcadoresDaEscola), linhas)
+	}
+	for _, marcador := range marcadoresRemovidos {
+		if existeMarcadorDaEscola(t, ctx, db, marcador) {
+			t.Errorf("a linha de %q deveria ter saído com o `up`", marcador)
+		}
+	}
+
+	// O `down` devolve a forma da `0012` — as doze linhas e a oração da sugestão —, que é o ponto de
+	// partida para o `up` de novo provar a migração do valor.
+	if err := Aplicar(ctx, dsn, Migracoes(), "down"); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	if linhas := contar(t, ctx, db, "texto_da_escola"); linhas != 12 {
+		t.Fatalf("o down deveria restaurar os doze textos da escola, veio %d", linhas)
+	}
+	if texto := textoDaMensagem(t, ctx, db, "nao_aprovada"); !strings.Contains(texto, "[SUGESTÃO DE ATIVIDADE]") {
+		t.Errorf("o down deveria devolver a oração da sugestão: %q", texto)
+	}
+
+	// A escola escreve nos dois nomes do par: no curto (a palavra é dela, e o longo não a sobrescreve) e
+	// só no longo (o valor precisa migrar para o curto).
+	for marcador, valor := range map[string]string{
+		"DIFERENCIAL":                           "Turmas pequenas, o diferencial da escola",
+		"DIFERENCIAL DA ESCOLA":                 "este valor não pode sobrepor o do curto",
+		"INFORMAÇÃO DE ESTACIONAMENTO E ACESSO": "Vaga na rua em frente, entrada pela lateral",
+	} {
+		if _, err := db.Pool.Exec(ctx,
+			`update texto_da_escola set valor = $1 where marcador = $2`, valor, marcador); err != nil {
+			t.Fatalf("escrever o valor de %s: %v", marcador, err)
+		}
+	}
+
+	// O `up` de novo: o valor do longo migra para o curto vazio, e o curto já escrito fica como está.
+	if err := Aplicar(ctx, dsn, Migracoes(), "up"); err != nil {
+		t.Fatalf("up de novo: %v", err)
+	}
+	if linhas := contar(t, ctx, db, "texto_da_escola"); linhas != len(marcadoresDaEscola) {
+		t.Fatalf("depois do up, esperava %d textos da escola, veio %d", len(marcadoresDaEscola), linhas)
+	}
+	if valor, existe := lerTextoDaEscola(t, ctx, db, "DIFERENCIAL"); !existe || valor != "Turmas pequenas, o diferencial da escola" {
+		t.Errorf("o curto já escrito deveria ficar como estava: veio %q (existe=%v)", valor, existe)
+	}
+	if valor, existe := lerTextoDaEscola(t, ctx, db, "INFORMAÇÃO DE ESTACIONAMENTO"); !existe || valor != "Vaga na rua em frente, entrada pela lateral" {
+		t.Errorf("o valor do longo deveria migrar para o curto: veio %q (existe=%v)", valor, existe)
+	}
+
+	// O ciclo fecha: o `down` devolve as três linhas e o `up` reaplica sem sobra nem falta.
+	if err := Aplicar(ctx, dsn, Migracoes(), "down"); err != nil {
+		t.Fatalf("segundo down: %v", err)
+	}
+	if err := Aplicar(ctx, dsn, Migracoes(), "up"); err != nil {
+		t.Fatalf("segundo up: %v", err)
+	}
+	if linhas := contar(t, ctx, db, "texto_da_escola"); linhas != len(marcadoresDaEscola) {
+		t.Fatalf("o ciclo deveria terminar com %d textos da escola, veio %d", len(marcadoresDaEscola), linhas)
+	}
+}
+
+// marcadoresRemovidos são os que a `0015` tira do conjunto fechado — os dois nomes longos, que migram
+// para o curto, e a sugestão, que deixa o produto com a `nao_aprovada`.
+var marcadoresRemovidos = []string{
+	"DIFERENCIAL DA ESCOLA",
+	"INFORMAÇÃO DE ESTACIONAMENTO E ACESSO",
+	"SUGESTÃO DE ATIVIDADE",
+}
+
+func textoDaMensagem(t *testing.T, ctx context.Context, db *Postgres, nome string) string {
+	t.Helper()
+	var texto string
+	if err := db.Pool.QueryRow(ctx,
+		`select texto from mensagem_playbook where nome = $1`, nome).Scan(&texto); err != nil {
+		t.Fatalf("ler o texto de %s: %v", nome, err)
+	}
+	return texto
+}
+
+func lerTextoDaEscola(t *testing.T, ctx context.Context, db *Postgres, marcador string) (string, bool) {
+	t.Helper()
+	var valor string
+	err := db.Pool.QueryRow(ctx,
+		`select valor from texto_da_escola where marcador = $1`, marcador).Scan(&valor)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false
+	}
+	if err != nil {
+		t.Fatalf("ler o texto da escola %q: %v", marcador, err)
+	}
+	return valor, true
+}
+
+func existeMarcadorDaEscola(t *testing.T, ctx context.Context, db *Postgres, marcador string) bool {
+	t.Helper()
+	var existe bool
+	if err := db.Pool.QueryRow(ctx,
+		`select exists (select 1 from texto_da_escola where marcador = $1)`, marcador).Scan(&existe); err != nil {
+		t.Fatalf("consultar o marcador %q: %v", marcador, err)
+	}
+	return existe
 }
 
 // O playbook é **uma linha só** (ADR-024, regra 2): gravar duas vezes — a criação e a edição — não
