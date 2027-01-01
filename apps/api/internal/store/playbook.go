@@ -193,11 +193,10 @@ func NormalizarPalavraChave(palavra string) string {
 // O cabeçalho de `roteiros.md` lista um **subconjunto** (ESCOLA, NOME, IDADE, MODALIDADE,
 // DIAS E HORÁRIOS, ENDEREÇO, DATA E HORA, FAIXA DE PREÇO, PLANO, PROFESSORA, DIFERENCIAL,
 // COMO CHEGAR / PORTARIA, NOME DO ALUNO); os textos usam outros a mais — DURAÇÃO, DIA, HORÁRIO,
-// TURMA, MÊS, ATENDENTE, FORMAS DE PAGAMENTO, ... —, e nomes quase iguais para o mesmo dado
-// (`[DIFERENCIAL]`/`[DIFERENCIAL DA ESCOLA]`, `[INFORMAÇÃO DE ESTACIONAMENTO]`/`... E ACESSO`). A
-// divergência entre o cabeçalho e os textos é decisão de **produto** em aberto (#97): o conjunto
-// abaixo é a **união** dos dois, o que o servidor aceita hoje. O marcador base aceita o índice da
-// repetição (`[PLANO 2]`, `[DIA E HORÁRIO 1]`), porque o número é da ocorrência, não do marcador.
+// TURMA, MÊS, ATENDENTE, FORMAS DE PAGAMENTO, ... A divergência entre o cabeçalho e os textos é
+// decisão de **produto** em aberto (#97): o conjunto abaixo é a **união** dos dois, o que o
+// servidor aceita hoje. O marcador base aceita o índice da repetição (`[PLANO 2]`,
+// `[DIA E HORÁRIO 1]`), porque o número é da ocorrência, não do marcador.
 var marcadoresConhecidos = map[string]bool{
 	"ESCOLA":                 true,
 	"NOME":                   true,
@@ -221,13 +220,10 @@ var marcadoresConhecidos = map[string]bool{
 	"PROFESSORA":             true,
 	"TURMA":                  true,
 	"DIFERENCIAL":            true,
-	"DIFERENCIAL DA ESCOLA":  true,
 	"MÊS":                    true,
 	"ATENDENTE":              true,
 	"ORIENTAÇÃO DE VESTIMENTA PARA A PRIMEIRA AULA": true,
 	"INFORMAÇÃO DE ESTACIONAMENTO":                  true,
-	"INFORMAÇÃO DE ESTACIONAMENTO E ACESSO":         true,
-	"SUGESTÃO DE ATIVIDADE":                         true,
 }
 
 // marcadorRe reconhece um marcador: `[` + inicial maiúscula + o resto, sem colchete. A inicial
@@ -252,22 +248,15 @@ var marcadorRe = regexp.MustCompile(`\[([A-ZÁÂÃÀÉÊÍÓÔÕÚÇ][^\[\]]*)\]
 // A lista é a **mesma** do `CHECK` da `texto_da_escola`, e é um teste que prova que as duas não divergem
 // (padrão de dados e migrações): esta é a origem, e a migração a espelha. A ordem é a da leitura de quem
 // preenche — identidade, endereço e acesso, operação da aula, o que a escola tem de diferente, e o
-// comercial —, e é a ordem em que o seed (0012) grava os doze.
-//
-// Dois pares são **dois nomes para o mesmo dado**, e estão aqui os dois porque é assim que os textos do
-// roteiro os escrevem: `DIFERENCIAL`/`DIFERENCIAL DA ESCOLA` e as duas formas de estacionamento. Consolidar
-// é renomear os textos, e é outro movimento; até lá, as duas linhas existem, e cada uma tem o seu valor.
+// comercial —, e é a ordem em que o seed (0012) grava os nove.
 var marcadoresDaEscola = []string{
 	"ESCOLA",
 	"ENDEREÇO",
 	"COMO CHEGAR / PORTARIA",
 	"INFORMAÇÃO DE ESTACIONAMENTO",
-	"INFORMAÇÃO DE ESTACIONAMENTO E ACESSO",
 	"DURAÇÃO",
 	"ORIENTAÇÃO DE VESTIMENTA PARA A PRIMEIRA AULA",
-	"SUGESTÃO DE ATIVIDADE",
 	"DIFERENCIAL",
-	"DIFERENCIAL DA ESCOLA",
 	"FORMAS DE PAGAMENTO",
 	"FAIXA DE PREÇO",
 }

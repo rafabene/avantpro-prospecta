@@ -34,6 +34,10 @@ export const SECOES = {
   // por isso o item é do admin. Quem atende **sente** o efeito (o SLA destacado, as pendências),
   // mas não decide o expediente.
   politica: { caminho: "/politica-de-atendimento", rotulo: "Política de atendimento", papeis: ["admin"] },
+  // O playbook (#101, ADR-024): o roteiro da escola editado no lugar — as perguntas, os textos, as
+  // palavras-chave e os textos da escola. É configuração da escola, e a ADR-018 a reserva ao admin,
+  // como a política: quem atende sente o efeito, mas não edita o roteiro.
+  playbook: { caminho: "/playbook", rotulo: "Playbook", papeis: ["admin"] },
 } satisfies Record<string, Secao>;
 
 /**

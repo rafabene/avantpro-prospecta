@@ -7,18 +7,36 @@ import {
   ROTULO_DO_MOTIVO,
   DIAS_DA_SEMANA,
   ROTULO_DO_DIA_DA_SEMANA,
+  CATEGORIAS_DE_ENVIO,
+  FONTES_DE_ALTERNATIVAS,
+  GRUPO_DAS_DESCONHECIDAS,
+  GRUPOS_DE_MENSAGENS,
+  GRUPOS_DE_TEXTO_DA_ESCOLA,
+  MENSAGENS_DO_ROTEIRO,
+  ONDE_NASCEM_AS_ALTERNATIVAS,
+  O_QUE_A_CATEGORIA_SIGNIFICA,
+  ROTULO_DA_CATEGORIA_DE_ENVIO,
+  ROTULO_DA_FONTE_DE_ALTERNATIVAS,
+  ROTULO_DO_TIPO_DE_RESPOSTA,
+  TEXTOS_DA_ESCOLA,
+  TIPOS_DE_RESPOSTA,
   autorDaMensagem,
   agruparPorTipo,
   caminhoDoAlvo,
   dinheiro,
   esperaDesde,
   esperaUtil,
+  grupoDaMensagem,
   horaDoFimParaMinutos,
   horaParaMinutos,
   marcasDaMensagem,
   minutosParaHora,
+  oQueAconteceNoEnvio,
+  perguntaDoMarcador,
   posicoesDasFaixas,
+  quandoSai,
   rotuloDaAcao,
+  rotuloDaMensagem,
   rotuloDoAlvo,
   rotuloDoCaminho,
   rotuloDoTipoDePendencia,
@@ -26,6 +44,7 @@ import {
   rotuloDoDetalhe,
   textoDaMensagem,
 } from "./dicionario";
+import { MARCADORES_DA_ESCOLA } from "./rascunhoDoPlaybook";
 
 describe("rotuloDoDetalhe", () => {
   it("traduz o código da reação, que é nosso", () => {
@@ -390,5 +409,100 @@ describe("os helpers da política da escola", () => {
     for (const dia of DIAS_DA_SEMANA) {
       expect(ROTULO_DO_DIA_DA_SEMANA[dia]).toBeTruthy();
     }
+  });
+});
+
+describe("o vocabulário do playbook", () => {
+  it("traduz o tipo de resposta e a fonte das alternativas, nunca o valor cru", () => {
+    expect(TIPOS_DE_RESPOSTA).toEqual(["aberta", "fechada"]);
+    expect(ROTULO_DO_TIPO_DE_RESPOSTA.aberta).toBe("Texto livre");
+    expect(ROTULO_DO_TIPO_DE_RESPOSTA.fechada).toBe("Opções para escolher");
+
+    // As quatro fontes do contrato têm rótulo, e a ajuda diz de onde cada uma vem.
+    expect(FONTES_DE_ALTERNATIVAS).toEqual(["lista_fixa", "turmas", "modalidades", "objecoes"]);
+    expect(ROTULO_DA_FONTE_DE_ALTERNATIVAS.lista_fixa).toBe("A lista que eu escrevo aqui");
+    expect(ONDE_NASCEM_AS_ALTERNATIVAS.lista_fixa).toMatch(/escreva abaixo/);
+    for (const derivada of ["turmas", "modalidades", "objecoes"] as const) {
+      // O derivado diz que **não se edita aqui** — sem isso, a escola procura onde mexer.
+      expect(ONDE_NASCEM_AS_ALTERNATIVAS[derivada]).toMatch(/não se editam aqui/);
+    }
+    // Quem manda na vaga é a turma, e é a turma que a frase nomeia.
+    expect(ONDE_NASCEM_AS_ALTERNATIVAS.turmas).toMatch(/turma/);
+  });
+
+  it("nomeia a categoria de envio pelo que a escola reconhece, e não pelo nome do provedor", () => {
+    expect(CATEGORIAS_DE_ENVIO).toEqual(["service", "utility", "marketing"]);
+    expect(ROTULO_DA_CATEGORIA_DE_ENVIO.service).toBe("Só dentro da conversa");
+    expect(ROTULO_DA_CATEGORIA_DE_ENVIO.utility).toBe("Aviso que pode chegar depois");
+    expect(ROTULO_DA_CATEGORIA_DE_ENVIO.marketing).toBe("Oferta");
+    // Nenhum rótulo de tela entrega o valor cru do enum.
+    for (const categoria of CATEGORIAS_DE_ENVIO) {
+      expect(ROTULO_DA_CATEGORIA_DE_ENVIO[categoria]).not.toBe(categoria);
+      expect(O_QUE_A_CATEGORIA_SIGNIFICA[categoria]).toBeTruthy();
+    }
+  });
+
+  it("o selo diz se a mensagem sai, e por quê — sem falar em `utility`", () => {
+    // `service` sai na conversa, e o status do canal não muda isso.
+    expect(oQueAconteceNoEnvio("service", true)).toMatch(/Sai dentro da conversa/);
+    expect(oQueAconteceNoEnvio("service", false)).toMatch(/Sai dentro da conversa/);
+    // `utility`/`marketing` só saem sempre com o modelo aprovado; sem ele, o fora da conversa não sai.
+    expect(oQueAconteceNoEnvio("utility", true)).toMatch(/Sai sempre/);
+    expect(oQueAconteceNoEnvio("utility", false)).toMatch(/ainda não sai/);
+    expect(oQueAconteceNoEnvio("marketing", false)).toMatch(/ainda não sai/);
+    for (const frase of [
+      oQueAconteceNoEnvio("service", false),
+      oQueAconteceNoEnvio("utility", false),
+      oQueAconteceNoEnvio("utility", true),
+    ]) {
+      expect(frase).not.toMatch(/utility|marketing|service|template aprovado/);
+    }
+  });
+
+  it("dá título e gatilho a **todo** texto do seed — o espelho de `roteiros.md` não pode divergir", () => {
+    // O mapa é a única coisa que a tela tem para nomear uma mensagem: chave sem entrada aparece crua
+    // (`faq_estacionamento`, que é exatamente o que a escola não reconhece). O seed é a fonte da lista,
+    // e é ele que este teste lê — uma mensagem nova no roteiro sem entrada aqui falha aqui.
+    const seed = readFileSync(
+      new URL("../../../api/internal/store/migrations/0012_seed_do_playbook.sql", import.meta.url),
+      "utf8",
+    );
+    const doSeed = [...seed.matchAll(/v_playbook, '([a-z0-9_]+)', \$txt\$/g)].map((m) => m[1]!);
+    // Uma leitura que não acha nada passaria vazia, e é pior que não existir.
+    expect(doSeed.length).toBeGreaterThan(30);
+
+    const semEntrada = doSeed.filter((nome) => !MENSAGENS_DO_ROTEIRO[nome]);
+    expect(semEntrada, `mensagem do seed sem título e gatilho: ${semEntrada.join(", ")}`).toEqual([]);
+    for (const nome of doSeed) {
+      expect(rotuloDaMensagem(nome)).not.toBe(nome);
+      // Toda mensagem diz **quando** sai: é por aí que a escola a reconhece, e não pela chave.
+      expect(quandoSai(nome), `mensagem sem gatilho: ${nome}`).not.toBe("");
+      expect(GRUPOS_DE_MENSAGENS).toContain(grupoDaMensagem(nome));
+    }
+  });
+
+  it("a mensagem que o produto não conhece cai na própria chave, sem quebrar a tela", () => {
+    expect(rotuloDaMensagem("mensagem_nova_da_escola")).toBe("mensagem_nova_da_escola");
+    expect(quandoSai("mensagem_nova_da_escola")).toBe("");
+    expect(grupoDaMensagem("mensagem_nova_da_escola")).toBe(GRUPO_DAS_DESCONHECIDAS);
+  });
+
+  it("pergunta pelos nove textos da escola, e cada um num bloco da tela", () => {
+    // A cobertura é do **tipo** (`Record<MarcadorDaEscola, ...>` — marcador novo no contrato não
+    // compila sem entrada aqui); o que o teste cobra é o resto: pergunta de verdade, exemplo, e um
+    // bloco que exista na ordem da tela.
+    for (const marcador of MARCADORES_DA_ESCOLA) {
+      const entrada = TEXTOS_DA_ESCOLA[marcador];
+      expect(entrada, `marcador sem entrada: ${marcador}`).toBeTruthy();
+      // É uma pergunta, e não o nome do dado em caixa alta: nenhum rótulo de campo repete o marcador.
+      expect(perguntaDoMarcador(marcador)).toMatch(/\?/);
+      expect(perguntaDoMarcador(marcador)).not.toBe(marcador);
+      expect(entrada!.exemplo).toBeTruthy();
+      expect(entrada!.assunto).toBeTruthy();
+      expect(GRUPOS_DE_TEXTO_DA_ESCOLA).toContain(entrada!.grupo);
+    }
+    // A pergunta nunca é o marcador cru: é o que a escola entende.
+    expect(perguntaDoMarcador("ESCOLA")).toMatch(/nome da escola/);
+    expect(perguntaDoMarcador("DIFERENCIAL")).toMatch(/diferente/);
   });
 });

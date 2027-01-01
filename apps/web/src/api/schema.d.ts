@@ -686,10 +686,10 @@ export interface components {
         /** @description Um dado da escola endereçado pelo **marcador** que um texto do playbook usa — o outro lado de `[ENDEREÇO]`, `[DURAÇÃO]`, ... A chave é o par (playbook, marcador): **um valor por marcador**, e o `marcador` é vocabulário do produto, conjunto fechado que a escola **não** edita. O que ela edita é o `valor`, e **vazio é estado válido**: a mensagem que usa o marcador vazio **não sai** até a escola preencher (ADR-024, regra 8), em silêncio e não com lacuna. */
         TextoDaEscola: {
             /**
-             * @description o marcador entre colchetes, sem os colchetes (`[ENDEREÇO]` → `ENDEREÇO`); a lista é fechada, e um valor fora dela é recusado com `422`. `[DIFERENCIAL]` e `[DIFERENCIAL DA ESCOLA]` — como as duas formas de estacionamento — são **dois nomes para o mesmo dado**, e existem separados por dívida de consolidação registrada
+             * @description o marcador entre colchetes, sem os colchetes (`[ENDEREÇO]` → `ENDEREÇO`); a lista é fechada, e um valor fora dela é recusado com `422`
              * @enum {string}
              */
-            marcador: "ESCOLA" | "ENDEREÇO" | "COMO CHEGAR / PORTARIA" | "INFORMAÇÃO DE ESTACIONAMENTO" | "INFORMAÇÃO DE ESTACIONAMENTO E ACESSO" | "DURAÇÃO" | "ORIENTAÇÃO DE VESTIMENTA PARA A PRIMEIRA AULA" | "SUGESTÃO DE ATIVIDADE" | "DIFERENCIAL" | "DIFERENCIAL DA ESCOLA" | "FORMAS DE PAGAMENTO" | "FAIXA DE PREÇO";
+            marcador: "ESCOLA" | "ENDEREÇO" | "COMO CHEGAR / PORTARIA" | "INFORMAÇÃO DE ESTACIONAMENTO" | "DURAÇÃO" | "ORIENTAÇÃO DE VESTIMENTA PARA A PRIMEIRA AULA" | "DIFERENCIAL" | "FORMAS DE PAGAMENTO" | "FAIXA DE PREÇO";
             /** @description o que a escola escreve para o marcador; vazio enquanto ela não escreveu, e é esse vazio que mantém a mensagem parada */
             valor: string;
         };
