@@ -320,7 +320,7 @@ describe("o que impede uma mensagem de sair", () => {
     const pendencias = pendenciasDaMensagem(mensagem(), new Set(["ENDEREÇO"]));
     expect(pendencias).toEqual([{ tipo: "falta_texto_da_escola", marcador: "ENDEREÇO" }]);
     // A frase fala do dado, e não do marcador em caixa alta — e a forma curta é o selo da linha
-    // fechada: é ela que faz quarenta mensagens caberem numa página.
+    // fechada: é ela que faz cinquenta mensagens caberem numa página.
     expect(porQueNaoSai(pendencias[0]!)).toBe("Não sai enquanto você não escrever o endereço.");
     expect(porQueNaoSaiCurto(pendencias[0]!)).toBe("falta o endereço");
   });

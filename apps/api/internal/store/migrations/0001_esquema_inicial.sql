@@ -499,6 +499,22 @@ Qual funciona melhor? A aula experimental é gratuita e você conhece a equipe e
   -- As duas de uso humano (`nao_aprovada`, `retorno_6_meses`) têm a categoria do envio
   -- declarada no roteiro; e as quatro perguntas de qualificação não estão aqui: o texto delas vive na
   -- `pergunta`, e duplicá-lo criaria duas verdades sobre a mesma fala.
+  --
+  -- As variantes `_aluno` (#258) são **chaves novas** ao lado da mensagem de que são o par, e não uma
+  -- reescrita dela: a chave de hoje fica com o responsável — o caso da maioria, e o que a escola já
+  -- conhece —, e a variante serve a quem **fala por si**. Valem onde não há variante `_teen`: as três
+  -- que a têm (de 12 anos ou mais) já falam com quem faz a aula, e é por idade que elas saem. A chave é o
+  -- nome do template ([ADR-025](https://github.com/rafabene/avantpro-architecture/blob/main/products/prospecta/adr/025-o-produto-submete-os-templates.md)),
+  -- então a variante `utility`/`marketing` é template novo a submeter. Quem escolhe entre as duas é o
+  -- motor (F1.4), pela coluna `lead.quem_escreve`; `quem_escreve` nulo **não colapsa** os nomes, e a
+  -- mensagem que sai é a de hoje. O papel de cada chave nova (`dono`, `assunto`, `gatilho`,
+  -- `espera_minutos`) vem na `0004`, porque a `0002` já foi aplicada e não se edita.
+  --
+  -- Este seed foi **reescrito**, e não corrigido por migração nova: o padrão
+  -- ([dados-e-migracoes](https://github.com/rafabene/avantpro-architecture/blob/main/standards/dados-e-migracoes.md))
+  -- permite reescrever a migração unificada enquanto não existe banco fora das máquinas de
+  -- desenvolvimento — e a reescrita exige **`make db-reset`** no banco local, porque o goose só olha o
+  -- número da versão.
   INSERT INTO mensagem_playbook (id, playbook_id, nome, texto, categoria) VALUES
     (gen_random_uuid(), v_playbook, 'boas_vindas', $txt$Olá! Que bom que você pensou na gente 💛
 
@@ -534,6 +550,13 @@ Endereço: [ENDEREÇO]
 Roupa confortável e chegar 10 minutos antes já ajudam bastante. Qualquer imprevisto, me avisa por aqui 😊
 
 [botão: Ver no mapa]$txt$, 'utility'),
+    (gen_random_uuid(), v_playbook, 'lembrete_d_menos_1_aluno', $txt$Oi, [NOME]! Amanhã é a sua aula experimental, às [HORÁRIO], aqui na escola.
+
+Endereço: [ENDEREÇO]
+
+Roupa confortável e chegar 10 minutos antes já ajudam bastante. Qualquer imprevisto, me avisa por aqui 😊
+
+[botão: Ver no mapa]$txt$, 'utility'),
     (gen_random_uuid(), v_playbook, 'lembrete_d_0', $txt$Bom dia, [NOME]! Hoje é o dia da aula experimental, às [HORÁRIO].
 
 Ficamos em [ENDEREÇO]. Leve água e venha com roupa confortável — a aula dura [DURAÇÃO].
@@ -546,7 +569,17 @@ Te esperamos! 😊$txt$, 'utility'),
 Aconteceu algo que a gente possa ajudar? Se quiser remarcar, me diz o dia e o horário que funcionam melhor que eu vejo a vaga na turma de [MODALIDADE].
 
 É só me responder por aqui 😊$txt$, 'service'),
+    (gen_random_uuid(), v_playbook, 'reagendamento_apos_falta_aluno', $txt$Oi, [NOME]! Sentimos sua falta ontem na aula de [DIA].
+
+Aconteceu algo que a gente possa ajudar? Se quiser remarcar, me diz o dia e o horário que funcionam melhor que eu vejo a vaga na turma de [MODALIDADE].
+
+É só me responder por aqui 😊$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'pos_aula', $txt$Foi ótimo receber [NOME DO ALUNO] hoje 😊
+
+Que bom que você veio conhecer a nossa escola.
+
+Qualquer dúvida sobre turma, horário ou valores, é só me chamar por aqui — quem cuida disso é a nossa equipe, e eu te ajudo a falar com a pessoa certa.$txt$, 'service'),
+    (gen_random_uuid(), v_playbook, 'pos_aula_aluno', $txt$Foi ótimo ter você aqui hoje 😊
 
 Que bom que você veio conhecer a nossa escola.
 
@@ -574,9 +607,15 @@ Vou te mandar a localização aqui para facilitar 😊 Se quiser, já reservo um
     (gen_random_uuid(), v_playbook, 'faixa_inexistente', $txt$[NOME], no momento não temos turma de [MODALIDADE] para [IDADE] anos.
 
 Posso anotar o interesse de [NOME DO ALUNO] e te avisar assim que abrirmos uma turma para essa idade?$txt$, 'service'),
+    (gen_random_uuid(), v_playbook, 'faixa_inexistente_aluno', $txt$[NOME], no momento não temos turma de [MODALIDADE] para [IDADE] anos.
+
+Posso anotar o seu interesse e te avisar assim que abrirmos uma turma para essa idade?$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'sem_vaga', $txt$[NOME], no momento as turmas de [MODALIDADE] para [IDADE] anos estão completas 😔
 
 Posso anotar o interesse de [NOME DO ALUNO] e te avisar assim que abrir uma vaga?$txt$, 'service'),
+    (gen_random_uuid(), v_playbook, 'sem_vaga_aluno', $txt$[NOME], no momento as turmas de [MODALIDADE] para [IDADE] anos estão completas 😔
+
+Posso anotar o seu interesse e te avisar assim que abrir uma vaga?$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'abaixo_da_idade_minima', $txt$O ideal para começar com a nossa metodologia é ter 3 anos completos.
 
 Me conta a data de nascimento? A gente faz questão de começar essa vida na dança com um presente nosso no dia do aniversário 🎁$txt$, 'service'),
@@ -592,6 +631,9 @@ Queremos celebrar com você: neste mês, a aula experimental de Ballet ou Jazz �
 3) A distância até a escola
 4) A timidez com a ideia$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'followup_24h', $txt$Oi, [NOME]! Passando para saber se ficou alguma dúvida depois da aula de [NOME DO ALUNO] 😊
+
+Se quiser, eu vejo a vaga e os horários disponíveis.$txt$, 'service'),
+    (gen_random_uuid(), v_playbook, 'followup_24h_aluno', $txt$Oi, [NOME]! Passando para saber se ficou alguma dúvida depois da sua aula 😊
 
 Se quiser, eu vejo a vaga e os horários disponíveis.$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'objecao_preco', $txt$[NOME], sobre o valor: o que a gente viu na aula continua valendo.
@@ -611,6 +653,9 @@ Se o deslocamento for o problema, me conta de onde você vem que eu vejo o melho
     (gen_random_uuid(), v_playbook, 'followup_valor', $txt$[NOME], queria te contar uma coisa que nem todo mundo sabe: [DIFERENCIAL].
 
 Se fizer sentido para [NOME DO ALUNO], eu vejo a vaga e os horários para vocês.$txt$, 'marketing'),
+    (gen_random_uuid(), v_playbook, 'followup_valor_aluno', $txt$[NOME], queria te contar uma coisa que nem todo mundo sabe: [DIFERENCIAL].
+
+Se fizer sentido para você, eu vejo a vaga e os horários.$txt$, 'marketing'),
     (gen_random_uuid(), v_playbook, 'followup_7d', $txt$[NOME], não quero te deixar sem retorno: se ainda quiser ver a vaga e as condições, é só responder que eu vejo.
 
 Se não for o momento, encerro por aqui — e a porta fica aberta para quando quiser voltar.$txt$, 'marketing'),
@@ -646,7 +691,12 @@ Nossa sugestão é tentar de novo em [MÊS]. Quer que eu te avise quando chegar 
 
 Quando [NOME DO ALUNO] fez aula com a gente, combinamos de conversar de novo em [MÊS] — chegou a hora!
 
-[NOME DO ALUNO] está com [IDADE] anos agora. Quer marcar uma nova aula ou já falar de matrícula?$txt$, 'utility');
+[NOME DO ALUNO] está com [IDADE] anos agora. Quer marcar uma nova aula ou já falar de matrícula?$txt$, 'utility'),
+    (gen_random_uuid(), v_playbook, 'retorno_6_meses_aluno', $txt$Oi, [NOME]! Aqui é [ATENDENTE], da nossa escola 😊
+
+Quando você fez aula com a gente, combinamos de conversar de novo em [MÊS] — chegou a hora!
+
+Você está com [IDADE] anos agora. Quer marcar uma nova aula ou já falar de matrícula?$txt$, 'utility');
 
   -- As palavras-chave de entrada: as modalidades que a escola oferece, e a palavra que a `q_modalidade`
   -- cita. As do opt-out e o `[PALAVRA DA CAMPANHA]` do Reels não entram: são outro mecanismo e um nome

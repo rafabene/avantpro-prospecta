@@ -289,7 +289,7 @@ func descerAte(t *testing.T, ctx context.Context, dsn string, base fs.FS, chegou
 
 // A migração `0002` (#257) é uma migração nova, e é o ciclo dela que este teste prova — não o da
 // `0001`: o `up` traz as quatro colunas com o dado do roteiro, o `down` **devolve o estado anterior**
-// (as colunas saem inteiras, com os seus `CHECK`, e as 42 mensagens do seed continuam lá) e o `up` de
+// (as colunas saem inteiras, com os seus `CHECK`, e as 50 mensagens do seed continuam lá) e o `up` de
 // novo traz tudo de volta. É o que o padrão de dados e migrações pede: `up`, `down` e reaplicar.
 func TestMigracao0002SobeDesceEDevolveOEstadoAnterior(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
@@ -312,9 +312,9 @@ func TestMigracao0002SobeDesceEDevolveOEstadoAnterior(t *testing.T) {
 		t.Fatalf("up: %v", err)
 	}
 	afirmarColunas("o up", true)
-	// O dado do roteiro veio: as duas mensagens de uso humano, e uma espera da cadência.
-	if veio := escalar(t, ctx, dsn, `select count(*)::text from mensagem_playbook where dono = 'equipe'`); veio != "2" {
-		t.Errorf("o up deveria deixar 2 mensagens de equipe, veio %s", veio)
+	// O dado do roteiro veio: as três mensagens de uso humano, e uma espera da cadência.
+	if veio := escalar(t, ctx, dsn, `select count(*)::text from mensagem_playbook where dono = 'equipe'`); veio != "3" {
+		t.Errorf("o up deveria deixar 3 mensagens de equipe, veio %s", veio)
 	}
 	if veio := escalar(t, ctx, dsn, `select espera_minutos::text from mensagem_playbook where nome = 'followup_7d'`); veio != "10080" {
 		t.Errorf("a espera da followup_7d veio %s", veio)
@@ -327,7 +327,7 @@ func TestMigracao0002SobeDesceEDevolveOEstadoAnterior(t *testing.T) {
 		return !existsColumn(t, ctx, dsn, "mensagem_playbook", "dono")
 	})
 	afirmarColunas("o down", false)
-	if veio := escalar(t, ctx, dsn, `select count(*)::text from mensagem_playbook`); veio != "42" {
+	if veio := escalar(t, ctx, dsn, `select count(*)::text from mensagem_playbook`); veio != "50" {
 		t.Errorf("o down não podia apagar as mensagens do seed, veio %s", veio)
 	}
 	if veio := escalar(t, ctx, dsn, `select texto from mensagem_playbook where nome = 'boas_vindas'`); !strings.Contains(veio, "quem vai dançar") {
@@ -380,7 +380,7 @@ func TestMigracao0003SobeDesceEReaproxima(t *testing.T) {
 		return !existsTable(t, ctx, dsn, "aluno")
 	})
 	afirmarTabelas("o down", false)
-	if veio := escalar(t, ctx, dsn, `select count(*)::text from mensagem_playbook`); veio != "42" {
+	if veio := escalar(t, ctx, dsn, `select count(*)::text from mensagem_playbook`); veio != "50" {
 		t.Errorf("o down não podia mexer nas mensagens do seed, veio %s", veio)
 	}
 	if veio := escalar(t, ctx, dsn, `select count(*)::text from playbook`); veio != "1" {
@@ -394,6 +394,68 @@ func TestMigracao0003SobeDesceEReaproxima(t *testing.T) {
 	afirmarTabelas("o up depois do down", true)
 	if veio := escalar(t, ctx, dsn, `select count(*)::text from lead`); veio != "0" {
 		t.Errorf("o lead deveria nascer vazio, veio %s", veio)
+	}
+}
+
+// A migração `0004` (#258) é uma migração nova, e é o ciclo dela que este teste prova: o `up` traz o
+// papel das **variantes do aluno** — o `dono`, o título e o gatilho das oito chaves novas, os mesmos da
+// mensagem de que cada uma é o par —, o `down` **devolve o estado anterior** (a variante volta ao
+// default da tabela, e a **mensagem fica**, porque o texto dela é do seed) e o `up` de novo o traz. É o
+// que o padrão de dados e migrações pede: `up`, `down` e reaplicar.
+func TestMigracao0004SobeDesceEDevolveOEstadoAnterior(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+
+	dsn := startPostgres(t)
+	base := Migracoes()
+
+	papel := func(nome string) (dono, assunto, gatilho string) {
+		t.Helper()
+		dono = escalar(t, ctx, dsn, `select dono from mensagem_playbook where nome = $1`, nome)
+		assunto = escalar(t, ctx, dsn, `select assunto from mensagem_playbook where nome = $1`, nome)
+		gatilho = escalar(t, ctx, dsn, `select coalesce(gatilho, '') from mensagem_playbook where nome = $1`, nome)
+		return dono, assunto, gatilho
+	}
+
+	if err := Aplicar(ctx, dsn, base, "up"); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	// A variante de quem fala por si tem o papel da mensagem de que é o par — o mesmo gatilho, a mesma
+	// espera —, e a de uso humano é de **equipe**, como a `retorno_6_meses`.
+	if dono, assunto, gatilho := papel("retorno_6_meses_aluno"); dono != "equipe" || assunto == "" ||
+		gatilho != "retorno_vencido" {
+		t.Errorf("o papel da retorno_6_meses_aluno veio (%q, %q, %q)", dono, assunto, gatilho)
+	}
+	if dono, _, gatilho := papel("pos_aula_aluno"); dono != "bot" || gatilho != "aula_encerrada" {
+		t.Errorf("o papel da pos_aula_aluno veio (%q, %q)", dono, gatilho)
+	}
+	if espera := escalar(t, ctx, dsn,
+		`select espera_minutos::text from mensagem_playbook where nome = 'followup_valor_aluno'`); espera != "5760" {
+		t.Errorf("a espera da followup_valor_aluno veio %s", espera)
+	}
+
+	// O `down` reverte **um** passo: o da `0004`. O papel volta ao default da tabela, e a mensagem
+	// **fica** — o texto dela é do seed, e não desta migração.
+	descerAte(t, ctx, dsn, base, func() bool {
+		_, assunto, _ := papel("pos_aula_aluno")
+		return assunto == ""
+	})
+	for _, nome := range []string{"pos_aula_aluno", "retorno_6_meses_aluno", "lembrete_d_menos_1_aluno"} {
+		dono, assunto, gatilho := papel(nome)
+		if dono != "bot" || assunto != "" || gatilho != "" {
+			t.Errorf("o down da 0004 devolve o default: %s veio (%q, %q, %q)", nome, dono, assunto, gatilho)
+		}
+	}
+	if veio := escalar(t, ctx, dsn, `select count(*)::text from mensagem_playbook`); veio != "50" {
+		t.Errorf("o down da 0004 não podia apagar as mensagens do seed, veio %s", veio)
+	}
+
+	// Reaplicar depois de reverter: o ciclo fecha, com o papel de volta.
+	if err := Aplicar(ctx, dsn, base, "up"); err != nil {
+		t.Fatalf("reaplicar: %v", err)
+	}
+	if dono, _, gatilho := papel("retorno_6_meses_aluno"); dono != "equipe" || gatilho != "retorno_vencido" {
+		t.Errorf("depois de reaplicar, o papel da retorno_6_meses_aluno veio (%q, %q)", dono, gatilho)
 	}
 }
 

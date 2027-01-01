@@ -19,7 +19,7 @@ import {
  * tocar o banco (o `PUT` é tudo ou nada, e nada é gravado nem auditado na violação).
  *
  * Ele também é o que prova o **desenho da tela**, que é o desta issue: o formulário é longo e a tela
- * **fecha** o que está pronto — 42 mensagens em cartões, agrupadas pelo momento do atendimento —, e
+ * **fecha** o que está pronto — 50 mensagens em cartões, agrupadas pelo momento do atendimento —, e
  * por isso a recusa do conjunto **não pode** ficar escondida: o cartão que a causou abre sozinho, e a
  * seção diz "corrija aqui". E o encanamento não é campo: não existe "Posição" para digitar, e a chave
  * (`q_nome`, `boas_vindas`) só aparece como texto, no detalhe técnico.
@@ -55,7 +55,7 @@ function cartaoDaMensagem(page: Page, quando: string): Locator {
 
 /**
  * abrirMensagem abre o cartão de uma mensagem e o devolve. O **grupo** vem antes: as duas coisas
- * nascem fechadas (é o que faz 42 formulários caberem numa página), e o cartão fechado nem está no
+ * nascem fechadas (é o que faz 50 formulários caberem numa página), e o cartão fechado nem está no
  * DOM — abrir o grupo é o primeiro clique de quem edita.
  */
 async function abrirMensagem(page: Page, grupo: string, quando: string): Promise<Locator> {
