@@ -86,7 +86,7 @@ test("editar o playbook pela tela vale na hora", async ({ page }) => {
   await expect(perguntaDoNome.getByText("q_nome", { exact: true })).toHaveCount(1);
 
   // O resumo do topo é o que a escola abre a tela para ver: o que falta. Dos nove textos da escola, os
-  // que a **0014** traz (o nome e o endereço) já estão preenchidos; os outros **sete** nascem em branco,
+  // que o seed traz (o nome e o endereço) já estão preenchidos; os outros **sete** nascem em branco,
   // e é o vazio deles que mantém as mensagens que os usam paradas.
   await expect(page.getByRole("link", { name: "O que a escola escreve sobre si" })).toBeVisible();
   await expect(page.getByText("7 de 9 ainda em branco")).toBeVisible();

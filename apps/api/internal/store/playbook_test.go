@@ -49,7 +49,7 @@ func TestValidarPlaybookAceitaRoteiroValido(t *testing.T) {
 	}
 }
 
-// Nove marcadores com o **valor vazio** passam na validação: é o estado em que o seed (0012) deixa a
+// Nove marcadores com o **valor vazio** passam na validação: é o estado em que o seed deixa a
 // tabela, e é estado **válido** — "a escola ainda não escreveu". Quem pune o vazio é o envio, que cancela a
 // mensagem que usa o marcador (ADR-024, regra 8), e não a porta de escrita: recusá-lo aqui impediria a
 // escola de salvar um roteiro pela metade, e o próprio seed não passaria pela validação do que grava.

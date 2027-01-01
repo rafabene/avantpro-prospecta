@@ -227,11 +227,10 @@ func TestAlertaDeSLALeoSLADaPolitica(t *testing.T) {
 	}
 }
 
-// A #100 troca o dado de lugar: o SLA e o horário saem das tabelas provisórias (`politica_atendimento`,
-// `horario_atendimento`) e passam para o playbook. A prova é o ciclo inteiro — o `up` **move o dado** (os
-// 20 min e as dez faixas) e derruba as tabelas antigas, o `up` repetido é no-op, e o `down` **devolve o
-// dado** para as tabelas antigas. O `down` importa tanto quanto o `up`: mover sem voltar perderia a
-// política da escola no `up → down → up`.
+// A #100 move o dado: o SLA e o horário são **dado do playbook**. A migração única entrega as dez faixas
+// da escola-piloto em `horario_do_playbook` e os 20 minutos em `playbook.sla_minutos`, e as tabelas
+// provisórias (`politica_atendimento`, `horario_atendimento`) não existem — o destino declarado do horário
+// sempre foi o playbook. O `up` repetido é no-op, e o ciclo `down → up` devolve o mesmo dado.
 func TestHorarioESLANoPlaybookMigracaoSobeReaplicaEDesce(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
@@ -254,20 +253,23 @@ func TestHorarioESLANoPlaybookMigracaoSobeReaplicaEDesce(t *testing.T) {
 		}
 		return sla
 	}
-
-	// O dado migrou: as dez faixas e os 20 min estão no playbook.
-	if veio := contar(t, ctx, db, "horario_do_playbook"); veio != 10 {
-		t.Fatalf("o horário deveria ter ido para o playbook com 10 faixas, veio %d", veio)
-	}
-	if sla := slaDoPlaybook(); sla != 20 {
-		t.Fatalf("o SLA de 20 min deveria ter migrado, veio %d", sla)
-	}
-	// E as tabelas provisórias saíram.
-	for _, tabela := range []string{"horario_atendimento", "politica_atendimento"} {
-		if existsTable(t, ctx, dsn, tabela) {
-			t.Fatalf("a tabela provisória %s não deveria mais existir", tabela)
+	// O dado mora no playbook, e as tabelas provisórias não existem.
+	afirmarPoliticaNoPlaybook := func(etapa string) {
+		t.Helper()
+		if veio := contar(t, ctx, db, "horario_do_playbook"); veio != 10 {
+			t.Fatalf("%s: o horário deveria ter 10 faixas no playbook, veio %d", etapa, veio)
+		}
+		if sla := slaDoPlaybook(); sla != 20 {
+			t.Fatalf("%s: o SLA de 20 min deveria estar no playbook, veio %d", etapa, sla)
+		}
+		for _, tabela := range []string{"horario_atendimento", "politica_atendimento"} {
+			if existsTable(t, ctx, dsn, tabela) {
+				t.Fatalf("%s: a tabela provisória %s não deveria existir", etapa, tabela)
+			}
 		}
 	}
+
+	afirmarPoliticaNoPlaybook("o up")
 
 	// `up` de novo é no-op: a migração não duplica as faixas nem reescreve o SLA.
 	if err := Aplicar(ctx, dsn, Migracoes(), "up"); err != nil {
@@ -277,49 +279,17 @@ func TestHorarioESLANoPlaybookMigracaoSobeReaplicaEDesce(t *testing.T) {
 		t.Fatalf("o up repetido não podia duplicar as faixas, veio %d", veio)
 	}
 
-	// O `down` devolve as tabelas antigas **com o dado**: as dez faixas e os 20 min voltam. A `0013`
-	// **não é a última** migração, e o teste não conta: desce-se **enquanto** a tabela provisória não
-	// existir, e assim ele fica alheio ao que vier depois dele (foi o que a 0014 mostrou).
-	for i := 0; !existsTable(t, ctx, dsn, "horario_atendimento"); i++ {
-		if i == 10 {
-			t.Fatal("descer as migrações não recriou horario_atendimento")
-		}
-		if err := Aplicar(ctx, dsn, Migracoes(), "down"); err != nil {
-			t.Fatalf("down %d: %v", i+1, err)
-		}
-	}
-	for _, tabela := range []string{"horario_atendimento", "politica_atendimento"} {
-		if !existsTable(t, ctx, dsn, tabela) {
-			t.Fatalf("o down deveria recriar %s", tabela)
-		}
-	}
-	if veio := contar(t, ctx, db, "horario_atendimento"); veio != 10 {
-		t.Fatalf("o down deveria devolver as 10 faixas, veio %d", veio)
-	}
-	var slaDeVolta int
-	if err := db.Pool.QueryRow(ctx, `select sla_minutos from politica_atendimento where id = 1`).Scan(&slaDeVolta); err != nil {
-		t.Fatalf("ler o SLA devolvido: %v", err)
-	}
-	if slaDeVolta != 20 {
-		t.Fatalf("o down deveria devolver os 20 min, veio %d", slaDeVolta)
+	// O `down` derruba tudo o que o `up` criou, e o `up` de novo devolve o dado ao playbook.
+	if err := Aplicar(ctx, dsn, Migracoes(), "down"); err != nil {
+		t.Fatalf("down: %v", err)
 	}
 	if existsTable(t, ctx, dsn, "horario_do_playbook") {
 		t.Fatal("o down deveria derrubar a horario_do_playbook")
 	}
-	if existsColumn(t, ctx, dsn, "playbook", "sla_minutos") {
-		t.Fatal("o down deveria tirar a coluna sla_minutos do playbook")
-	}
-
-	// Reaplicar: o ciclo fecha, e o dado volta para o playbook.
 	if err := Aplicar(ctx, dsn, Migracoes(), "up"); err != nil {
 		t.Fatalf("reaplicar: %v", err)
 	}
-	if veio := contar(t, ctx, db, "horario_do_playbook"); veio != 10 {
-		t.Fatalf("reaplicar deveria devolver as 10 faixas ao playbook, veio %d", veio)
-	}
-	if sla := slaDoPlaybook(); sla != 20 {
-		t.Fatalf("reaplicar deveria devolver os 20 min, veio %d", sla)
-	}
+	afirmarPoliticaNoPlaybook("o up depois do down")
 }
 
 // O critério de aceite da #100: o horário é **dado do playbook**, e mexer nele muda o **relógio do SLA**.

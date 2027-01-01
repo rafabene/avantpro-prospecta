@@ -269,8 +269,8 @@ func existsTable(t *testing.T, ctx context.Context, dsn, name string) bool {
 }
 
 // existsColumn e existsIndex respondem o que o esquema tem de coluna e de índice — o que o ciclo
-// `up`/`down` precisa provar sem abrir pool: a 0010 tira a `version`, põe o tipo na pergunta e o
-// índice da linha única, e o `down` devolve.
+// `up`/`down` precisa provar sem abrir pool: o playbook não tem `version`, a pergunta declara o
+// tipo e o índice da linha única existe — e o `down` derruba tudo.
 func existsColumn(t *testing.T, ctx context.Context, dsn, tabela, coluna string) bool {
 	t.Helper()
 	return consultarEsquema(t, ctx, dsn, `
