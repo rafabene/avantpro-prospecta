@@ -852,6 +852,118 @@ paths:
           $ref: "#/components/responses/Problem"
         "413":
           $ref: "#/components/responses/Problem"
+  /api/v1/leads:
+    post:
+      operationId: createLead
+      summary: Registra o lead de um aluno
+      description: >-
+        Só `admin` e `atendente` (ADR-018). Grava o que a qualificação aprendeu: o **aluno** (nome e
+        idade — quem dança) e o **lead** — o funil daquele contato sobre **aquele** aluno, com a etapa
+        inicial `novo` e a resposta sobre **quem escreve** (`aluno` ou `responsavel`), quando ela já
+        veio. É o dado que o `boas_vindas` pede (*"se for para você, é só dizer"*), e é ele que decide se
+        `[NOME]` e `[NOME DO ALUNO]` são a mesma pessoa ou duas (#258). Um responsável pode falar por
+        dois alunos: são dois leads do mesmo contato, cada um com o seu aluno.
+        O **motor da entrada (F1.4) não existe**: quem alcança esta rota hoje é a correção de quem
+        atende, e o mesmo caminho serve ao bot da qualificação. `quem_escreve` **ausente** é a entrada
+        que ainda não respondeu — estado válido, e o que a cópia lê como "não colapsa os nomes".
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateLeadBody" }
+      responses:
+        "201":
+          description: Lead criado
+          headers:
+            Location:
+              description: o endereço do lead criado
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Lead" }
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          description: "`NOT_FOUND` — o contato informado não existe"
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: >-
+            `QUEM_ESCREVE_INVALIDO` — `quem_escreve` fora do conjunto fechado (`aluno` ou
+            `responsavel`), com o campo em `errors[]`
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /api/v1/leads/{id}:
+    get:
+      operationId: getLead
+      summary: Lê a qualificação de um aluno
+      description: >-
+        Só `admin` e `atendente` (ADR-018). O lead com o aluno dele: a etapa, quem escreve e o nome e a
+        idade de quem dança. `quem_escreve` e a idade **ausentes** são o dado que ainda não veio, e o
+        cliente os lê como "não há resposta a mostrar".
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: O lead com o aluno
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Lead" }
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+    patch:
+      operationId: updateLead
+      summary: Corrige o nome do aluno e quem escreve
+      description: >-
+        Só `admin` e `atendente` (ADR-018). Atualização **parcial**: só o que vem no corpo muda, e é o
+        que faz a correção de quem atende valer apenas para o que ele corrigiu. A **etapa não entra
+        aqui**: as transições são do motor (F1.4) e das ações de quem atende — matrícula e perda —, com
+        autor registrado (ADR-010), e não têm rota nesta fatia. Uma correção que não traga nem
+        `quem_escreve` nem `aluno` é `400`.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateLeadBody" }
+      responses:
+        "200":
+          description: O lead corrigido
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Lead" }
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          description: >-
+            `QUEM_ESCREVE_INVALIDO` — `quem_escreve` fora do conjunto fechado (`aluno` ou
+            `responsavel`), com o campo em `errors[]`
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
 components:
   securitySchemes:
     session:
@@ -1045,6 +1157,94 @@ components:
           minimum: 1
           maximum: 1440
           description: minutos desde a meia-noite; exclusivo, e 1440 é a meia-noite seguinte
+    QuemEscreve:
+      type: string
+      enum: [aluno, responsavel]
+      description: >-
+        Quem escreve no WhatsApp: `aluno` quando o dono do perfil é **quem dança** — o adolescente e o
+        adulto que falam por si —, e `responsavel` quando é outra pessoa falando pela criança. É a
+        chave que decide se `[NOME]` e `[NOME DO ALUNO]` são a **mesma pessoa** (e a mensagem fala com
+        "você") ou duas (e o aluno segue na terceira pessoa, #258). Ausente enquanto a entrada não
+        respondeu — estado válido, e o que a cópia lê como "não colapsa os nomes".
+    AlunoDoLead:
+      type: object
+      description: >-
+        Quem dança: o nome e a idade que a qualificação coleta. Não há cadastro autônomo do menor
+        (ADR-019): o nome e a idade ficam ligados ao contato do responsável, e não a um perfil do aluno.
+      required: [id, nome]
+      properties:
+        id: { type: string, format: uuid }
+        nome:
+          type: string
+          description: vazio enquanto a qualificação ainda não perguntou o nome
+        idade:
+          type: [integer, "null"]
+          minimum: 0
+          maximum: 120
+          description: em anos; nula enquanto a idade não veio
+    AlunoNovo:
+      type: object
+      description: O aluno que a criação registra.
+      required: [nome]
+      properties:
+        nome:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: quem dança; validado pelo servidor com VALIDATION_FAILED
+        idade:
+          type: integer
+          minimum: 0
+          maximum: 120
+          description: em anos; ausente quando não foi perguntada
+    AlunoCorrecao:
+      type: object
+      description: O que a correção pode mudar no aluno; ausente é "não muda".
+      properties:
+        nome:
+          type: string
+          minLength: 1
+          maxLength: 120
+        idade:
+          type: integer
+          minimum: 0
+          maximum: 120
+    Lead:
+      type: object
+      description: >-
+        A qualificação: o funil de **um contato** sobre **um aluno**. Um responsável pode falar por dois
+        alunos, e são dois leads do mesmo contato, cada um com o seu aluno — é o que impede o nome do
+        aluno de ser coluna única do contato. O nome sobrevive ao fim da conversa porque é do aluno, e
+        não da conversa: a `retorno_6_meses` o cita meses depois.
+      required: [id, contato_id, etapa, aluno]
+      properties:
+        id: { type: string, format: uuid }
+        contato_id: { type: string, format: uuid }
+        etapa:
+          type: string
+          enum:
+            [novo, qualificado, aula_agendada, compareceu, em_fechamento, matriculado,
+             aguardando_retorno, perdido]
+          description: >-
+            o estágio do funil (glossário). Só leitura nesta fatia: as transições são do motor (F1.4) e
+            das ações de quem atende, com autor registrado (ADR-010)
+        quem_escreve: { $ref: "#/components/schemas/QuemEscreve" }
+        aluno: { $ref: "#/components/schemas/AlunoDoLead" }
+    CreateLeadBody:
+      type: object
+      required: [contato_id, aluno]
+      properties:
+        contato_id:
+          type: string
+          description: o contato do WhatsApp dono do funil; validado pelo servidor com VALIDATION_FAILED
+        aluno: { $ref: "#/components/schemas/AlunoNovo" }
+        quem_escreve: { $ref: "#/components/schemas/QuemEscreve" }
+    UpdateLeadBody:
+      type: object
+      description: Correção parcial; o que não vem no corpo **não muda**.
+      properties:
+        quem_escreve: { $ref: "#/components/schemas/QuemEscreve" }
+        aluno: { $ref: "#/components/schemas/AlunoCorrecao" }
     Playbook:
       type: object
       description: >-

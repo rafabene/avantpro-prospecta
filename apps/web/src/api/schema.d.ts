@@ -495,6 +495,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/leads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Registra o lead de um aluno
+         * @description Só `admin` e `atendente` (ADR-018). Grava o que a qualificação aprendeu: o **aluno** (nome e idade — quem dança) e o **lead** — o funil daquele contato sobre **aquele** aluno, com a etapa inicial `novo` e a resposta sobre **quem escreve** (`aluno` ou `responsavel`), quando ela já veio. É o dado que o `boas_vindas` pede (*"se for para você, é só dizer"*), e é ele que decide se `[NOME]` e `[NOME DO ALUNO]` são a mesma pessoa ou duas (#258). Um responsável pode falar por dois alunos: são dois leads do mesmo contato, cada um com o seu aluno. O **motor da entrada (F1.4) não existe**: quem alcança esta rota hoje é a correção de quem atende, e o mesmo caminho serve ao bot da qualificação. `quem_escreve` **ausente** é a entrada que ainda não respondeu — estado válido, e o que a cópia lê como "não colapsa os nomes".
+         */
+        post: operations["createLead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/leads/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lê a qualificação de um aluno
+         * @description Só `admin` e `atendente` (ADR-018). O lead com o aluno dele: a etapa, quem escreve e o nome e a idade de quem dança. `quem_escreve` e a idade **ausentes** são o dado que ainda não veio, e o cliente os lê como "não há resposta a mostrar".
+         */
+        get: operations["getLead"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Corrige o nome do aluno e quem escreve
+         * @description Só `admin` e `atendente` (ADR-018). Atualização **parcial**: só o que vem no corpo muda, e é o que faz a correção de quem atende valer apenas para o que ele corrigiu. A **etapa não entra aqui**: as transições são do motor (F1.4) e das ações de quem atende — matrícula e perda —, com autor registrado (ADR-010), e não têm rota nesta fatia. Uma correção que não traga nem `quem_escreve` nem `aluno` é `400`.
+         */
+        patch: operations["updateLead"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -612,6 +656,57 @@ export interface components {
             inicio: number;
             /** @description minutos desde a meia-noite; exclusivo, e 1440 é a meia-noite seguinte */
             fim: number;
+        };
+        /**
+         * @description Quem escreve no WhatsApp: `aluno` quando o dono do perfil é **quem dança** — o adolescente e o adulto que falam por si —, e `responsavel` quando é outra pessoa falando pela criança. É a chave que decide se `[NOME]` e `[NOME DO ALUNO]` são a **mesma pessoa** (e a mensagem fala com "você") ou duas (e o aluno segue na terceira pessoa, #258). Ausente enquanto a entrada não respondeu — estado válido, e o que a cópia lê como "não colapsa os nomes".
+         * @enum {string}
+         */
+        QuemEscreve: "aluno" | "responsavel";
+        /** @description Quem dança: o nome e a idade que a qualificação coleta. Não há cadastro autônomo do menor (ADR-019): o nome e a idade ficam ligados ao contato do responsável, e não a um perfil do aluno. */
+        AlunoDoLead: {
+            /** Format: uuid */
+            id: string;
+            /** @description vazio enquanto a qualificação ainda não perguntou o nome */
+            nome: string;
+            /** @description em anos; nula enquanto a idade não veio */
+            idade?: number | null;
+        };
+        /** @description O aluno que a criação registra. */
+        AlunoNovo: {
+            /** @description quem dança; validado pelo servidor com VALIDATION_FAILED */
+            nome: string;
+            /** @description em anos; ausente quando não foi perguntada */
+            idade?: number;
+        };
+        /** @description O que a correção pode mudar no aluno; ausente é "não muda". */
+        AlunoCorrecao: {
+            nome?: string;
+            idade?: number;
+        };
+        /** @description A qualificação: o funil de **um contato** sobre **um aluno**. Um responsável pode falar por dois alunos, e são dois leads do mesmo contato, cada um com o seu aluno — é o que impede o nome do aluno de ser coluna única do contato. O nome sobrevive ao fim da conversa porque é do aluno, e não da conversa: a `retorno_6_meses` o cita meses depois. */
+        Lead: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            contato_id: string;
+            /**
+             * @description o estágio do funil (glossário). Só leitura nesta fatia: as transições são do motor (F1.4) e das ações de quem atende, com autor registrado (ADR-010)
+             * @enum {string}
+             */
+            etapa: "novo" | "qualificado" | "aula_agendada" | "compareceu" | "em_fechamento" | "matriculado" | "aguardando_retorno" | "perdido";
+            quem_escreve?: components["schemas"]["QuemEscreve"];
+            aluno: components["schemas"]["AlunoDoLead"];
+        };
+        CreateLeadBody: {
+            /** @description o contato do WhatsApp dono do funil; validado pelo servidor com VALIDATION_FAILED */
+            contato_id: string;
+            aluno: components["schemas"]["AlunoNovo"];
+            quem_escreve?: components["schemas"]["QuemEscreve"];
+        };
+        /** @description Correção parcial; o que não vem no corpo **não muda**. */
+        UpdateLeadBody: {
+            quem_escreve?: components["schemas"]["QuemEscreve"];
+            aluno?: components["schemas"]["AlunoCorrecao"];
         };
         /** @description O roteiro da escola como dado (ADR-024): a configuração do atendimento, as perguntas de qualificação em ordem, os textos com categoria de envio, as palavras-chave de entrada, os números de teste e os textos da escola que os marcadores resolvem. É **um só**, editado no lugar — a edição é o que a escola vê, e é o que a conversa usa no momento seguinte. */
         Playbook: {
@@ -1835,6 +1930,117 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             413: components["responses"]["Problem"];
+        };
+    };
+    createLead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateLeadBody"];
+            };
+        };
+        responses: {
+            /** @description Lead criado */
+            201: {
+                headers: {
+                    /** @description o endereço do lead criado */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lead"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            /** @description `NOT_FOUND` — o contato informado não existe */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `QUEM_ESCREVE_INVALIDO` — `quem_escreve` fora do conjunto fechado (`aluno` ou `responsavel`), com o campo em `errors[]` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getLead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description O lead com o aluno */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lead"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    updateLead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLeadBody"];
+            };
+        };
+        responses: {
+            /** @description O lead corrigido */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lead"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            /** @description `QUEM_ESCREVE_INVALIDO` — `quem_escreve` fora do conjunto fechado (`aluno` ou `responsavel`), com o campo em `errors[]` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
 }

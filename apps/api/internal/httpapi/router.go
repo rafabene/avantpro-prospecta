@@ -32,6 +32,7 @@ type Banco interface {
 	Conversas
 	Politica
 	Playbook
+	Leads
 	Eventos
 	auth.SessionRepository
 }
@@ -64,6 +65,7 @@ func NewRouter(cfg *config.Config, log *slog.Logger, db Banco, canal *Canal, avi
 		conversas:       db,
 		politica:        db,
 		playbook:        db,
+		leads:           db,
 		eventos:         db,
 		avisos:          avisos,
 		sessions:        auth.NewSessionService(db, cfg.SessionIdleTTL, cfg.SessionAbsoluteTTL, nil),
@@ -238,6 +240,24 @@ func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authen
 			// conjunto e cria a linha na primeira gravação.
 			metodo: http.MethodPut, caminho: "/api/v1/playbook", handler: authn.substituirPlaybook,
 			acesso: acessoPorPapel, papeis: []role{roleAdmin}, // editar o playbook é do admin (ADR-018)
+		},
+		{
+			// A qualificação (#265): o aluno e o funil do contato sobre ele, com o nome de quem dança
+			// e quem escreve. É o caminho de escrita que o bot da entrada (F1.4) usará e que, hoje,
+			// serve à correção de quem atende — por isso o acesso é o da inbox.
+			metodo: http.MethodPost, caminho: "/api/v1/leads", handler: authn.criarLead,
+			acesso: acessoPorPapel, papeis: []role{roleAdmin, roleAtendente}, // registrar o que a conversa qualificou é de quem atende (ADR-018)
+		},
+		{
+			metodo: http.MethodGet, caminho: "/api/v1/leads/:id", handler: authn.getLead,
+			acesso: acessoPorPapel, papeis: []role{roleAdmin, roleAtendente}, // ler a qualificação é de quem atende (ADR-018)
+		},
+		{
+			// A correção do atendente: o nome do aluno e quem escreve. A `etapa` **não** entra por
+			// aqui — as transições são do motor (F1.4) e das ações de quem atende, com autor
+			// registrado (ADR-010).
+			metodo: http.MethodPatch, caminho: "/api/v1/leads/:id", handler: authn.atualizarLead,
+			acesso: acessoPorPapel, papeis: []role{roleAdmin, roleAtendente}, // corrigir a qualificação é de quem atende (ADR-018)
 		},
 	}
 

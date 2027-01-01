@@ -66,6 +66,8 @@ type authenticator struct {
 	politica Politica
 	// playbook é o roteiro da escola como dado (ADR-024): a leitura única e o `PUT` do conjunto.
 	playbook Playbook
+	// leads é a qualificação (#265): o aluno, o funil do contato e quem escreve.
+	leads Leads
 	// janela é a consulta ao canal; nula sem canal ligado, e aí vale a regra local.
 	janela ConsultaDeJanela
 	// envio é a porta de envio do canal; nula sem canal ligado, e aí o envio responde `503`.

@@ -195,7 +195,7 @@ func TestEmbeddedMigrationsCreateDropAndReapply(t *testing.T) {
 	tabelas := []string{
 		"app_user", "session", "audit_log", "contato", "conversa", "mensagem", "reaction", "channel",
 		"playbook", "pergunta", "opcao_pergunta", "mensagem_playbook", "palavra_chave", "numero_teste",
-		"texto_da_escola", "horario_do_playbook",
+		"texto_da_escola", "horario_do_playbook", "aluno", "lead",
 	}
 
 	if err := Aplicar(ctx, dsn, base, "up"); err != nil {
@@ -267,6 +267,26 @@ func descerTudo(t *testing.T, ctx context.Context, dsn string, base fs.FS) {
 	}
 }
 
+// descerAte reaplica `down` até a condição pedida valer — o passo que reverte a migração do teste, que
+// numa cadeia de mais de uma não é o último. O teste de uma migração não pode depender de ela ser a
+// **última** da lista: a próxima que entrar faria o `down` reverter outra, e o teste passaria a medir
+// outra coisa (foi o que aconteceu com o da `0002` quando a `0003` entrou). A condição é o próprio
+// efeito que o teste vai afirmar logo depois.
+func descerAte(t *testing.T, ctx context.Context, dsn string, base fs.FS, chegou func() bool) {
+	t.Helper()
+
+	for passo := 0; !chegou(); passo++ {
+		// Teto de segurança: uma condição que nunca vale (ou um `down` que não desce) tem de falhar
+		// aqui, e não girar até o timeout do teste.
+		if passo > 16 {
+			t.Fatal("o `down` não chegou ao estado pedido: a condição do teste não vale")
+		}
+		if err := Aplicar(ctx, dsn, base, "down"); err != nil {
+			t.Fatalf("down %d: %v", passo+1, err)
+		}
+	}
+}
+
 // A migração `0002` (#257) é uma migração nova, e é o ciclo dela que este teste prova — não o da
 // `0001`: o `up` traz as quatro colunas com o dado do roteiro, o `down` **devolve o estado anterior**
 // (as colunas saem inteiras, com os seus `CHECK`, e as 42 mensagens do seed continuam lá) e o `up` de
@@ -300,10 +320,12 @@ func TestMigracao0002SobeDesceEDevolveOEstadoAnterior(t *testing.T) {
 		t.Errorf("a espera da followup_7d veio %s", veio)
 	}
 
-	// `down` é **um passo**, e ele reverte só a `0002`: as colunas saem e o estado da `0001` volta.
-	if err := Aplicar(ctx, dsn, base, "down"); err != nil {
-		t.Fatalf("down: %v", err)
-	}
+	// O `down` reverte **um** passo, e o que este teste prova é o ciclo da `0002`: com a cadeia em mais
+	// de uma migração, quem desce primeiro são as posteriores a ela, e o passo que interessa é o que
+	// reverte a `0002` — as colunas saem e o estado da `0001` volta.
+	descerAte(t, ctx, dsn, base, func() bool {
+		return !existsColumn(t, ctx, dsn, "mensagem_playbook", "dono")
+	})
 	afirmarColunas("o down", false)
 	if veio := escalar(t, ctx, dsn, `select count(*)::text from mensagem_playbook`); veio != "42" {
 		t.Errorf("o down não podia apagar as mensagens do seed, veio %s", veio)
@@ -319,6 +341,59 @@ func TestMigracao0002SobeDesceEDevolveOEstadoAnterior(t *testing.T) {
 	afirmarColunas("o up depois do down", true)
 	if veio := escalar(t, ctx, dsn, `select dono from mensagem_playbook where nome = 'nao_aprovada'`); veio != "equipe" {
 		t.Errorf("o dado do roteiro deveria voltar com a reaplicação, veio %s", veio)
+	}
+}
+
+// A migração `0003` (#265) é a fatia da qualificação: o `up` cria o `aluno` e o `lead` — o nome de quem
+// dança e quem escreve —, o `down` **devolve o estado anterior** (as duas tabelas somem, e o que a
+// `0001` e a `0002` trouxeram continua no lugar) e o `up` de novo as traz de volta. É o que o padrão de
+// dados e migrações pede: `up`, `down` e reaplicar.
+func TestMigracao0003SobeDesceEReaproxima(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+
+	dsn := startPostgres(t)
+	base := Migracoes()
+
+	afirmarTabelas := func(etapa string, quero bool) {
+		t.Helper()
+		for _, tabela := range []string{"aluno", "lead"} {
+			if tem := existsTable(t, ctx, dsn, tabela); tem != quero {
+				t.Fatalf("%s: a tabela %s deveria existir=%v", etapa, tabela, quero)
+			}
+		}
+	}
+
+	if err := Aplicar(ctx, dsn, base, "up"); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	afirmarTabelas("o up", true)
+	// O aluno nasce **vazio**: o dado é da conversa, e não do seed — a migração cria onde ele mora.
+	if veio := escalar(t, ctx, dsn, `select count(*)::text from aluno`); veio != "0" {
+		t.Errorf("o aluno deveria nascer vazio, veio %s", veio)
+	}
+
+	// O `down` reverte **um** passo, e o que este teste prova é o ciclo da `0003`: quem desce primeiro
+	// são as migrações posteriores a ela (quando houver), e o passo que interessa é o que reverte a
+	// `0003` — as tabelas saem e o que a `0001` e a `0002` trouxeram continua no lugar.
+	descerAte(t, ctx, dsn, base, func() bool {
+		return !existsTable(t, ctx, dsn, "aluno")
+	})
+	afirmarTabelas("o down", false)
+	if veio := escalar(t, ctx, dsn, `select count(*)::text from mensagem_playbook`); veio != "42" {
+		t.Errorf("o down não podia mexer nas mensagens do seed, veio %s", veio)
+	}
+	if veio := escalar(t, ctx, dsn, `select count(*)::text from playbook`); veio != "1" {
+		t.Errorf("o playbook deveria sobreviver ao down, veio %s", veio)
+	}
+
+	// Reaplicar depois de reverter: o ciclo fecha, com as tabelas de volta.
+	if err := Aplicar(ctx, dsn, base, "up"); err != nil {
+		t.Fatalf("reaplicar: %v", err)
+	}
+	afirmarTabelas("o up depois do down", true)
+	if veio := escalar(t, ctx, dsn, `select count(*)::text from lead`); veio != "0" {
+		t.Errorf("o lead deveria nascer vazio, veio %s", veio)
 	}
 }
 
