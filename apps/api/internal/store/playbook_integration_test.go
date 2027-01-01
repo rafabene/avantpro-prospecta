@@ -210,9 +210,14 @@ func TestSeedDoPlaybookSobeComOBancoNovo(t *testing.T) {
 		t.Errorf("números de teste: o seed não implica nenhum, veio %v", pb.NumerosTeste)
 	}
 
-	// Os textos da escola: os doze marcadores, um por vez, e **todos com o valor vazio** — o dado é da
-	// escola e não o temos. Vazio é o que mantém a mensagem que usa o marcador parada (ADR-024, regra 8), e
-	// é por isso que o seed não inventa endereço nem duração.
+	// Os textos da escola: os doze marcadores, um por vez. O seed os cria **vazios** — o dado é da
+	// escola e não o temos —, e vazio é o que mantém a mensagem que usa o marcador parada (ADR-024,
+	// regra 8). A exceção são os que a **0014** traz (o nome e o endereço), porque são os únicos dados
+	// que **existem** hoje; a tela os torna editáveis — a mesma dívida do roteiro, paga pela tela.
+	semeados := map[string]string{
+		"ESCOLA":   "o Ballet Cynthia Ramos",
+		"ENDEREÇO": "Rua L3, QD 3, Jardim Europa, Anápolis, Brazil 75094-580",
+	}
 	if len(pb.TextosDaEscola) != len(marcadoresDaEscola) {
 		t.Fatalf("textos da escola: esperava %d, veio %d", len(marcadoresDaEscola), len(pb.TextosDaEscola))
 	}
@@ -224,6 +229,12 @@ func TestSeedDoPlaybookSobeComOBancoNovo(t *testing.T) {
 		valor, existe := porMarcador[marcador]
 		if !existe {
 			t.Errorf("o seed deveria semear o marcador %q", marcador)
+			continue
+		}
+		if esperado, temDado := semeados[marcador]; temDado {
+			if valor != esperado {
+				t.Errorf("o dado semeado de %q veio %q, esperava %q", marcador, valor, esperado)
+			}
 			continue
 		}
 		if valor != "" {
