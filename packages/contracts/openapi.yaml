@@ -1212,12 +1212,9 @@ components:
             - ENDEREÇO
             - COMO CHEGAR / PORTARIA
             - INFORMAÇÃO DE ESTACIONAMENTO
-            - INFORMAÇÃO DE ESTACIONAMENTO E ACESSO
             - DURAÇÃO
             - ORIENTAÇÃO DE VESTIMENTA PARA A PRIMEIRA AULA
-            - SUGESTÃO DE ATIVIDADE
             - DIFERENCIAL
-            - DIFERENCIAL DA ESCOLA
             - FORMAS DE PAGAMENTO
             - FAIXA DE PREÇO
           # O valor do marcador é acentuado por natureza (é o nome do dado em português), e o gerador usaria o
@@ -1228,19 +1225,14 @@ components:
             - TextoDaEscolaMarcadorEndereco
             - TextoDaEscolaMarcadorComoChegarPortaria
             - TextoDaEscolaMarcadorInformacaoDeEstacionamento
-            - TextoDaEscolaMarcadorInformacaoDeEstacionamentoEAcesso
             - TextoDaEscolaMarcadorDuracao
             - TextoDaEscolaMarcadorOrientacaoDeVestimentaParaAPrimeiraAula
-            - TextoDaEscolaMarcadorSugestaoDeAtividade
             - TextoDaEscolaMarcadorDiferencial
-            - TextoDaEscolaMarcadorDiferencialDaEscola
             - TextoDaEscolaMarcadorFormasDePagamento
             - TextoDaEscolaMarcadorFaixaDePreco
           description: >-
             o marcador entre colchetes, sem os colchetes (`[ENDEREÇO]` → `ENDEREÇO`); a lista é fechada, e
-            um valor fora dela é recusado com `422`. `[DIFERENCIAL]` e `[DIFERENCIAL DA ESCOLA]` — como as
-            duas formas de estacionamento — são **dois nomes para o mesmo dado**, e existem separados por
-            dívida de consolidação registrada
+            um valor fora dela é recusado com `422`
         valor:
           type: string
           description: >-

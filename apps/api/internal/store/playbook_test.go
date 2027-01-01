@@ -49,7 +49,7 @@ func TestValidarPlaybookAceitaRoteiroValido(t *testing.T) {
 	}
 }
 
-// Doze marcadores com o **valor vazio** passam na validação: é o estado em que o seed (0012) deixa a
+// Nove marcadores com o **valor vazio** passam na validação: é o estado em que o seed (0012) deixa a
 // tabela, e é estado **válido** — "a escola ainda não escreveu". Quem pune o vazio é o envio, que cancela a
 // mensagem que usa o marcador (ADR-024, regra 8), e não a porta de escrita: recusá-lo aqui impediria a
 // escola de salvar um roteiro pela metade, e o próprio seed não passaria pela validação do que grava.
@@ -69,8 +69,8 @@ func TestValidarPlaybookAceitaTextoDaEscolaVazio(t *testing.T) {
 // teste guarda o lado do código (sem repetição e sem marcador a mais), e o de integração insere cada
 // marcador dela na tabela para provar que as duas listas não divergem (padrão de dados e migrações).
 func TestMarcadorDaEscolaReconheceSoOConjuntoFechado(t *testing.T) {
-	if len(marcadoresDaEscola) != 12 {
-		t.Fatalf("o conjunto fechado tem doze marcadores, veio %d", len(marcadoresDaEscola))
+	if len(marcadoresDaEscola) != 9 {
+		t.Fatalf("o conjunto fechado tem nove marcadores, veio %d", len(marcadoresDaEscola))
 	}
 	vistos := map[string]bool{}
 	for _, marcador := range marcadoresDaEscola {
@@ -105,12 +105,11 @@ func TestValidarPlaybookAceitaOsMarcadoresDosRoteiros(t *testing.T) {
 		Nome: "todos", Categoria: "utility",
 		Texto: "[ESCOLA] [NOME] [NOME DO ALUNO] [IDADE] [MODALIDADE] [DIAS E HORÁRIOS] [ENDEREÇO] " +
 			"[DATA E HORA] [FAIXA DE PREÇO] [PLANO] [PLANO 1] [PLANO 2] [PLANO 3] [PROFESSORA] " +
-			"[DIFERENCIAL] [DIFERENCIAL DA ESCOLA] [COMO CHEGAR / PORTARIA] [DURAÇÃO] [DIA] [HORÁRIO] " +
+			"[DIFERENCIAL] [COMO CHEGAR / PORTARIA] [DURAÇÃO] [DIA] [HORÁRIO] " +
 			"[HORÁRIO 1] [HORÁRIO 2] [DIA E HORÁRIO 1] [DIA E HORÁRIO 2] [HORÁRIO DE ATENDIMENTO] " +
 			"[TURMA] [MÊS] [ATENDENTE] [FORMAS DE PAGAMENTO] " +
 			"[ORIENTAÇÃO DE VESTIMENTA PARA A PRIMEIRA AULA] [INFORMAÇÃO DE ESTACIONAMENTO] " +
-			"[INFORMAÇÃO DE ESTACIONAMENTO E ACESSO] [VALOR E CONDIÇÃO] [MOTIVO DA RECOMENDAÇÃO] " +
-			"[SUGESTÃO DE ATIVIDADE]\n[botão: Ver no mapa]",
+			"[VALOR E CONDIÇÃO] [MOTIVO DA RECOMENDAÇÃO]\n[botão: Ver no mapa]",
 	}}
 	if violacoes := ValidarPlaybook(pb); len(violacoes) != 0 {
 		t.Fatalf("esperava nenhuma violação, veio %+v", violacoes)
