@@ -1,6 +1,7 @@
 package store
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -86,8 +87,8 @@ func TestMarcadorDaEscolaReconheceSoOConjuntoFechado(t *testing.T) {
 	// Os que o roteiro usa e a escola **não** escreve ficam fora: vêm do contato, do lead, da turma, do
 	// agendamento ou de outra issue. E o marcador sem acento não vale — a régua é a string exata.
 	fora := []string{
-		"", "ENDERECO", "PLANO", "TURMA", "PROFESSORA", "ATENDENTE", "MÊS", "HORÁRIO DE ATENDIMENTO",
-		"MOTIVO DA RECOMENDAÇÃO", "VALOR E CONDIÇÃO", "NOME", "IDADE",
+		"", "ENDERECO", "TURMA", "PROFESSORA", "ATENDENTE", "MÊS", "HORÁRIO DE ATENDIMENTO",
+		"NOME", "IDADE",
 	}
 	for _, marcador := range fora {
 		if marcadorDaEscola(marcador) {
@@ -97,19 +98,18 @@ func TestMarcadorDaEscolaReconheceSoOConjuntoFechado(t *testing.T) {
 }
 
 // O conjunto canônico aceita os marcadores que os roteiros usam — inclusive os que **não** estão no
-// cabeçalho de `roteiros.md` e as formas com índice (`[PLANO 2]`, `[DIA E HORÁRIO 1]`) —, e ignora
+// cabeçalho de `roteiros.md` e as formas com índice (`[DIA E HORÁRIO 2]`, `[HORÁRIO 1]`) —, e ignora
 // a diretiva de botão, que é anotação e não dado.
 func TestValidarPlaybookAceitaOsMarcadoresDosRoteiros(t *testing.T) {
 	pb := playbookValido()
 	pb.Mensagens = []MensagemPlaybook{{
 		Nome: "todos", Categoria: "utility",
 		Texto: "[ESCOLA] [NOME] [NOME DO ALUNO] [IDADE] [MODALIDADE] [DIAS E HORÁRIOS] [ENDEREÇO] " +
-			"[DATA E HORA] [FAIXA DE PREÇO] [PLANO] [PLANO 1] [PLANO 2] [PLANO 3] [PROFESSORA] " +
+			"[DATA E HORA] [FAIXA DE PREÇO] [PROFESSORA] " +
 			"[DIFERENCIAL] [COMO CHEGAR / PORTARIA] [DURAÇÃO] [DIA] [HORÁRIO] " +
 			"[HORÁRIO 1] [HORÁRIO 2] [DIA E HORÁRIO 1] [DIA E HORÁRIO 2] [HORÁRIO DE ATENDIMENTO] " +
 			"[TURMA] [MÊS] [ATENDENTE] [FORMAS DE PAGAMENTO] " +
-			"[ORIENTAÇÃO DE VESTIMENTA PARA A PRIMEIRA AULA] [INFORMAÇÃO DE ESTACIONAMENTO] " +
-			"[VALOR E CONDIÇÃO] [MOTIVO DA RECOMENDAÇÃO]\n[botão: Ver no mapa]",
+			"[ORIENTAÇÃO DE VESTIMENTA PARA A PRIMEIRA AULA] [INFORMAÇÃO DE ESTACIONAMENTO]\n[botão: Ver no mapa]",
 	}}
 	if violacoes := ValidarPlaybook(pb); len(violacoes) != 0 {
 		t.Fatalf("esperava nenhuma violação, veio %+v", violacoes)
@@ -267,10 +267,10 @@ func TestValidarPlaybookRecusaCadaInvariante(t *testing.T) {
 			"MAPA_INVALIDO", parteConfiguracao, -1, "longitude",
 		},
 		{
-			// `PLANO` é marcador conhecido, mas **não** é um que a escola escreve: é catálogo comercial, que
-			// ainda não é tabela. O `CHECK` da `texto_da_escola` recusa o mesmo conjunto.
+			// `TURMA` é marcador conhecido do roteiro, mas **não** é um que a escola escreve: o texto da
+			// escola é só o que a escola dita sobre si. O `CHECK` da `texto_da_escola` recusa o mesmo conjunto.
 			"marcador do texto da escola fora do conjunto",
-			func(pb *Playbook) { pb.TextosDaEscola = []TextoDaEscola{{Marcador: "PLANO", Valor: "Mensal"}} },
+			func(pb *Playbook) { pb.TextosDaEscola = []TextoDaEscola{{Marcador: "TURMA", Valor: "Ballet 18h"}} },
 			"MARCADOR_INVALIDO", parteTextosDaEscola, 0, "marcador",
 		},
 		{
@@ -342,7 +342,7 @@ func TestNormalizarPalavraChaveIgnoraCaixaEAcento(t *testing.T) {
 func TestMarcadorBaseTiraOIndiceDaRepeticao(t *testing.T) {
 	casos := map[string]string{
 		"DIA E HORÁRIO 2":        "DIA E HORÁRIO",
-		"PLANO 1":                "PLANO",
+		"DIA 3":                  "DIA",
 		"HORÁRIO 2":              "HORÁRIO",
 		"NOME":                   "NOME",
 		"NOME DO ALUNO":          "NOME DO ALUNO",
@@ -362,5 +362,32 @@ func TestMarcadorBaseTiraOIndiceDaRepeticao(t *testing.T) {
 func TestMarcadoresDesconhecidosIgnoraADiretivaDeBotao(t *testing.T) {
 	if fora := marcadoresDesconhecidos("texto\n[botão: Ver no mapa]"); len(fora) != 0 {
 		t.Fatalf("a diretiva de botão não é marcador, veio %v", fora)
+	}
+}
+
+// Os marcadores do catálogo comercial **saíram** do produto: o `[PLANO]`, o `[VALOR E CONDIÇÃO]` e o
+// `[MOTIVO DA RECOMENDAÇÃO]` não estão mais no conjunto canônico, e um texto que os cite é recusado
+// como `MARCADOR_DESCONHECIDO` — a mensagem sairia com a lacuna que a ADR-024 (regra 8) proíbe.
+func TestMarcadoresDePlanoSairamDoConjuntoCanonico(t *testing.T) {
+	for _, marcador := range []string{"PLANO", "VALOR E CONDIÇÃO", "MOTIVO DA RECOMENDAÇÃO"} {
+		if marcadoresConhecidos[marcador] {
+			t.Errorf("%q não podia ser conhecido: os planos saíram do produto", marcador)
+		}
+	}
+
+	pb := playbookValido()
+	pb.Mensagens[0].Texto = "Recomendo o [PLANO 2], porque [MOTIVO DA RECOMENDAÇÃO]."
+	violacoes := ValidarPlaybook(pb)
+	if len(violacoes) != 2 {
+		t.Fatalf("esperava duas violações, veio %+v", violacoes)
+	}
+	for i, quero := range []string{"PLANO 2", "MOTIVO DA RECOMENDAÇÃO"} {
+		v := violacoes[i]
+		if v.Codigo != "MARCADOR_DESCONHECIDO" || v.Parte != parteMensagens || v.Campo != "texto" {
+			t.Errorf("violação %d = {%s %s.%s}; queria {MARCADOR_DESCONHECIDO %s.texto}", i, v.Codigo, v.Parte, v.Campo, parteMensagens)
+		}
+		if !strings.Contains(v.Mensagem, quero) {
+			t.Errorf("a violação %d devia nomear %q: %q", i, quero, v.Mensagem)
+		}
 	}
 }

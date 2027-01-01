@@ -849,11 +849,6 @@ export const MENSAGENS_DO_ROTEIRO: Record<string, RotuloDaMensagem> = {
     quando: "A pessoa escreve SEM OFERTAS ou NÃO QUERO OFERTAS.",
     grupo: "Descadastro",
   },
-  card_planos: {
-    titulo: "Card de planos",
-    quando: "A família pede os planos e a equipe envia. O bot nunca envia valores.",
-    grupo: "A equipe envia",
-  },
   nao_aprovada: {
     titulo: "Avaliação de adaptação: não apta",
     quando: "A equipe registra que a criança ainda não está pronta para a turma.",
