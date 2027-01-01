@@ -22,8 +22,9 @@ const ActionPlaybookAlterado = "playbook_changed"
 
 // Playbook é o roteiro da escola como dado (ADR-024): a **única** linha — não há histórico de versões
 // nem rascunho — que reúne a configuração do atendimento, as perguntas de qualificação, os textos com
-// categoria de template, as palavras-chave de entrada e os números de teste. A edição é o que a escola
-// vê, e é o que a conversa usa no momento seguinte: salvar vale na hora, e a leitura não toma id.
+// categoria de template, as palavras-chave de entrada, os números de teste e os **textos da escola** que os
+// marcadores desses textos resolvem. A edição é o que a escola vê, e é o que a conversa usa no momento
+// seguinte: salvar vale na hora, e a leitura não toma id.
 //
 // O horário de atendimento **não** mora aqui ainda: o destino dele é o playbook, e quem o traz é a
 // #100. Até lá, quem responde "está aberto?" continua sendo a política provisória da v0.1
@@ -44,6 +45,24 @@ type Playbook struct {
 	Mensagens     []MensagemPlaybook
 	PalavrasChave []string
 	NumerosTeste  []string
+	// TextosDaEscola é o outro lado dos marcadores: o dado que `[ENDEREÇO]`, `[DURAÇÃO]` e os demais
+	// resolvem no envio. É o que a escola escreve sobre si mesma (0011).
+	TextosDaEscola []TextoDaEscola
+}
+
+// TextoDaEscola é o dado da escola endereçado por um **marcador** — o par que os textos do playbook leem no
+// envio (`[ENDEREÇO]` → o endereço que a escola escreveu). O par é `(playbook_id, marcador)`, e os dois
+// lados têm donos diferentes:
+//
+//   - `Marcador` é **vocabulário do produto**, conjunto fechado (`marcadoresDaEscola`, espelhado no `CHECK`
+//     da `texto_da_escola`): a escola **não** o edita, e um marcador fora da lista é recusado;
+//   - `Valor` é o que a escola **escreve**, e é o que ela edita. **Vazio é estado válido** — "ainda não
+//     escreveu" — e **não envia**: a mensagem que usa o marcador fica parada em vez de sair com lacuna
+//     (ADR-024, regra 8). Por isso a validação não recusa o vazio: recusá-lo impediria a escola de salvar
+//     um roteiro pela metade, e o seed (0012) não passaria pela própria porta de escrita.
+type TextoDaEscola struct {
+	Marcador string
+	Valor    string
 }
 
 // Pergunta é uma pergunta de qualificação na sua posição do fluxo linear (ADR-024, regra 4): `Ordem`
@@ -109,7 +128,7 @@ type querier interface {
 // saber em qual delas destacar.
 type ViolacaoDoPlaybook struct {
 	// Parte nomeia a parte do playbook a que a violação pertence: "configuracao", "perguntas",
-	// "mensagens" ou "palavras_chave".
+	// "mensagens", "palavras_chave" ou "textos_da_escola".
 	Parte string
 	// Indice é a posição do item ofendido na lista da parte; -1 quando a violação é da configuração,
 	// que não é lista.
@@ -139,10 +158,11 @@ func (e *PlaybookInvalido) Error() string {
 // As partes do playbook — o eixo "onde" da violação. São o que a tela edita separadamente, e o que
 // o campo do contrato compõe (`perguntas[2].texto`).
 const (
-	parteConfiguracao  = "configuracao"
-	partePerguntas     = "perguntas"
-	parteMensagens     = "mensagens"
-	partePalavrasChave = "palavras_chave"
+	parteConfiguracao   = "configuracao"
+	partePerguntas      = "perguntas"
+	parteMensagens      = "mensagens"
+	partePalavrasChave  = "palavras_chave"
+	parteTextosDaEscola = "textos_da_escola"
 )
 
 // NormalizarPalavraChave é a forma **canônica** da palavra-chave para o teste de ambiguidade: sem
@@ -213,6 +233,53 @@ var marcadoresConhecidos = map[string]bool{
 // anotação de quem lê o roteiro e não faz parte do texto que a pessoa recebe.
 var marcadorRe = regexp.MustCompile(`\[([A-ZÁÂÃÀÉÊÍÓÔÕÚÇ][^\[\]]*)\]`)
 
+// marcadoresDaEscola é o conjunto **fechado** dos marcadores que a **escola escreve** — os que têm valor na
+// tabela `texto_da_escola` (0011), um por marcador. É **subconjunto** de `marcadoresConhecidos`: aquele é
+// tudo o que o servidor aceita num texto, e este é o que a escola dita sobre si mesma. Ficam de fora, e por
+// quê:
+//
+//   - `NOME`, `NOME DO ALUNO` e `IDADE` — do contato e do lead, em tempo de execução;
+//   - `MODALIDADE`, `TURMA`, `DIA`, `DIA E HORÁRIO`, `DIAS E HORÁRIOS`, `HORÁRIO`, `DATA E HORA` — da turma
+//     e do agendamento (`TURMA` e `PROFESSORA` dependem da #102);
+//   - `HORÁRIO DE ATENDIMENTO` — a #100, quando o horário entrar no playbook;
+//   - `ATENDENTE` — quem atende é o usuário da sessão, e não dado da escola;
+//   - `MÊS` — a data combinada do retorno, e não um texto que a escola escreve sobre si;
+//   - `PLANO`, `VALOR E CONDIÇÃO`, `MOTIVO DA RECOMENDAÇÃO` — o catálogo comercial, que ainda não é tabela.
+//
+// A lista é a **mesma** do `CHECK` da `texto_da_escola`, e é um teste que prova que as duas não divergem
+// (padrão de dados e migrações): esta é a origem, e a migração a espelha. A ordem é a da leitura de quem
+// preenche — identidade, endereço e acesso, operação da aula, o que a escola tem de diferente, e o
+// comercial —, e é a ordem em que o seed (0012) grava os doze.
+//
+// Dois pares são **dois nomes para o mesmo dado**, e estão aqui os dois porque é assim que os textos do
+// roteiro os escrevem: `DIFERENCIAL`/`DIFERENCIAL DA ESCOLA` e as duas formas de estacionamento. Consolidar
+// é renomear os textos, e é outro movimento; até lá, as duas linhas existem, e cada uma tem o seu valor.
+var marcadoresDaEscola = []string{
+	"ESCOLA",
+	"ENDEREÇO",
+	"COMO CHEGAR / PORTARIA",
+	"INFORMAÇÃO DE ESTACIONAMENTO",
+	"INFORMAÇÃO DE ESTACIONAMENTO E ACESSO",
+	"DURAÇÃO",
+	"ORIENTAÇÃO DE VESTIMENTA PARA A PRIMEIRA AULA",
+	"SUGESTÃO DE ATIVIDADE",
+	"DIFERENCIAL",
+	"DIFERENCIAL DA ESCOLA",
+	"FORMAS DE PAGAMENTO",
+	"FAIXA DE PREÇO",
+}
+
+// marcadorDaEscola diz se o marcador é um dos que a escola escreve. É a régua da validação do texto da
+// escola: o `CHECK` do banco recusa o mesmo conjunto, e aqui ele ganha **texto e campo** para a tela.
+func marcadorDaEscola(marcador string) bool {
+	for _, conhecido := range marcadoresDaEscola {
+		if conhecido == marcador {
+			return true
+		}
+	}
+	return false
+}
+
 // marcadoresDesconhecidos devolve, sem repetir e em ordem de aparição, os marcadores do texto fora
 // do conjunto canônico. O número no fim é o índice da repetição e não faz parte do nome:
 // `[PLANO 2]` casa com `PLANO`.
@@ -245,12 +312,12 @@ func marcadorBase(nome string) string {
 
 // ValidarPlaybook recusa, sobre o **conjunto inteiro**, o que o banco não recusa sozinho com texto.
 // Espelha `ValidarPoliticaDeAtendimento`: as invariantes estruturais — categoria, tipo/fonte de
-// resposta, ordem e chave repetidas, alternativa, faixa, prazo, mapa — também são `CHECK`, `UNIQUE`
-// ou a FK composta do banco; aqui elas ganham **texto e campo**, em vez do 500 de um erro de SQL. O
-// que o banco **não** vê é a **ambiguidade da palavra-chave** (o `UNIQUE` é sensível a caixa e
-// acento) e o **marcador desconhecido**, e é aqui, no único lugar que vê o roteiro inteiro, que as
-// duas são recusadas. O critério é o da política: só o que a **tela** precisa endereçar vira
-// violação com campo; o que não tem onde ser corrigido fica só no banco.
+// resposta, ordem e chave repetidas, alternativa, marcador do texto da escola, faixa, prazo, mapa —
+// também são `CHECK`, `UNIQUE` ou a FK composta do banco; aqui elas ganham **texto e campo**, em vez do
+// 500 de um erro de SQL. O que o banco **não** vê é a **ambiguidade da palavra-chave** (o `UNIQUE` é
+// sensível a caixa e acento) e o **marcador desconhecido**, e é aqui, no único lugar que vê o roteiro
+// inteiro, que as duas são recusadas. O critério é o da política: só o que a **tela** precisa endereçar
+// vira violação com campo; o que não tem onde ser corrigido fica só no banco.
 func ValidarPlaybook(pb Playbook) []ViolacaoDoPlaybook {
 	var violacoes []ViolacaoDoPlaybook
 
@@ -457,6 +524,32 @@ func ValidarPlaybook(pb Playbook) []ViolacaoDoPlaybook {
 		}
 	}
 
+	// Textos da escola: o `marcador` é **vocabulário do produto** — conjunto fechado —, e repeti-lo faria
+	// dois valores para a mesma pergunta. O conjunto é o `CHECK` da `texto_da_escola` e a repetição é a
+	// chave primária; aqui os dois ganham **texto e campo**, para a tela destacar em vez de devolver o 500 de
+	// um erro de SQL.
+	//
+	// O **valor vazio passa**: é estado válido — "a escola ainda não escreveu" —, e quem o pune é o envio,
+	// que **cancela** a mensagem que usa o marcador (ADR-024, regra 8). Recusá-lo aqui impediria a escola de
+	// salvar um roteiro pela metade e o próprio seed (0012) não passaria por esta porta.
+	marcadoresVistos := map[string]int{}
+	for i, t := range pb.TextosDaEscola {
+		if !marcadorDaEscola(t.Marcador) {
+			violacoes = append(violacoes, ViolacaoDoPlaybook{
+				Parte: parteTextosDaEscola, Indice: i, Campo: "marcador", Codigo: "MARCADOR_INVALIDO",
+				Mensagem: "Só existe texto da escola para os marcadores que a escola escreve, e este não é um deles.",
+			})
+		}
+		if j, repetido := marcadoresVistos[t.Marcador]; repetido {
+			violacoes = append(violacoes, ViolacaoDoPlaybook{
+				Parte: parteTextosDaEscola, Indice: i, Campo: "marcador", Codigo: "MARCADOR_REPETIDO",
+				Mensagem: fmt.Sprintf("Já existe um texto para o marcador %q (posição %d).", t.Marcador, j+1),
+			})
+			continue
+		}
+		marcadoresVistos[t.Marcador] = i
+	}
+
 	return violacoes
 }
 
@@ -464,7 +557,9 @@ func ValidarPlaybook(pb Playbook) []ViolacaoDoPlaybook {
 // transação só (ADR-024): o banco nunca fica com o playbook pela metade, e a leitura seguinte já é a
 // edição. O verbo é o da política (`SubstituirPoliticaDeAtendimento`), porque a operação é a mesma:
 // editar é substituir no lugar, o que não veio deixa de existir, e não há rascunho nem publicar. A
-// primeira gravação cria a linha; as demais a atualizam.
+// gravação **cria** a linha quando ela não existe e, quando existe — o caso do banco novo, que já nasce
+// com o playbook do seed (0012) —, **atualiza** a mesma linha: o roteiro da escola é substituído, nunca
+// acumulado.
 //
 // A edição é um **ato auditado** (ADR-024, regra 3): quem mudou entra na trilha na **mesma
 // transação** do ato, com o antes → depois compacto no motivo — ato sem prova não acontece (ADR-018).
@@ -624,6 +719,16 @@ func gravarConteudo(ctx context.Context, tx pgx.Tx, playbookID string, pb Playbo
 			return fmt.Errorf("gravar o número de teste %q: %w", telefone, err)
 		}
 	}
+
+	// Os textos da escola. A chave é o par (playbook, marcador), e o valor vazio é gravado como veio: é
+	// estado válido, e é o que diz que a escola ainda não escreveu aquele marcador.
+	for _, t := range pb.TextosDaEscola {
+		if _, err := tx.Exec(ctx, `
+			insert into texto_da_escola (playbook_id, marcador, valor)
+			values ($1, $2, $3)`, playbookID, t.Marcador, t.Valor); err != nil {
+			return fmt.Errorf("gravar o texto da escola %q: %w", t.Marcador, err)
+		}
+	}
 	return nil
 }
 
@@ -632,8 +737,9 @@ func gravarConteudo(ctx context.Context, tx pgx.Tx, playbookID string, pb Playbo
 // saiu. A alternativa sai junto com a pergunta (a FK composta é `on delete cascade`), então o laço só
 // lista as tabelas do playbook.
 func apagarConteudo(ctx context.Context, tx pgx.Tx, playbookID string) error {
-	// Os nomes são constantes do código, não entrada de fora: o laço é só para não repetir a query.
-	for _, tabela := range []string{"pergunta", "mensagem_playbook", "palavra_chave", "numero_teste"} {
+	// Os nomes são constantes do código, não entrada de fora: o laço é só para não repetir a query. A
+	// alternativa sai junto com a pergunta (a FK composta é `on delete cascade`).
+	for _, tabela := range []string{"pergunta", "mensagem_playbook", "palavra_chave", "numero_teste", "texto_da_escola"} {
 		if _, err := tx.Exec(ctx, "delete from "+tabela+" where playbook_id = $1", playbookID); err != nil {
 			return fmt.Errorf("limpar o conteúdo do playbook: %w", err)
 		}
@@ -642,9 +748,10 @@ func apagarConteudo(ctx context.Context, tx pgx.Tx, playbookID string) error {
 }
 
 // LerPlaybook lê o playbook único da escola e o seu conteúdo, na ordem em que o fluxo usa: as
-// perguntas por `ordem` (com as alternativas por `ordem`), os textos por `nome`, palavras e números
-// como vieram. A leitura **não toma id**: só existe um playbook (ADR-024). Devolve ErrNotFound
-// enquanto a escola não editou nada — a migração não semeia, e o conteúdo é seed separado (#99).
+// perguntas por `ordem` (com as alternativas por `ordem`), os textos por `nome`, os textos da escola por
+// `marcador`, palavras e números como vieram. A leitura **não toma id**: só existe um playbook (ADR-024).
+// Devolve ErrNotFound quando não há linha — o banco novo **nasce** com o playbook do seed (0012), e a
+// ausência é o que sobra quando a linha sai (o `down` da migração, ou a escola sem roteiro).
 func (p *Postgres) LerPlaybook(ctx context.Context) (Playbook, error) {
 	return lerPlaybook(ctx, p.Pool)
 }
@@ -676,6 +783,9 @@ func lerPlaybook(ctx context.Context, q querier) (Playbook, error) {
 		return Playbook{}, err
 	}
 	if pb.NumerosTeste, err = lerNumerosTeste(ctx, q, pb.ID); err != nil {
+		return Playbook{}, err
+	}
+	if pb.TextosDaEscola, err = lerTextosDaEscola(ctx, q, pb.ID); err != nil {
 		return Playbook{}, err
 	}
 	return pb, nil
@@ -817,6 +927,34 @@ func lerNumerosTeste(ctx context.Context, q querier, playbookID string) ([]strin
 	return numeros, nil
 }
 
+// lerTextosDaEscola lê os textos da escola por **marcador**, e é essa a ordem da leitura: a ordem em que a
+// tela os mostra é a do vocabulário do produto, que ela conhece pelo contrato. A leitura traz o valor vazio
+// como ele está gravado — quem decide não enviar é o envio, e não a leitura (ADR-024, regra 8).
+func lerTextosDaEscola(ctx context.Context, q querier, playbookID string) ([]TextoDaEscola, error) {
+	rows, err := q.Query(ctx, `
+		select marcador, valor
+		from texto_da_escola
+		where playbook_id = $1
+		order by marcador`, playbookID)
+	if err != nil {
+		return nil, fmt.Errorf("listar os textos da escola: %w", err)
+	}
+	defer rows.Close()
+
+	var textos []TextoDaEscola
+	for rows.Next() {
+		var t TextoDaEscola
+		if err := rows.Scan(&t.Marcador, &t.Valor); err != nil {
+			return nil, fmt.Errorf("ler o texto da escola: %w", err)
+		}
+		textos = append(textos, t)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("listar os textos da escola: %w", err)
+	}
+	return textos, nil
+}
+
 // resumoDaEdicaoDoPlaybook é o antes → depois compacto da trilha (ADR-024, regra 3): o tamanho de
 // cada parte do roteiro e a configuração que mudou, sem o conteúdo — a trilha prova o ato, e o texto
 // a escola vê na tela. A forma "N → M" e "parte alterada" é a mesma da política de atendimento.
@@ -833,6 +971,11 @@ func resumoDaEdicaoDoPlaybook(antes, depois Playbook) string {
 	}
 	if !mesmosTextos(antes.NumerosTeste, depois.NumerosTeste) {
 		partes = append(partes, resumoDoConjunto("números de teste", "alterados", len(antes.NumerosTeste), len(depois.NumerosTeste)))
+	}
+	// Os textos da escola mudam pelo **valor**, e não só pelo tamanho: a escola preenche o endereço que
+	// estava vazio sem mexer no número de linhas, e isso é mudança que a trilha precisa registrar.
+	if !mesmosTextosDaEscola(antes.TextosDaEscola, depois.TextosDaEscola) {
+		partes = append(partes, resumoDoConjunto("textos da escola", "alterados", len(antes.TextosDaEscola), len(depois.TextosDaEscola)))
 	}
 	if antes.AvaliacaoIdadeMin != depois.AvaliacaoIdadeMin || antes.AvaliacaoIdadeMax != depois.AvaliacaoIdadeMax {
 		partes = append(partes, fmt.Sprintf("faixa de avaliação %d..%d → %d..%d",
@@ -890,6 +1033,29 @@ func ordenarPerguntas(p []Pergunta) []Pergunta {
 	cp := append([]Pergunta(nil), p...)
 	sort.Slice(cp, func(i, j int) bool { return cp[i].Ordem < cp[j].Ordem })
 	return cp
+}
+
+// mesmosTextosDaEscola compara pelo **marcador**, e não pela posição: a leitura ordena por marcador e a
+// escrita grava o que veio, então a mesma lista em ordem diferente é a mesma lista. O que não se ignora é o
+// **valor** — preencher um marcador que estava vazio é mudança, e mudança é ato (ADR-018).
+func mesmosTextosDaEscola(a, b []TextoDaEscola) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	porMarcador := func(t []TextoDaEscola) map[string]string {
+		m := make(map[string]string, len(t))
+		for _, x := range t {
+			m[x.Marcador] = x.Valor
+		}
+		return m
+	}
+	va, vb := porMarcador(a), porMarcador(b)
+	for marcador, valor := range va {
+		if outro, existe := vb[marcador]; !existe || outro != valor {
+			return false
+		}
+	}
+	return true
 }
 
 func mesmasAlternativas(a, b []OpcaoPergunta) bool {

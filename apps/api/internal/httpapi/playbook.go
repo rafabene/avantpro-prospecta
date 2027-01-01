@@ -108,6 +108,11 @@ func playbookDoRecurso(body api.Playbook) store.Playbook {
 		})
 	}
 
+	textos := make([]store.TextoDaEscola, 0, len(body.TextosDaEscola))
+	for _, t := range body.TextosDaEscola {
+		textos = append(textos, store.TextoDaEscola{Marcador: string(t.Marcador), Valor: t.Valor})
+	}
+
 	return store.Playbook{
 		AvaliacaoIdadeMin: body.AvaliacaoIdadeMin,
 		AvaliacaoIdadeMax: body.AvaliacaoIdadeMax,
@@ -119,6 +124,7 @@ func playbookDoRecurso(body api.Playbook) store.Playbook {
 		Mensagens:         mensagens,
 		PalavrasChave:     body.PalavrasChave,
 		NumerosTeste:      body.NumerosTeste,
+		TextosDaEscola:    textos,
 	}
 }
 
@@ -161,6 +167,13 @@ func recursoDoPlaybook(pb store.Playbook, aprovados map[string]bool) api.Playboo
 		})
 	}
 
+	textos := make([]api.TextoDaEscola, 0, len(pb.TextosDaEscola))
+	for _, t := range pb.TextosDaEscola {
+		textos = append(textos, api.TextoDaEscola{
+			Marcador: api.TextoDaEscolaMarcador(t.Marcador), Valor: t.Valor,
+		})
+	}
+
 	return api.Playbook{
 		AvaliacaoIdadeMin: pb.AvaliacaoIdadeMin,
 		AvaliacaoIdadeMax: pb.AvaliacaoIdadeMax,
@@ -172,6 +185,7 @@ func recursoDoPlaybook(pb store.Playbook, aprovados map[string]bool) api.Playboo
 		Mensagens:         mensagens,
 		PalavrasChave:     listaOuVazia(pb.PalavrasChave),
 		NumerosTeste:      listaOuVazia(pb.NumerosTeste),
+		TextosDaEscola:    textos,
 	}
 }
 
