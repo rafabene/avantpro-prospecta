@@ -675,8 +675,8 @@ export const MENSAGENS_DO_ROTEIRO: Record<string, RotuloDaMensagem> = {
     grupo: "Entrada",
   },
   confirmacao: {
-    titulo: "Confirmação da aula",
-    quando: "A pessoa escolhe o horário e a vaga é reservada.",
+    titulo: "Confirmação para o responsável",
+    quando: "A pessoa escolhe o horário e a vaga é reservada. Aula de criança, dita a quem responde por ela.",
     grupo: "Agendamento",
   },
   localizacao_agendamento: {
@@ -710,8 +710,8 @@ export const MENSAGENS_DO_ROTEIRO: Record<string, RotuloDaMensagem> = {
     grupo: "Agendamento",
   },
   confirmacao_teen: {
-    titulo: "Confirmação — adolescente",
-    quando: "A aula é de quem tem 12 anos ou mais, e o texto muda de tom.",
+    titulo: "Confirmação para adolescentes e adultos",
+    quando: "A mesma escolha, quando quem vai dançar tem 12 anos ou mais.",
     grupo: "Agendamento",
   },
   pos_aula: {
@@ -795,7 +795,7 @@ export const MENSAGENS_DO_ROTEIRO: Record<string, RotuloDaMensagem> = {
     grupo: "Retomada e objeções",
   },
   objecao_preco: {
-    titulo: "Objeção: preço",
+    titulo: "Objeção: preço — responsável",
     quando: "A pessoa diz que o valor pesou.",
     grupo: "Retomada e objeções",
   },
@@ -805,8 +805,8 @@ export const MENSAGENS_DO_ROTEIRO: Record<string, RotuloDaMensagem> = {
     grupo: "Retomada e objeções",
   },
   objecao_timidez: {
-    titulo: "Objeção: timidez",
-    quando: "A criança está insegura com a ideia.",
+    titulo: "Objeção: timidez — responsável",
+    quando: "A criança está com receio da ideia.",
     grupo: "Retomada e objeções",
   },
   objecao_transporte: {
@@ -825,13 +825,13 @@ export const MENSAGENS_DO_ROTEIRO: Record<string, RotuloDaMensagem> = {
     grupo: "Retomada e objeções",
   },
   objecao_timidez_teen: {
-    titulo: "Objeção: timidez — adolescente",
-    quando: "A aluna de 12 anos ou mais está insegura.",
+    titulo: "Objeção: timidez — adolescentes e adultos",
+    quando: "Quem vai fazer a aula está com receio, e tem 12 anos ou mais.",
     grupo: "Retomada e objeções",
   },
   objecao_preco_teen: {
-    titulo: "Objeção: preço — adolescente",
-    quando: "Para quem tem 12 anos ou mais, quem decide é o responsável.",
+    titulo: "Objeção: preço — adolescentes e adultos",
+    quando: "Quem tem 12 anos ou mais falou do valor. Menor de 18: quem decide é o responsável.",
     grupo: "Retomada e objeções",
   },
   aniversario: {
