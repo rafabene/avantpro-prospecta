@@ -556,9 +556,9 @@ func TestRetomadaNaoRepeteAIdadeNoSeed(t *testing.T) {
 	}
 
 	// O `down` devolve a forma da `0012` — a pergunta que a `boas_vindas` já fazia.
-	if err := Aplicar(ctx, dsn, Migracoes(), "down"); err != nil {
-		t.Fatalf("down: %v", err)
-	}
+	descerAte(t, ctx, dsn, func() bool {
+		return strings.Contains(textoDaMensagem(t, ctx, db, "retomada"), "qual a idade")
+	})
 	if texto := textoDaMensagem(t, ctx, db, "retomada"); !strings.Contains(texto, "qual a idade") {
 		t.Errorf("o down deveria devolver a pergunta da `0012`: %q", texto)
 	}
@@ -568,6 +568,61 @@ func TestRetomadaNaoRepeteAIdadeNoSeed(t *testing.T) {
 		t.Fatalf("up de novo: %v", err)
 	}
 	if texto := textoDaMensagem(t, ctx, db, "retomada"); strings.Contains(texto, "qual a idade") {
+		t.Errorf("o up deveria corrigir de novo: %q", texto)
+	}
+}
+
+// A entrada e a qualificação saem **antes** de a idade existir, e é a idade que escolhe as variantes
+// do resto do roteiro: nenhuma porta de entrada pode presumir quem dança nem quem responde. E as
+// variantes de **12 anos ou mais** falam com quem vai fazer a aula — o adulto não tem responsável para
+// "ficar por aqui" nem para cuidar do valor.
+func TestCopiaDaEntradaNaoPresumeQuemDanca(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	dsn := startPostgres(t)
+
+	if err := Aplicar(ctx, dsn, Migracoes(), "up"); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	db, err := Connect(ctx, dsn)
+	if err != nil {
+		t.Fatalf("conectar: %v", err)
+	}
+	t.Cleanup(db.Close)
+
+	for _, nome := range []string{"boas_vindas", "boas_vindas_reels"} {
+		texto := textoDaMensagem(t, ctx, db, nome)
+		if !strings.Contains(texto, "quem vai dançar") {
+			t.Errorf("%s deveria perguntar por quem vai dançar: %q", nome, texto)
+		}
+		if !strings.Contains(texto, "Se for para você") {
+			t.Errorf("%s deveria dar saída a quem fala por si: %q", nome, texto)
+		}
+	}
+	if texto := textoDaMensagem(t, ctx, db, "confirmacao_teen"); strings.Contains(texto, "Os responsáveis") {
+		t.Errorf("a confirmacao_teen não podia supor um responsável: %q", texto)
+	}
+	if texto := textoDaMensagem(t, ctx, db, "objecao_preco_teen"); strings.Contains(texto, "é um responsável") {
+		t.Errorf("a objecao_preco_teen não podia supor um responsável: %q", texto)
+	}
+	if texto := textoDaMensagem(t, ctx, db, "objecao_timidez_teen"); strings.Contains(texto, "insegura na") {
+		t.Errorf("a objecao_timidez_teen não podia falar só com a menina: %q", texto)
+	}
+
+	// O `down` devolve a forma da `0012`, e o `up` de novo corrige.
+	descerAte(t, ctx, dsn, func() bool {
+		return !strings.Contains(textoDaMensagem(t, ctx, db, "boas_vindas_reels"), "Se for para você")
+	})
+	if texto := textoDaMensagem(t, ctx, db, "boas_vindas_reels"); strings.Contains(texto, "Se for para você") {
+		t.Errorf("o down deveria devolver o reels da `0012`: %q", texto)
+	}
+	if texto := textoDaMensagem(t, ctx, db, "confirmacao_teen"); !strings.Contains(texto, "Os responsáveis podem ficar") {
+		t.Errorf("o down deveria devolver a `confirmacao_teen` da `0012`: %q", texto)
+	}
+	if err := Aplicar(ctx, dsn, Migracoes(), "up"); err != nil {
+		t.Fatalf("up de novo: %v", err)
+	}
+	if texto := textoDaMensagem(t, ctx, db, "boas_vindas_reels"); !strings.Contains(texto, "Se for para você") {
 		t.Errorf("o up deveria corrigir de novo: %q", texto)
 	}
 }
@@ -588,6 +643,22 @@ func textoDaMensagem(t *testing.T, ctx context.Context, db *Postgres, nome strin
 		t.Fatalf("ler o texto de %s: %v", nome, err)
 	}
 	return texto
+}
+
+// descerAte desce **uma migração por vez** até o estado esperado chegar. O `down` reverte a última
+// aplicada, e um teste de migração que faz um `down` só conta com ser o último — o que deixa de ser
+// verdade na migração seguinte. Com o laço, as que vierem depois são revertidas antes, e o teste prova
+// o que veio provar sem amarrar a contagem.
+func descerAte(t *testing.T, ctx context.Context, dsn string, chegou func() bool) {
+	t.Helper()
+	for i := 0; !chegou(); i++ {
+		if i > 20 {
+			t.Fatal("o `down` não chegou à migração do teste")
+		}
+		if err := Aplicar(ctx, dsn, Migracoes(), "down"); err != nil {
+			t.Fatalf("down %d: %v", i+1, err)
+		}
+	}
 }
 
 func lerTextoDaEscola(t *testing.T, ctx context.Context, db *Postgres, marcador string) (string, bool) {
