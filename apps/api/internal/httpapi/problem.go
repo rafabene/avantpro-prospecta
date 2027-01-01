@@ -33,7 +33,6 @@ var titulos = map[string]string{
 	"TRANSICAO_INVALIDA":         "Dados inválidos",
 	"DATA_NO_PASSADO":            "Dados inválidos",
 	"AVALIACAO_OBRIGATORIA":      "Dados inválidos",
-	"QUARTO_PLANO":               "Dados inválidos",
 	"HORARIO_INVALIDO":           "Dados inválidos",
 	"HORARIO_SOBREPOSTO":         "Dados inválidos",
 	"PLAYBOOK_INVALIDO":          "Dados inválidos",

@@ -171,8 +171,8 @@ func TestSeedDoPlaybookSobeComOBancoNovo(t *testing.T) {
 	}
 
 	// As mensagens, por categoria: o roteiro dá a categoria de cada envio, e o seed não a inventa.
-	if len(pb.Mensagens) != 43 {
-		t.Fatalf("mensagens: esperava 43, veio %d", len(pb.Mensagens))
+	if len(pb.Mensagens) != 42 {
+		t.Fatalf("mensagens: esperava 42, veio %d", len(pb.Mensagens))
 	}
 	porCategoria := map[string]int{}
 	nomes := map[string]bool{}
@@ -180,7 +180,7 @@ func TestSeedDoPlaybookSobeComOBancoNovo(t *testing.T) {
 		porCategoria[m.Categoria]++
 		nomes[m.Nome] = true
 	}
-	if porCategoria["service"] != 35 || porCategoria["utility"] != 5 || porCategoria["marketing"] != 3 {
+	if porCategoria["service"] != 34 || porCategoria["utility"] != 5 || porCategoria["marketing"] != 3 {
 		t.Errorf("mensagens por categoria: veio %v", porCategoria)
 	}
 	// As perguntas de qualificação não viram texto do playbook: o texto delas vive na `pergunta`.
@@ -189,9 +189,22 @@ func TestSeedDoPlaybookSobeComOBancoNovo(t *testing.T) {
 			t.Errorf("%q não deveria ser também uma mensagem do playbook", nome)
 		}
 	}
-	for _, nome := range []string{"boas_vindas", "card_planos", "retorno_6_meses"} {
+	for _, nome := range []string{"boas_vindas", "retorno_6_meses"} {
 		if !nomes[nome] {
 			t.Errorf("o seed deveria ter a mensagem %q", nome)
+		}
+	}
+	// O catálogo comercial saiu do produto: a `card_planos` não é mais semeada, e **nenhum** texto do
+	// roteiro cita plano. As duas frases que falam do plano **da escola** (`preco` e `faq_pagamento`)
+	// ficam: elas falam do plano da escola, e não de um catálogo nosso.
+	if nomes["card_planos"] {
+		t.Error("o seed não podia semear a card_planos: o catálogo comercial saiu do produto")
+	}
+	for _, m := range pb.Mensagens {
+		for _, marcador := range []string{"[PLANO", "[VALOR E CONDIÇÃO]", "[MOTIVO DA RECOMENDAÇÃO]"} {
+			if strings.Contains(m.Texto, marcador) {
+				t.Errorf("o texto %q não podia citar plano (%s): %q", m.Nome, marcador, m.Texto)
+			}
 		}
 	}
 
@@ -282,7 +295,7 @@ func TestSeedDoPlaybookSobeComOBancoNovo(t *testing.T) {
 	// dezessete está no diff do seed; aqui ficam as que representam as classes, para o seed não regredir.
 
 	// I. O gênero presumido: quem dança não é menina (nem menino). O texto usa o nome, não o pronome.
-	for _, nome := range []string{"preco", "followup_valor", "retorno_6_meses", "card_planos", "pergunta_objecao"} {
+	for _, nome := range []string{"preco", "followup_valor", "retorno_6_meses", "pergunta_objecao"} {
 		texto := textoDaMensagem(t, ctx, db, nome)
 		for _, presumido := range []string{"horário dela", "para a [NOME DO ALUNO]", "Quando a [NOME DO ALUNO]", "Ela está com", "Ela ainda está tímida"} {
 			if strings.Contains(texto, presumido) {
@@ -315,13 +328,9 @@ func TestSeedDoPlaybookSobeComOBancoNovo(t *testing.T) {
 			t.Errorf("%s deveria declarar o botão do mapa: %q", nome, texto)
 		}
 	}
-	// VI. As soltas: a data que o gatilho pede, a anotação que vazava e o responsável que não existe no
-	// template.
+	// VI. As soltas: a data que o gatilho pede e o responsável que não existe no template.
 	if texto := textoDaMensagem(t, ctx, db, "abaixo_da_idade_minima"); !strings.Contains(texto, "data de nascimento") {
 		t.Errorf("a abaixo_da_idade_minima deveria pedir a data de nascimento: %q", texto)
-	}
-	if texto := textoDaMensagem(t, ctx, db, "card_planos"); strings.Contains(texto, "← o que eu recomendo") {
-		t.Errorf("o card_planos não podia vazar a anotação do roteiro: %q", texto)
 	}
 	if texto := textoDaMensagem(t, ctx, db, "confirmacao_template"); strings.Contains(texto, "Os responsáveis") ||
 		!strings.Contains(texto, "aqui na escola.\n\nSe precisar") {
@@ -373,7 +382,7 @@ func TestSeedDoPlaybookSobeReaplicaEDesce(t *testing.T) {
 		t.Fatalf("reaplicar: %v", err)
 	}
 	contagens := map[string]int{
-		"playbook": 1, "pergunta": 4, "opcao_pergunta": 2, "mensagem_playbook": 43,
+		"playbook": 1, "pergunta": 4, "opcao_pergunta": 2, "mensagem_playbook": 42,
 		"palavra_chave": 2, "texto_da_escola": 9, "horario_do_playbook": 10,
 	}
 	for tabela, quero := range contagens {
@@ -900,7 +909,7 @@ func TestPlaybookRecusaDadoEstruturalmenteInvalido(t *testing.T) {
 		{
 			"marcador do texto da escola fora do conjunto",
 			`insert into texto_da_escola (playbook_id, marcador, valor)
-			 values ($1, 'PLANO', 'Mensal')`,
+			 values ($1, 'TURMA', 'Ballet 18h')`,
 			[]any{pb.ID},
 		},
 		{
@@ -1042,7 +1051,7 @@ func TestSubstituirPlaybookComViolacaoNaoCriaOLivro(t *testing.T) {
 	if categoria != "service" {
 		t.Fatalf("o seed não podia mudar com a recusa: boas_vindas veio %q", categoria)
 	}
-	if len(lido.Mensagens) != 43 {
+	if len(lido.Mensagens) != 42 {
 		t.Fatalf("o seed não podia mudar com a recusa: veio %d mensagens", len(lido.Mensagens))
 	}
 }

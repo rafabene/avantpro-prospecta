@@ -191,12 +191,12 @@ func NormalizarPalavraChave(palavra string) string {
 // nenhum, e a mensagem sairia com a lacuna que a ADR-024 (regra 8) proíbe.
 //
 // O cabeçalho de `roteiros.md` lista um **subconjunto** (ESCOLA, NOME, IDADE, MODALIDADE,
-// DIAS E HORÁRIOS, ENDEREÇO, DATA E HORA, FAIXA DE PREÇO, PLANO, PROFESSORA, DIFERENCIAL,
+// DIAS E HORÁRIOS, ENDEREÇO, DATA E HORA, FAIXA DE PREÇO, PROFESSORA, DIFERENCIAL,
 // COMO CHEGAR / PORTARIA, NOME DO ALUNO); os textos usam outros a mais — DURAÇÃO, DIA, HORÁRIO,
 // TURMA, MÊS, ATENDENTE, FORMAS DE PAGAMENTO, ... A divergência entre o cabeçalho e os textos é
 // decisão de **produto** em aberto (#97): o conjunto abaixo é a **união** dos dois, o que o
-// servidor aceita hoje. O marcador base aceita o índice da repetição (`[PLANO 2]`,
-// `[DIA E HORÁRIO 1]`), porque o número é da ocorrência, não do marcador.
+// servidor aceita hoje. O marcador base aceita o índice da repetição (`[DIA E HORÁRIO 2]`,
+// `[HORÁRIO 1]`), porque o número é da ocorrência, não do marcador.
 var marcadoresConhecidos = map[string]bool{
 	"ESCOLA":                 true,
 	"NOME":                   true,
@@ -214,9 +214,6 @@ var marcadoresConhecidos = map[string]bool{
 	"DURAÇÃO":                true,
 	"FAIXA DE PREÇO":         true,
 	"FORMAS DE PAGAMENTO":    true,
-	"PLANO":                  true,
-	"VALOR E CONDIÇÃO":       true,
-	"MOTIVO DA RECOMENDAÇÃO": true,
 	"PROFESSORA":             true,
 	"TURMA":                  true,
 	"DIFERENCIAL":            true,
@@ -242,8 +239,7 @@ var marcadorRe = regexp.MustCompile(`\[([A-ZÁÂÃÀÉÊÍÓÔÕÚÇ][^\[\]]*)\]
 //   - `HORÁRIO DE ATENDIMENTO` — o horário do playbook (`horario_do_playbook`, #100), que é derivado e
 //     não texto que a escola escreve;
 //   - `ATENDENTE` — quem atende é o usuário da sessão, e não dado da escola;
-//   - `MÊS` — a data combinada do retorno, e não um texto que a escola escreve sobre si;
-//   - `PLANO`, `VALOR E CONDIÇÃO`, `MOTIVO DA RECOMENDAÇÃO` — o catálogo comercial, que ainda não é tabela.
+//   - `MÊS` — a data combinada do retorno, e não um texto que a escola escreve sobre si.
 //
 // A lista é a **mesma** do `CHECK` da `texto_da_escola`, e é um teste que prova que as duas não divergem
 // (padrão de dados e migrações): esta é a origem, e a migração a espelha. A ordem é a da leitura de quem
@@ -274,7 +270,7 @@ func marcadorDaEscola(marcador string) bool {
 
 // marcadoresDesconhecidos devolve, sem repetir e em ordem de aparição, os marcadores do texto fora
 // do conjunto canônico. O número no fim é o índice da repetição e não faz parte do nome:
-// `[PLANO 2]` casa com `PLANO`.
+// `[DIA E HORÁRIO 2]` casa com `DIA E HORÁRIO`.
 func marcadoresDesconhecidos(texto string) []string {
 	var fora []string
 	vistos := map[string]bool{}

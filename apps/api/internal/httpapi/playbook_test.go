@@ -263,11 +263,11 @@ func TestSubstituirPlaybookRecusaComTexto(t *testing.T) {
 			campo: "perguntas[0].fonte_alternativas",
 		},
 		{
-			// `PLANO` é marcador conhecido do roteiro, mas **não** é um que a escola escreve: o texto da
+			// `TURMA` é marcador conhecido do roteiro, mas **não** é um que a escola escreve: o texto da
 			// escola é só o que a escola dita sobre si.
 			nome: "marcador do texto da escola fora do conjunto",
 			perturba: func(pb *api.Playbook) {
-				pb.TextosDaEscola[0].Marcador = api.TextoDaEscolaMarcador("PLANO")
+				pb.TextosDaEscola[0].Marcador = api.TextoDaEscolaMarcador("TURMA")
 			},
 			campo: "textos_da_escola[0].marcador",
 		},

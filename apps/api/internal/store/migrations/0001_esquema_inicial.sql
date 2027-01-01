@@ -496,7 +496,7 @@ Qual funciona melhor? A aula experimental é gratuita e você conhece a equipe e
 
   -- Os textos do roteiro, com a categoria de cada envio — `service` só dentro da janela de 24h;
   -- `utility` e `marketing` exigem template aprovado — e os marcadores no corpo, como a mensagem sai.
-  -- As três de uso humano (`card_planos`, `nao_aprovada`, `retorno_6_meses`) têm a categoria do envio
+  -- As duas de uso humano (`nao_aprovada`, `retorno_6_meses`) têm a categoria do envio
   -- declarada no roteiro; e as quatro perguntas de qualificação não estão aqui: o texto delas vive na
   -- `pergunta`, e duplicá-lo criaria duas verdades sobre a mesma fala.
   INSERT INTO mensagem_playbook (id, playbook_id, nome, texto, categoria) VALUES
@@ -637,15 +637,6 @@ A turma [TURMA] é de [IDADE] anos e a professora acompanha de perto. Quer que e
     (gen_random_uuid(), v_playbook, 'objecao_preco_teen', $txt$[NOME], sobre o valor: o que a gente viu na aula continua valendo.
 
 Se quem cuida disso não for você, me diga que eu falo com essa pessoa — assim você não precisa resolver isso sozinha(o).$txt$, 'service'),
-    (gen_random_uuid(), v_playbook, 'card_planos', $txt$[NOME], para [NOME DO ALUNO] eu recomendo o [PLANO 2], porque [MOTIVO DA RECOMENDAÇÃO].
-
-• [PLANO 1] — [VALOR E CONDIÇÃO]
-• [PLANO 2] — [VALOR E CONDIÇÃO]
-• [PLANO 3] — [VALOR E CONDIÇÃO]
-
-A matrícula na turma [TURMA] garante a vaga. Quer que eu já reserve?
-
-Se quem decide for outra pessoa, me avisa que eu falo com ela junto.$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'nao_aprovada', $txt$[NOME], agradecemos por trazer [NOME DO ALUNO] hoje 💛
 
 Nesta idade a gente observa muito a adaptação: se a criança já consegue acompanhar os comandos e a rotina da turma. Hoje ainda está nesse processo, e isso é comum — não é um problema.

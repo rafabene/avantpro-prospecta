@@ -57,7 +57,6 @@ O que **esta** tabela decide: o `code`, o status HTTP e se vale tentar de novo. 
 | `TRANSICAO_INVALIDA` | 422 | não | mudança de estado que a máquina não permite | — |
 | `DATA_NO_PASSADO` | 422 | não | agendamento retroativo | — |
 | `AVALIACAO_OBRIGATORIA` | 422 | não | faixa etária que exige avaliação de adaptação | — |
-| `QUARTO_PLANO` | 422 | não | máximo de 3 planos, 1 destacado — o teto é decisão de negócio, não do schema | — |
 
 ## Cadência
 
