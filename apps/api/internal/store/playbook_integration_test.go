@@ -472,11 +472,19 @@ func TestMarcadoresConsolidadosMoveODadoECicla(t *testing.T) {
 		}
 	}
 
+	// O `down` reverte **uma** migração por vez, a última aplicada: o laço desce até a `0015` sair de
+	// cena — a linha da sugestão voltar é o marco. Assim o teste não conta migrações: as que vierem
+	// depois dele são revertidas antes, e o que ele veio provar continua sendo a `0015`.
+	for i := 0; !existeMarcadorDaEscola(t, ctx, db, "SUGESTÃO DE ATIVIDADE"); i++ {
+		if i > 20 {
+			t.Fatal("o `down` não chegou à `0015`")
+		}
+		if err := Aplicar(ctx, dsn, Migracoes(), "down"); err != nil {
+			t.Fatalf("down %d: %v", i+1, err)
+		}
+	}
 	// O `down` devolve a forma da `0012` — as doze linhas e a oração da sugestão —, que é o ponto de
 	// partida para o `up` de novo provar a migração do valor.
-	if err := Aplicar(ctx, dsn, Migracoes(), "down"); err != nil {
-		t.Fatalf("down: %v", err)
-	}
 	if linhas := contar(t, ctx, db, "texto_da_escola"); linhas != 12 {
 		t.Fatalf("o down deveria restaurar os doze textos da escola, veio %d", linhas)
 	}
@@ -520,6 +528,47 @@ func TestMarcadoresConsolidadosMoveODadoECicla(t *testing.T) {
 	}
 	if linhas := contar(t, ctx, db, "texto_da_escola"); linhas != len(marcadoresDaEscola) {
 		t.Fatalf("o ciclo deveria terminar com %d textos da escola, veio %d", len(marcadoresDaEscola), linhas)
+	}
+}
+
+// A `retomada` não pode perguntar de novo o que a `boas_vindas` já perguntou: quem parou a conversa
+// **depois** de responder a idade receberia a mesma pergunta outra vez, e parece que o sistema não
+// estava prestando atenção. O texto passa a **oferecer ajuda**, que serve a qualquer ponto em que a
+// conversa parou — sem precisar do progresso da qualificação, que ainda não está modelado.
+func TestRetomadaNaoRepeteAIdadeNoSeed(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	dsn := startPostgres(t)
+
+	if err := Aplicar(ctx, dsn, Migracoes(), "up"); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	db, err := Connect(ctx, dsn)
+	if err != nil {
+		t.Fatalf("conectar: %v", err)
+	}
+	t.Cleanup(db.Close)
+
+	if texto := textoDaMensagem(t, ctx, db, "retomada"); strings.Contains(texto, "idade") {
+		t.Errorf("a retomada não podia perguntar a idade de novo: %q", texto)
+	} else if !strings.Contains(texto, "dúvida") {
+		t.Errorf("a retomada deveria oferecer ajuda a quem ficou com dúvida: %q", texto)
+	}
+
+	// O `down` devolve a forma da `0012` — a pergunta que a `boas_vindas` já fazia.
+	if err := Aplicar(ctx, dsn, Migracoes(), "down"); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	if texto := textoDaMensagem(t, ctx, db, "retomada"); !strings.Contains(texto, "qual a idade") {
+		t.Errorf("o down deveria devolver a pergunta da `0012`: %q", texto)
+	}
+
+	// E a migração é reaplicável: o `up` de novo corrige o texto que a `0012` semeou.
+	if err := Aplicar(ctx, dsn, Migracoes(), "up"); err != nil {
+		t.Fatalf("up de novo: %v", err)
+	}
+	if texto := textoDaMensagem(t, ctx, db, "retomada"); strings.Contains(texto, "qual a idade") {
+		t.Errorf("o up deveria corrigir de novo: %q", texto)
 	}
 }
 
