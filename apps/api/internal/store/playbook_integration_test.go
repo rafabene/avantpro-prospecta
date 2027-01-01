@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"regexp"
 	"strings"
@@ -98,10 +99,9 @@ func TestPlaybookMigracaoSobeReaplicaEDesce(t *testing.T) {
 		t.Fatalf("up repetido: %v", err)
 	}
 
-	// O `down` derruba tudo o que o `up` criou: não há mais "a migração anterior" a que voltar.
-	if err := Aplicar(ctx, dsn, Migracoes(), "down"); err != nil {
-		t.Fatalf("down: %v", err)
-	}
+	// O `down` derruba tudo o que o `up` criou: a cadeia inteira, **migração a migração** — não há mais
+	// "a migração anterior" a que voltar.
+	descerTudo(t, ctx, dsn, Migracoes())
 	for _, tabela := range tabelas {
 		if existsTable(t, ctx, dsn, tabela) {
 			t.Fatalf("o down deveria derrubar %s", tabela)
@@ -182,6 +182,61 @@ func TestSeedDoPlaybookSobeComOBancoNovo(t *testing.T) {
 	}
 	if porCategoria["service"] != 34 || porCategoria["utility"] != 5 || porCategoria["marketing"] != 3 {
 		t.Errorf("mensagens por categoria: veio %v", porCategoria)
+	}
+	// O **papel da mensagem no roteiro** (#257): o seed o traz, e a validação lá em cima já provou que
+	// ele passa. Quem envia: o roteiro manda o bot em quarenta e a **equipe** nas duas de uso humano —
+	// *"o bot **nunca** os envia"* —, e é isso que o motor de envio vai consultar antes de mandar.
+	porNome := map[string]MensagemPlaybook{}
+	porDono := map[string]int{}
+	for _, m := range pb.Mensagens {
+		porNome[m.Nome] = m
+		porDono[m.Dono]++
+		if m.Assunto == "" {
+			t.Errorf("a mensagem %q do seed não podia ficar sem título", m.Nome)
+		}
+		if !gatilhoDaMensagem(m.Gatilho) {
+			t.Errorf("o gatilho de %q está fora do conjunto: %q", m.Nome, m.Gatilho)
+		}
+	}
+	if porDono["bot"] != 40 || porDono["equipe"] != 2 {
+		t.Errorf("dono das mensagens: veio %v", porDono)
+	}
+	for _, nome := range []string{"nao_aprovada", "retorno_6_meses"} {
+		if m := porNome[nome]; m.Dono != "equipe" {
+			t.Errorf("%s é de uso humano, e o bot nunca a envia: veio dono %q", nome, m.Dono)
+		}
+	}
+	// O título (`assunto`) era o espelho do front (`dicionario.ts`) e passa a ser dado do servidor; o
+	// valor é o mesmo que a tela mostrava.
+	if m := porNome["boas_vindas"]; m.Assunto != "Boas-vindas" {
+		t.Errorf("o assunto de boas_vindas veio %q", m.Assunto)
+	}
+	// As esperas que a cadência agenda (ADR-003), em minutos depois da âncora.
+	esperas := map[string]int{
+		"followup_24h":             1200,
+		"retomada":                 1320,
+		"reagendamento_apos_falta": 2880,
+		"followup_valor":           5760,
+		"followup_7d":              10080,
+		"pos_aula":                 120,
+	}
+	for nome, espera := range esperas {
+		if m := porNome[nome]; m.EsperaMinutos == nil || *m.EsperaMinutos != espera {
+			t.Errorf("a espera de %s veio %v, esperava %d minutos", nome, m.EsperaMinutos, espera)
+		}
+	}
+	// A véspera e o dia da aula **não** são intervalo puro: o instante é regra da agenda (18h da véspera,
+	// 2h antes com piso das 8h), e a espera fica nula.
+	for _, nome := range []string{"lembrete_d_menos_1", "lembrete_d_0"} {
+		if m := porNome[nome]; m.EsperaMinutos != nil {
+			t.Errorf("%s não podia ter espera em minutos: veio %d", nome, *m.EsperaMinutos)
+		}
+	}
+	// Duas mensagens do mesmo momento: a confirmação de sempre e a do adolescente e adulto são a mesma
+	// âncora — quem escolhe entre elas é a idade, e não o gatilho.
+	if porNome["confirmacao"].Gatilho != porNome["confirmacao_teen"].Gatilho {
+		t.Errorf("as duas confirmações são o mesmo momento: veio %q e %q",
+			porNome["confirmacao"].Gatilho, porNome["confirmacao_teen"].Gatilho)
 	}
 	// As perguntas de qualificação não viram texto do playbook: o texto delas vive na `pergunta`.
 	for _, nome := range []string{"q_nome", "q_modalidade", "q_experiencia", "q_horario"} {
@@ -338,8 +393,9 @@ func TestSeedDoPlaybookSobeComOBancoNovo(t *testing.T) {
 	}
 }
 
-// O ciclo `up → up no-op → down → up` da migração única. O `down` derruba **tudo** o que o `up` criou —
-// as tabelas do playbook inclusive —, e o `up` de novo devolve o roteiro inteiro, e não uma sobra.
+// O ciclo `up → up no-op → down → up` da **cadeia de migrações**. O `down` derruba **tudo** o que o
+// `up` criou — as tabelas do playbook inclusive —, e o `up` de novo devolve o roteiro inteiro, e não uma
+// sobra.
 func TestSeedDoPlaybookSobeReaplicaEDesce(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
@@ -368,9 +424,7 @@ func TestSeedDoPlaybookSobeReaplicaEDesce(t *testing.T) {
 
 	// O `down` derruba tudo o que o `up` criou: as tabelas do playbook deixam de existir.
 	tabelasDoPlaybook := []string{"playbook", "pergunta", "opcao_pergunta", "mensagem_playbook", "palavra_chave", "texto_da_escola", "horario_do_playbook"}
-	if err := Aplicar(ctx, dsn, Migracoes(), "down"); err != nil {
-		t.Fatalf("down: %v", err)
-	}
+	descerTudo(t, ctx, dsn, Migracoes())
 	for _, tabela := range tabelasDoPlaybook {
 		if existsTable(t, ctx, dsn, tabela) {
 			t.Fatalf("o down deveria derrubar a tabela %s", tabela)
@@ -516,20 +570,166 @@ func TestTextoDaEscolaAceitaCadaMarcadorDaConstante(t *testing.T) {
 // delimitam; nenhum marcador do conjunto tem aspas no meio.
 func marcadoresDoCheck(t *testing.T, ctx context.Context, db *Postgres) []string {
 	t.Helper()
+	return valoresDoCheck(t, ctx, db, "ck_texto_da_escola_marcador")
+}
+
+// valoresDoCheck lê os valores que um `CHECK` de conjunto fechado aceita, direto da definição que o
+// Postgres guarda (`pg_get_constraintdef`). É o que compara a lista do banco com a constante do Go.
+func valoresDoCheck(t *testing.T, ctx context.Context, db *Postgres, constraint string) []string {
+	t.Helper()
 
 	var definicao string
 	if err := db.Pool.QueryRow(ctx, `
 		select pg_get_constraintdef(oid)
 		from pg_constraint
-		where conname = 'ck_texto_da_escola_marcador'`).Scan(&definicao); err != nil {
-		t.Fatalf("ler a definição do `CHECK` da texto_da_escola: %v", err)
+		where conname = $1`, constraint).Scan(&definicao); err != nil {
+		t.Fatalf("ler a definição do `CHECK` %s: %v", constraint, err)
 	}
 
-	var marcadores []string
+	var valores []string
 	for _, achado := range regexp.MustCompile(`'([^']*)'`).FindAllStringSubmatch(definicao, -1) {
-		marcadores = append(marcadores, achado[1])
+		valores = append(valores, achado[1])
 	}
-	return marcadores
+	return valores
+}
+
+// O `CHECK` do `dono` e o do `gatilho` e a constante do Go são a **mesma** lista, e é este teste que
+// impede que elas divirjam (#257, padrão de dados e migrações). Ele prova os **dois** sentidos: cada valor
+// da constante é **inserido** na tabela e passa; e a definição do `CHECK`, lida do banco, tem exatamente
+// os mesmos valores. As linhas do seed saem antes — com elas no lugar, quem recusaria a reinserção seria
+// a chave única do nome, e o `CHECK` deixaria de ser exercitado.
+func TestMensagemDoPlaybookAceitaCadaDonoEGatilhoDaConstante(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+
+	pb, err := db.LerPlaybook(ctx)
+	if err != nil {
+		t.Fatalf("o banco novo deveria subir com o playbook: %v", err)
+	}
+	if _, err := db.Pool.Exec(ctx, `delete from mensagem_playbook`); err != nil {
+		t.Fatalf("limpar as mensagens: %v", err)
+	}
+
+	inserir := func(nome, dono, gatilho string) error {
+		_, err := db.Pool.Exec(ctx, `
+			insert into mensagem_playbook (id, playbook_id, nome, texto, categoria, dono, assunto, gatilho)
+			values (gen_random_uuid(), $1, $2, 'texto', 'service', $3, 'título', $4)`,
+			pb.ID, nome, dono, nulo(gatilho))
+		return err
+	}
+
+	for i, dono := range donosDaMensagem {
+		if err := inserir(fmt.Sprintf("dono_%d", i), dono, ""); err != nil {
+			t.Errorf("o `CHECK` recusou o dono %q, que está na constante do código: %v", dono, err)
+		}
+	}
+	for i, gatilho := range gatilhosDaMensagem {
+		if err := inserir(fmt.Sprintf("gatilho_%d", i), "bot", gatilho); err != nil {
+			t.Errorf("o `CHECK` recusou o gatilho %q, que está na constante do código: %v", gatilho, err)
+		}
+	}
+	// O que **não** é do conjunto é recusado — e o gatilho nulo passa: é a mensagem que a escola cria e
+	// que ainda não tem lugar no fluxo; o `dono` nulo, não, porque ele é `NOT NULL`.
+	if err := inserir("dono_invalido", "diretor", ""); err == nil {
+		t.Error("o `CHECK` do dono aceitou diretor")
+	}
+	if err := inserir("gatilho_invalido", "bot", "quando_der"); err == nil {
+		t.Error("o `CHECK` do gatilho aceitou um valor de fora")
+	}
+	if err := inserir("sem_gatilho", "bot", ""); err != nil {
+		t.Errorf("o gatilho nulo é estado válido: %v", err)
+	}
+
+	for _, caso := range []struct {
+		constraint string
+		doCodigo   []string
+	}{
+		{"ck_mensagem_playbook_dono", donosDaMensagem},
+		{"ck_mensagem_playbook_gatilho", gatilhosDaMensagem},
+	} {
+		doCheck := map[string]bool{}
+		for _, valor := range valoresDoCheck(t, ctx, db, caso.constraint) {
+			doCheck[valor] = true
+		}
+		if len(doCheck) != len(caso.doCodigo) {
+			t.Fatalf("o `CHECK` %s tem %d valores e a constante tem %d",
+				caso.constraint, len(doCheck), len(caso.doCodigo))
+		}
+		for _, valor := range caso.doCodigo {
+			if !doCheck[valor] {
+				t.Errorf("o valor %q está na constante e não no `CHECK` %s", valor, caso.constraint)
+			}
+		}
+	}
+
+	// A espera não pode ser negativa — o `CHECK` do `espera_minutos` é uma faixa, e não uma lista.
+	if _, err := db.Pool.Exec(ctx, `
+		insert into mensagem_playbook (id, playbook_id, nome, texto, categoria, dono, assunto, espera_minutos)
+		values (gen_random_uuid(), $1, 'espera_negativa', 'texto', 'service', 'bot', 'título', -1)`,
+		pb.ID); err == nil {
+		t.Error("o `CHECK` da espera aceitou um valor negativo")
+	}
+}
+
+// O `PUT` do playbook edita o **texto** da mensagem; o papel dela no roteiro (#257) ele **preserva**. É o
+// que impede o defeito que o dado existe para evitar: salvar o texto pela tela apagaria o `dono` das duas
+// mensagens de uso humano, e elas passariam a ser enviáveis pelo bot — o oposto do que o roteiro decide.
+func TestPlaybookPreservaOPapelDaMensagemNaEdicao(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+	admin := inserirUsuario(t, db, "dona@escola.test", "admin", true)
+
+	antes, err := db.LerPlaybook(ctx)
+	if err != nil {
+		t.Fatalf("ler o playbook semeado: %v", err)
+	}
+
+	// O corpo é o que a tela manda: a leitura inteira, com o **texto** editado — e o papel da mensagem
+	// zerado, porque o formulário não o edita (é o `playbookDoRecurso` de uma leitura).
+	corpo := antes
+	corpo.Mensagens = append([]MensagemPlaybook(nil), antes.Mensagens...)
+	for i := range corpo.Mensagens {
+		corpo.Mensagens[i].Dono = ""
+		corpo.Mensagens[i].Assunto = ""
+		corpo.Mensagens[i].Gatilho = ""
+		corpo.Mensagens[i].EsperaMinutos = nil
+	}
+	corpo.Mensagens[0].Texto += " (editado pela escola)"
+	// E a mensagem **nova** da escola — a que ela cria pela tela — também vai sem o papel: não há o que
+	// preservar nela.
+	corpo.Mensagens = append(corpo.Mensagens, MensagemPlaybook{
+		Nome: "mensagem_nova_da_escola", Texto: "Oi! Passando para avisar.", Categoria: "service",
+	})
+
+	if err := db.SubstituirPlaybook(ctx, corpo, AuditEvent{AtorID: admin}); err != nil {
+		t.Fatalf("salvar o playbook editado: %v", err)
+	}
+
+	depois, err := db.LerPlaybook(ctx)
+	if err != nil {
+		t.Fatalf("reler o playbook: %v", err)
+	}
+	porNome := map[string]MensagemPlaybook{}
+	for _, m := range depois.Mensagens {
+		porNome[m.Nome] = m
+	}
+	if m := porNome["nao_aprovada"]; m.Dono != "equipe" {
+		t.Errorf("o dono da nao_aprovada era equipe e virou %q na edição", m.Dono)
+	}
+	if m := porNome["retorno_6_meses"]; m.Dono != "equipe" || m.Gatilho != "retorno_vencido" {
+		t.Errorf("o papel da retorno_6_meses não sobreviveu à edição: %+v", m)
+	}
+	if m := porNome["followup_7d"]; m.Assunto != "Último convite" || m.EsperaMinutos == nil || *m.EsperaMinutos != 10080 {
+		t.Errorf("o papel da followup_7d não sobreviveu à edição: %+v", m)
+	}
+	// A mensagem nova nasce com o **padrão**, e o padrão é a verdade: do bot (um texto novo não é de uso
+	// humano), sem título e sem lugar no fluxo — o **vazio é estado válido**: não cancela o envio, e a
+	// mensagem passa a sair quando o produto lhe der um momento e um título.
+	if m := porNome["mensagem_nova_da_escola"]; m.Dono != "bot" || m.Assunto != "" || m.Gatilho != "" || m.EsperaMinutos != nil {
+		t.Errorf("a mensagem nova nasceu com o papel %+v", m)
+	}
+	// A edição de verdade valeu: o texto mudou.
+	if m := porNome[antes.Mensagens[0].Nome]; !strings.HasSuffix(m.Texto, "(editado pela escola)") {
+		t.Errorf("a edição do texto não foi gravada: %q", m.Texto)
+	}
 }
 
 func textoDaMensagem(t *testing.T, ctx context.Context, db *Postgres, nome string) string {

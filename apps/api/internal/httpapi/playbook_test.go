@@ -35,9 +35,15 @@ func playbookDeTeste() store.Playbook {
 			},
 		},
 		Mensagens: []store.MensagemPlaybook{
-			{Nome: "boas_vindas", Texto: "Oi, [NOME]!", Categoria: "service"},
-			{Nome: "retomar_visita", Texto: "Oi [NOME], a visita continua de pé?", Categoria: "utility"},
-			{Nome: "matricula_aberta", Texto: "As matrículas abriram!", Categoria: "marketing"},
+			// O papel da mensagem no roteiro (#257): quem envia, o título e o que a origina. O
+			// `retomar_visita` é de **uso humano**, e é o `dono` que diz isso ao motor de envio.
+			{Nome: "boas_vindas", Texto: "Oi, [NOME]!", Categoria: "service",
+				Dono: "bot", Assunto: "Boas-vindas", Gatilho: "entrada", EsperaMinutos: ptr(0)},
+			{Nome: "retomar_visita", Texto: "Oi [NOME], a visita continua de pé?", Categoria: "utility",
+				Dono: "equipe", Assunto: "Retomada da visita", Gatilho: "fora_do_roteiro"},
+			{Nome: "matricula_aberta", Texto: "As matrículas abriram!", Categoria: "marketing",
+				Dono: "bot", Assunto: "Matrículas abertas", Gatilho: "fechamento_sem_matricula",
+				EsperaMinutos: ptr(5760)},
 		},
 		PalavrasChave: []string{"ballet", "jazz"},
 		NumerosTeste:  []string{"+5511988887777"},
@@ -120,6 +126,20 @@ func TestGetPlaybookComoAdmin(t *testing.T) {
 	porNome := map[string]api.MensagemDoPlaybook{}
 	for _, m := range pb.Mensagens {
 		porNome[m.Nome] = m
+	}
+	// O papel da mensagem no roteiro (#257) sai na leitura: é o que o motor de envio (o `dono`), a
+	// cadência (o `gatilho` e a espera) e a biblioteca de uso humano (o `assunto`) consomem.
+	if dono := porNome["retomar_visita"].Dono; dono == nil || *dono != api.DonoEquipe {
+		t.Errorf("o retomar_visita é de uso humano: veio dono %v", dono)
+	}
+	if assunto := porNome["boas_vindas"].Assunto; assunto == nil || *assunto != "Boas-vindas" {
+		t.Errorf("o assunto de boas_vindas: veio %v", assunto)
+	}
+	if gatilho := porNome["boas_vindas"].Gatilho; gatilho == nil || *gatilho != api.GatilhoEntrada {
+		t.Errorf("o gatilho de boas_vindas: veio %v", gatilho)
+	}
+	if espera := porNome["matricula_aberta"].EsperaMinutos; espera == nil || *espera != 5760 {
+		t.Errorf("a espera da matricula_aberta: veio %v", espera)
 	}
 	servico := porNome["boas_vindas"]
 	if servico.ExigeTemplate == nil || *servico.ExigeTemplate {
@@ -270,6 +290,30 @@ func TestSubstituirPlaybookRecusaComTexto(t *testing.T) {
 				pb.TextosDaEscola[0].Marcador = api.TextoDaEscolaMarcador("TURMA")
 			},
 			campo: "textos_da_escola[0].marcador",
+		},
+		{
+			// O papel da mensagem no roteiro (#257): os dois conjuntos são fechados e a espera não pode
+			// ser negativa, e a recusa chega no campo, como a categoria e o marcador. O **vazio** não é
+			// violação — é o corpo do `PUT`, que preserva o que está gravado.
+			nome: "dono fora do conjunto",
+			perturba: func(pb *api.Playbook) {
+				dono := api.MensagemDoPlaybookDono("diretor")
+				pb.Mensagens[0].Dono = &dono
+			},
+			campo: "mensagens[0].dono",
+		},
+		{
+			nome: "gatilho fora do conjunto",
+			perturba: func(pb *api.Playbook) {
+				gatilho := api.MensagemDoPlaybookGatilho("quando_der")
+				pb.Mensagens[0].Gatilho = &gatilho
+			},
+			campo: "mensagens[0].gatilho",
+		},
+		{
+			nome:     "espera negativa até o envio",
+			perturba: func(pb *api.Playbook) { pb.Mensagens[0].EsperaMinutos = ptr(-1) },
+			campo:    "mensagens[0].espera_minutos",
 		},
 	}
 

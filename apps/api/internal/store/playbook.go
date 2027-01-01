@@ -108,11 +108,38 @@ type OpcaoPergunta struct {
 
 // MensagemPlaybook é um texto do playbook com a categoria de template (ADR-008, regra 7): `service`
 // sai só na janela de 24h; `utility` e `marketing` exigem template aprovado na Meta.
+//
+// Junto do texto, a mensagem carrega **o papel dela no roteiro** (#257) — o que o roteiro usa e o
+// texto não diz:
+//
+//   - `Dono` é **quem envia**: o `bot` ou a `equipe`. É o que o motor de envio consulta antes de
+//     mandar — o roteiro marca os textos de **uso humano** com *"o bot nunca os envia"*, e sem este
+//     campo não havia como recusá-los;
+//   - `Assunto` é o **título** da mensagem, o que a escola reconhece na lista e o atendente lê na
+//     biblioteca de uso humano (F2.4). Ele não entra no texto que a pessoa recebe;
+//   - `Gatilho` é a **âncora** de que a mensagem pende (o fato que o motor observa), e
+//     `EsperaMinutos` é a espera pura entre a âncora e o envio (`0` no próprio fato, nulo quando o
+//     instante é uma regra da agenda). É o dado que a cadência agenda (ADR-003).
+//
+// Os quatro são **do produto**, não da escola: ela edita o `Texto`, e o papel da mensagem no fluxo é
+// decisão do roteiro. Por isso o `PUT` os **preserva** — quem os lê é o motor, a cadência e a
+// biblioteca, e a edição do texto não apaga o que ela não edita (veja `comMetadadosPreservados`).
 type MensagemPlaybook struct {
 	ID        string
 	Nome      string
 	Texto     string
 	Categoria string
+	// Dono é `bot` ou `equipe` (conjunto fechado, espelhado no `CHECK` da `mensagem_playbook`).
+	Dono string
+	// Assunto é o título da mensagem; vazio é estado válido ("ainda não tem título") e **não** cancela
+	// o envio — quem cancela é o marcador vazio (ADR-024, regra 8).
+	Assunto string
+	// Gatilho é a âncora (conjunto fechado); vazio é "sem lugar no fluxo do bot" — a mensagem que a
+	// escola cria pela tela não entra em nenhum momento do roteiro por si.
+	Gatilho string
+	// EsperaMinutos é a espera entre a âncora e o envio; nula quando o instante vem de uma regra da
+	// agenda (a véspera às 18h, o dia da aula com piso das 8h), e zero quando sai no próprio fato.
+	EsperaMinutos *int
 }
 
 // querier é o que uma leitura precisa: o pool ou a transação. É o que deixa a **mesma** leitura
@@ -262,6 +289,72 @@ var marcadoresDaEscola = []string{
 func marcadorDaEscola(marcador string) bool {
 	for _, conhecido := range marcadoresDaEscola {
 		if conhecido == marcador {
+			return true
+		}
+	}
+	return false
+}
+
+// Os **conjuntos fechados** do papel da mensagem no roteiro (#257). Os dois são vocabulário do
+// **produto**, e não da escola: ela edita o texto, e quem decide quem envia e quando a mensagem sai é o
+// roteiro. A lista é a **mesma** do `CHECK` da `mensagem_playbook`, e um teste de integração insere
+// cada valor dela no banco para provar que as duas não divergem (padrão de dados e migrações).
+
+// donoPadrao é o dono de quem o roteiro não numerou — a mensagem que a escola cria pela tela: quem
+// envia é o bot, porque um texto novo não é de uso humano até a escola dizer que é.
+const donoPadrao = "bot"
+
+// donosDaMensagem é `bot` (o motor) e `equipe` (o uso humano). É por ele que o motor recusa o envio
+// humano que o roteiro proíbe: as duas mensagens marcadas com `equipe` (`nao_aprovada`,
+// `retorno_6_meses`) o bot **nunca** envia.
+var donosDaMensagem = []string{"bot", "equipe"}
+
+// gatilhosDaMensagem é o conjunto **fechado** das âncoras: o fato que o motor observa para decidir que
+// a mensagem sai, e de que a cadência (ADR-003) agenda o envio. A ordem é a do atendimento — a
+// entrada, o agendamento, o depois da aula, o fora do roteiro, as dúvidas, a objeção e a cadência, os
+// casos sem turma, o opt-out e o uso humano. `espera_minutos` diz quanto depois da âncora ela sai.
+var gatilhosDaMensagem = []string{
+	"entrada",                  // a primeira mensagem da pessoa (palavra-chave ou anúncio)
+	"entrada_fora_do_horario",  // a primeira resposta, fora do expediente
+	"aluno_fora_do_horario",    // um aluno ou ex-aluno escreve fora do expediente
+	"aluno_ja_fez_aula",        // o contato já fez aula experimental antes
+	"horario_escolhido",        // a escolha do horário, com a vaga reservada
+	"confirmacao_enviada",      // logo depois da confirmação, no mesmo minuto
+	"agendamento",              // a aula agendada (a véspera e o dia da aula)
+	"aula_encerrada",           // o fim da aula experimental
+	"falta_registrada",         // a equipe marca que o aluno faltou
+	"conversa_encerrada",       // a pessoa sinaliza que a conversa acabou
+	"pergunta_do_lead",         // a pessoa pergunta o que o roteiro já responde
+	"fora_do_roteiro",          // a primeira mensagem que as respostas canônicas não cobrem
+	"fora_do_roteiro_repetido", // a segunda, ou o pedido de humano: a vez da equipe
+	"ultima_mensagem_do_lead",  // o lead parou de responder
+	"sem_turma",                // não existe turma para a idade ou a modalidade
+	"sem_vaga",                 // nenhuma turma compatível tem vaga
+	"idade_abaixo_do_minimo",   // a idade informada é menor que a mínima do playbook
+	"aniversario",              // o aniversário de quem está abaixo da idade mínima
+	"nao_vai_fechar",           // a pessoa sinaliza que não vai fechar, inclusive "vou pensar"
+	"objecao_declarada",        // a pessoa diz o que pesou (valor, horário, distância, timidez)
+	"fechamento_sem_matricula", // o atendente encerra o fechamento sem matrícula (o t0)
+	"opt_out_total",            // SAIR, PARAR ou CANCELAR
+	"opt_out_marketing",        // SEM OFERTAS ou NÃO QUERO OFERTAS
+	"avaliacao_nao_aprovada",   // a equipe registra que a criança não está pronta para a turma
+	"retorno_vencido",          // venceu a data combinada de tentar de novo
+}
+
+// donoDaMensagem e gatilhoDaMensagem são a régua da validação: o `CHECK` do banco recusa o mesmo
+// conjunto, e aqui ele ganha **texto e campo** para a tela.
+func donoDaMensagem(dono string) bool {
+	for _, conhecido := range donosDaMensagem {
+		if conhecido == dono {
+			return true
+		}
+	}
+	return false
+}
+
+func gatilhoDaMensagem(gatilho string) bool {
+	for _, conhecido := range gatilhosDaMensagem {
+		if conhecido == gatilho {
 			return true
 		}
 	}
@@ -510,6 +603,30 @@ func ValidarPlaybook(pb Playbook) []ViolacaoDoPlaybook {
 				Mensagem: fmt.Sprintf("O marcador [%s] não é conhecido do playbook.", marcador),
 			})
 		}
+
+		// O papel da mensagem no roteiro (#257): `dono` e `gatilho` são conjuntos fechados, e a espera
+		// não pode ser negativa — as três são invariantes do roteiro, e o banco as recusa pelo `CHECK`.
+		// **O vazio passa**: esses campos não são do `PUT` (quem os preserva é a escrita, casando pelo
+		// `nome`), então o que não veio não é violação; o que veio **errado** é, e vira recusa com
+		// campo e texto em vez do 500 de um erro de SQL.
+		if m.Dono != "" && !donoDaMensagem(m.Dono) {
+			violacoes = append(violacoes, ViolacaoDoPlaybook{
+				Parte: parteMensagens, Indice: i, Campo: "dono", Codigo: "DONO_INVALIDO",
+				Mensagem: "Quem envia o texto é o bot ou a equipe.",
+			})
+		}
+		if m.Gatilho != "" && !gatilhoDaMensagem(m.Gatilho) {
+			violacoes = append(violacoes, ViolacaoDoPlaybook{
+				Parte: parteMensagens, Indice: i, Campo: "gatilho", Codigo: "GATILHO_INVALIDO",
+				Mensagem: "O gatilho precisa ser um dos que o roteiro conhece.",
+			})
+		}
+		if m.EsperaMinutos != nil && *m.EsperaMinutos < 0 {
+			violacoes = append(violacoes, ViolacaoDoPlaybook{
+				Parte: parteMensagens, Indice: i, Campo: "espera_minutos", Codigo: "ESPERA_INVALIDA",
+				Mensagem: "A espera até o envio não pode ser negativa.",
+			})
+		}
 	}
 
 	// Textos da escola: o `marcador` é **vocabulário do produto** — conjunto fechado —, e repeti-lo faria
@@ -563,6 +680,12 @@ func ValidarPlaybook(pb Playbook) []ViolacaoDoPlaybook {
 // política de atendimento (o horário e o SLA) —, e um não pode apagar o do outro. O que garante isso é o
 // mesmo movimento do `apagarConteudo`: cada escritor mexe **só** nas suas tabelas e nas suas colunas —
 // aqui, nada de `horario_do_playbook` no laço e nada de `sla_minutos` no `update`.
+//
+// Pelo mesmo motivo ela **preserva o papel de cada mensagem no roteiro** (#257) — `dono`, `assunto`,
+// `gatilho` e `espera_minutos` —, que é do produto e não do formulário: quem os resolve é o
+// `comMetadadosPreservados`, casando pelo `nome` da mensagem, e o `PUT` só os muda quando o corpo os
+// traz. Sem isso, salvar o texto da escola apagaria o `dono` das duas mensagens de uso humano e as
+// tornaria enviáveis pelo bot — o oposto do que o roteiro decide.
 func (p *Postgres) SubstituirPlaybook(ctx context.Context, pb Playbook, autor AuditEvent) error {
 	if violacoes := ValidarPlaybook(pb); len(violacoes) > 0 {
 		return &PlaybookInvalido{Violacoes: violacoes}
@@ -598,6 +721,9 @@ func (p *Postgres) SubstituirPlaybook(ctx context.Context, pb Playbook, autor Au
 			pb.Latitude, pb.Longitude, pb.LinkMapa); err != nil {
 			return fmt.Errorf("gravar o playbook: %w", err)
 		}
+		// Não há antes: o papel de cada mensagem no roteiro vem do corpo, e o que ele não trouxer fica
+		// com o padrão — do bot, sem título e sem lugar no fluxo.
+		pb = comMetadadosPreservados(pb, nil)
 	case err != nil:
 		return fmt.Errorf("procurar o playbook: %w", err)
 	default:
@@ -607,6 +733,11 @@ func (p *Postgres) SubstituirPlaybook(ctx context.Context, pb Playbook, autor Au
 		if err != nil {
 			return err
 		}
+		// O `PUT` edita o **texto** da mensagem; o papel dela no roteiro (`dono`, `assunto`, `gatilho` e
+		// `espera_minutos`, #257) ele **preserva**: o corpo resolve cada um pelo que já estava gravado,
+		// casado pelo `nome`, e só o que veio no corpo vence. É o mesmo movimento do horário e do SLA —
+		// um escritor não apaga o do outro —, aqui dentro da própria mensagem.
+		pb = comMetadadosPreservados(pb, antes.Mensagens)
 		// Ato é mudança: uma edição que não muda nada não escreve nem audita, como a política de
 		// atendimento (ADR-018). O resumo vazio é "nada mudou".
 		if motivo = resumoDaEdicaoDoPlaybook(antes, pb); motivo == "" {
@@ -643,6 +774,46 @@ func (p *Postgres) SubstituirPlaybook(ctx context.Context, pb Playbook, autor Au
 		return fmt.Errorf("commit: %w", err)
 	}
 	return nil
+}
+
+// comMetadadosPreservados devolve o playbook com o **papel de cada mensagem no roteiro** (#257)
+// resolvido: `dono`, `assunto`, `gatilho` e `espera_minutos`. A régua é "o que veio no corpo vence; o
+// que não veio é o que já estava gravado; o que não tem nem um nem outro fica com o padrão" — e o
+// casamento é pelo `nome`, a chave estável da mensagem (a mesma que o provedor usa como nome de
+// template, ADR-025). É o que faz o `PUT`, que substitui o **texto** do playbook, não apagar o papel
+// que a edição do texto não edita: mesmo movimento do horário e do SLA, um escritor não apaga o do
+// outro. `anteriores` é `nil` na criação, quando não há o que preservar.
+func comMetadadosPreservados(pb Playbook, anteriores []MensagemPlaybook) Playbook {
+	porNome := make(map[string]MensagemPlaybook, len(anteriores))
+	for _, a := range anteriores {
+		porNome[a.Nome] = a
+	}
+
+	mensagens := make([]MensagemPlaybook, len(pb.Mensagens))
+	copy(mensagens, pb.Mensagens)
+	for i := range mensagens {
+		m := &mensagens[i]
+		antes := porNome[m.Nome]
+		if m.Dono == "" {
+			m.Dono = antes.Dono
+		}
+		if m.Dono == "" {
+			// A mensagem nova — a que a escola cria pela tela — nasce do bot: um texto que ela escreve
+			// não é de uso humano até ela dizer que é, e um `dono` vazio não passaria no `CHECK`.
+			m.Dono = donoPadrao
+		}
+		if m.Assunto == "" {
+			m.Assunto = antes.Assunto
+		}
+		if m.Gatilho == "" {
+			m.Gatilho = antes.Gatilho
+		}
+		if m.EsperaMinutos == nil {
+			m.EsperaMinutos = antes.EsperaMinutos
+		}
+	}
+	pb.Mensagens = mensagens
+	return pb
 }
 
 // gravarConteudo grava o conteúdo do playbook — perguntas com as suas alternativas, textos,
@@ -686,9 +857,10 @@ func gravarConteudo(ctx context.Context, tx pgx.Tx, playbookID string, pb Playbo
 			return fmt.Errorf("gerar id da mensagem: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `
-			insert into mensagem_playbook (id, playbook_id, nome, texto, categoria)
-			values ($1, $2, $3, $4, $5)`,
-			mid.String(), playbookID, m.Nome, m.Texto, m.Categoria); err != nil {
+			insert into mensagem_playbook (id, playbook_id, nome, texto, categoria, dono, assunto, gatilho, espera_minutos)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+			mid.String(), playbookID, m.Nome, m.Texto, m.Categoria, m.Dono, m.Assunto,
+			nulo(m.Gatilho), m.EsperaMinutos); err != nil {
 			return fmt.Errorf("gravar a mensagem %q: %w", m.Nome, err)
 		}
 	}
@@ -851,7 +1023,7 @@ func lerPerguntas(ctx context.Context, q querier, playbookID string) ([]Pergunta
 
 func lerMensagensDoPlaybook(ctx context.Context, q querier, playbookID string) ([]MensagemPlaybook, error) {
 	rows, err := q.Query(ctx, `
-		select id, nome, texto, categoria
+		select id, nome, texto, categoria, dono, assunto, gatilho, espera_minutos
 		from mensagem_playbook
 		where playbook_id = $1
 		order by nome`, playbookID)
@@ -863,8 +1035,13 @@ func lerMensagensDoPlaybook(ctx context.Context, q querier, playbookID string) (
 	var mensagens []MensagemPlaybook
 	for rows.Next() {
 		var m MensagemPlaybook
-		if err := rows.Scan(&m.ID, &m.Nome, &m.Texto, &m.Categoria); err != nil {
+		var gatilho *string
+		if err := rows.Scan(&m.ID, &m.Nome, &m.Texto, &m.Categoria, &m.Dono, &m.Assunto,
+			&gatilho, &m.EsperaMinutos); err != nil {
 			return nil, fmt.Errorf("ler a mensagem do playbook: %w", err)
+		}
+		if gatilho != nil {
+			m.Gatilho = *gatilho
 		}
 		mensagens = append(mensagens, m)
 	}
@@ -1073,6 +1250,9 @@ func mesmasAlternativas(a, b []OpcaoPergunta) bool {
 	return true
 }
 
+// mesmasMensagens compara as mensagens por **nome** e pelo que a edição edita — o texto, a categoria e
+// o papel da mensagem no roteiro (`dono`, `assunto`, `gatilho` e `espera_minutos`, #257), que o
+// chamador já resolveu. O `ID` fica de fora porque a gravação o regera.
 func mesmasMensagens(a, b []MensagemPlaybook) bool {
 	if len(a) != len(b) {
 		return false
@@ -1084,11 +1264,22 @@ func mesmasMensagens(a, b []MensagemPlaybook) bool {
 	porNome(a)
 	porNome(b)
 	for i := range a {
-		if a[i].Nome != b[i].Nome || a[i].Texto != b[i].Texto || a[i].Categoria != b[i].Categoria {
+		if a[i].Nome != b[i].Nome || a[i].Texto != b[i].Texto || a[i].Categoria != b[i].Categoria ||
+			a[i].Dono != b[i].Dono || a[i].Assunto != b[i].Assunto || a[i].Gatilho != b[i].Gatilho ||
+			!mesmoInteiro(a[i].EsperaMinutos, b[i].EsperaMinutos) {
 			return false
 		}
 	}
 	return true
+}
+
+// mesmoInteiro compara inteiros anuláveis: ausência só é igual a ausência (a espera da mensagem que não
+// tem intervalo, #257).
+func mesmoInteiro(a, b *int) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
 }
 
 // mesmosTextos compara duas listas de texto como **conjunto**: a ordem não importa, e a repetição

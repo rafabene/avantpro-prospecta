@@ -671,13 +671,24 @@ export interface components {
             /** @description o que a pessoa lê; único na pergunta */
             rotulo: string;
         };
-        /** @description Um texto do playbook com a categoria de envio (ADR-024, regra 7). O `nome` é a **chave** do texto, e é por ele que a leitura casa o template correspondente no catálogo do canal: o texto de `utility` ou `marketing` exige template aprovado no provedor. */
+        /** @description Um texto do playbook com a categoria de envio (ADR-024, regra 7). O `nome` é a **chave** do texto, e é por ele que a leitura casa o template correspondente no catálogo do canal: o texto de `utility` ou `marketing` exige template aprovado no provedor. Junto do texto vem o **papel da mensagem no roteiro** — quem a envia (`dono`), o título dela (`assunto`) e o que a origina (`gatilho` e `espera_minutos`) —: é o que o roteiro usa e o texto não diz, e é **do produto**, não do formulário. O `PUT` preserva esses quatro quando o corpo não os traz, casando pelo `nome`. */
         MensagemDoPlaybook: {
             /** @description a chave do texto (`boas_vindas`, `retomar_visita`); única no playbook */
             nome: string;
             /** @description o texto, com marcadores `[DADO]` conhecidos */
             texto: string;
             categoria: components["schemas"]["CategoriaDoEnvio"];
+            /**
+             * @description quem envia o texto: `bot` (o motor) ou `equipe` (o uso humano). É o que o motor de envio consulta antes de mandar — o roteiro marca os textos de uso humano com *"o bot nunca os envia"*. Conjunto fechado (`CHECK` no banco): um valor de fora é recusado com `422`. Um corpo que não o traga **preserva** o que está gravado; a mensagem nova nasce do `bot`.
+             * @enum {string}
+             */
+            dono?: "bot" | "equipe";
+            /** @description o **título** da mensagem: o que a escola reconhece na lista e o que o atendente lê na biblioteca de uso humano. Ele **não** entra no texto que a pessoa recebe, então vazio é estado válido — "ainda não tem título" — e **não** cancela o envio (quem cancela é o marcador vazio, ADR-024 regra 8). Um corpo que não o traga preserva o que está gravado. */
+            assunto?: string;
+            /** @description a **âncora** de que a mensagem pende: o fato que o motor observa para decidir que ela sai, e de que a cadência (ADR-003) agenda o envio. Conjunto fechado (`CHECK` no banco); **nulo** é "sem lugar no fluxo do bot" — a mensagem que a escola cria pela tela. Um corpo que não o traga preserva o que está gravado. */
+            gatilho?: ("entrada" | "entrada_fora_do_horario" | "aluno_fora_do_horario" | "aluno_ja_fez_aula" | "horario_escolhido" | "confirmacao_enviada" | "agendamento" | "aula_encerrada" | "falta_registrada" | "conversa_encerrada" | "pergunta_do_lead" | "fora_do_roteiro" | "fora_do_roteiro_repetido" | "ultima_mensagem_do_lead" | "sem_turma" | "sem_vaga" | "idade_abaixo_do_minimo" | "aniversario" | "nao_vai_fechar" | "objecao_declarada" | "fechamento_sem_matricula" | "opt_out_total" | "opt_out_marketing" | "avaliacao_nao_aprovada" | "retorno_vencido") | null;
+            /** @description a espera entre a âncora do `gatilho` e o envio: `0` é no próprio fato (a resposta que sai com a entrada, com a dúvida, com o opt-out), e nulo é quando o instante **não** é um intervalo, e sim uma regra da agenda (a véspera às 18h, o dia da aula com piso das 8h). Um corpo que não a traga preserva o que está gravado. */
+            espera_minutos?: number | null;
             /** @description **derivado**, só na leitura: se a categoria exige template aprovado no provedor — `true` para `utility` e `marketing`, `false` para `service` (que sai só na janela de 24h). O `PUT` o ignora. */
             exige_template?: boolean;
             /** @description **derivado**, só na leitura: se o template correspondente (casado pelo `nome` no catálogo do canal) está aprovado para envio. Sem canal ligado, ou com o canal fora, sai `false` com um aviso no log — o status **enriquece** a leitura, e não a derruba. O `PUT` o ignora. */
