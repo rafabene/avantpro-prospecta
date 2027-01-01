@@ -394,6 +394,19 @@ function Editor() {
 }
 
 /**
+ * As palavras-chave valem mais **ditas** do que contadas: a linha do resumo responde "como a conversa
+ * começa", e "BALLET · JAZZ" responde — "2 palavras-chave" só informa que existem duas. A partir de
+ * quatro o número volta, porque a linha é um mapa da tela, e não a lista.
+ */
+const PALAVRAS_NA_LINHA = 4;
+
+function resumoDasPalavrasChave(palavras: string[]): string {
+  if (palavras.length === 0) return "nenhuma palavra";
+  if (palavras.length > PALAVRAS_NA_LINHA) return `${palavras.length} palavras-chave`;
+  return palavras.join(" · ");
+}
+
+/**
  * ResumoDoPlaybook é o que a escola abre a tela para ver: **o que falta**. Ele não é um índice
  * decorativo — cada linha leva à seção, e cada pendência é a pergunta que ela veio responder.
  *
@@ -437,7 +450,7 @@ function ResumoDoPlaybook({
     {
       secao: "como-comeca",
       titulo: "Como a conversa começa",
-      estado: `${rascunho.palavrasChave.length} palavras-chave`,
+      estado: resumoDasPalavrasChave(rascunho.palavrasChave),
       alerta: false,
     },
     {
