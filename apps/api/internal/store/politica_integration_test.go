@@ -3,6 +3,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -223,5 +224,221 @@ func TestAlertaDeSLALeoSLADaPolitica(t *testing.T) {
 	}
 	if n, err := db.AlertarSLAs(ctx, fuso, agora); err != nil || n != 1 {
 		t.Fatalf("com SLA de 20 min a conversa deveria alertar uma vez: n=%d err=%v", n, err)
+	}
+}
+
+// A #100 troca o dado de lugar: o SLA e o horário saem das tabelas provisórias (`politica_atendimento`,
+// `horario_atendimento`) e passam para o playbook. A prova é o ciclo inteiro — o `up` **move o dado** (os
+// 20 min e as dez faixas) e derruba as tabelas antigas, o `up` repetido é no-op, e o `down` **devolve o
+// dado** para as tabelas antigas. O `down` importa tanto quanto o `up`: mover sem voltar perderia a
+// política da escola no `up → down → up`.
+func TestHorarioESLANoPlaybookMigracaoSobeReaplicaEDesce(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	dsn := startPostgres(t)
+
+	if err := Aplicar(ctx, dsn, Migracoes(), "up"); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	db, err := Connect(ctx, dsn)
+	if err != nil {
+		t.Fatalf("conectar: %v", err)
+	}
+	t.Cleanup(db.Close)
+
+	slaDoPlaybook := func() int {
+		t.Helper()
+		var sla int
+		if err := db.Pool.QueryRow(ctx, `select sla_minutos from playbook`).Scan(&sla); err != nil {
+			t.Fatalf("ler o SLA do playbook: %v", err)
+		}
+		return sla
+	}
+
+	// O dado migrou: as dez faixas e os 20 min estão no playbook.
+	if veio := contar(t, ctx, db, "horario_do_playbook"); veio != 10 {
+		t.Fatalf("o horário deveria ter ido para o playbook com 10 faixas, veio %d", veio)
+	}
+	if sla := slaDoPlaybook(); sla != 20 {
+		t.Fatalf("o SLA de 20 min deveria ter migrado, veio %d", sla)
+	}
+	// E as tabelas provisórias saíram.
+	for _, tabela := range []string{"horario_atendimento", "politica_atendimento"} {
+		if existsTable(t, ctx, dsn, tabela) {
+			t.Fatalf("a tabela provisória %s não deveria mais existir", tabela)
+		}
+	}
+
+	// `up` de novo é no-op: a migração não duplica as faixas nem reescreve o SLA.
+	if err := Aplicar(ctx, dsn, Migracoes(), "up"); err != nil {
+		t.Fatalf("up repetido: %v", err)
+	}
+	if veio := contar(t, ctx, db, "horario_do_playbook"); veio != 10 {
+		t.Fatalf("o up repetido não podia duplicar as faixas, veio %d", veio)
+	}
+
+	// O `down` devolve as tabelas antigas **com o dado**: as dez faixas e os 20 min voltam.
+	if err := Aplicar(ctx, dsn, Migracoes(), "down"); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	for _, tabela := range []string{"horario_atendimento", "politica_atendimento"} {
+		if !existsTable(t, ctx, dsn, tabela) {
+			t.Fatalf("o down deveria recriar %s", tabela)
+		}
+	}
+	if veio := contar(t, ctx, db, "horario_atendimento"); veio != 10 {
+		t.Fatalf("o down deveria devolver as 10 faixas, veio %d", veio)
+	}
+	var slaDeVolta int
+	if err := db.Pool.QueryRow(ctx, `select sla_minutos from politica_atendimento where id = 1`).Scan(&slaDeVolta); err != nil {
+		t.Fatalf("ler o SLA devolvido: %v", err)
+	}
+	if slaDeVolta != 20 {
+		t.Fatalf("o down deveria devolver os 20 min, veio %d", slaDeVolta)
+	}
+	if existsTable(t, ctx, dsn, "horario_do_playbook") {
+		t.Fatal("o down deveria derrubar a horario_do_playbook")
+	}
+	if existsColumn(t, ctx, dsn, "playbook", "sla_minutos") {
+		t.Fatal("o down deveria tirar a coluna sla_minutos do playbook")
+	}
+
+	// Reaplicar: o ciclo fecha, e o dado volta para o playbook.
+	if err := Aplicar(ctx, dsn, Migracoes(), "up"); err != nil {
+		t.Fatalf("reaplicar: %v", err)
+	}
+	if veio := contar(t, ctx, db, "horario_do_playbook"); veio != 10 {
+		t.Fatalf("reaplicar deveria devolver as 10 faixas ao playbook, veio %d", veio)
+	}
+	if sla := slaDoPlaybook(); sla != 20 {
+		t.Fatalf("reaplicar deveria devolver os 20 min, veio %d", sla)
+	}
+}
+
+// O critério de aceite da #100: o horário é **dado do playbook**, e mexer nele muda o **relógio do SLA**.
+// A faixa é trocada na própria `horario_do_playbook` — que é onde ela mora —, e a leitura seguinte já
+// responde diferente: não há cópia do horário no código.
+func TestMudarOHorarioNoPlaybookMudaORelogioDoSLA(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+	fuso := escola(t, "America/Sao_Paulo")
+	playbookID := idDoPlaybook(t, ctx, db)
+
+	// Um expediente só de segunda, das 08h às 12h: fora dele o relógio do SLA não anda.
+	if _, err := db.Pool.Exec(ctx, `delete from horario_do_playbook`); err != nil {
+		t.Fatalf("limpar o horário: %v", err)
+	}
+	if _, err := db.Pool.Exec(ctx, `
+		insert into horario_do_playbook (playbook_id, dia_da_semana, inicio, fim) values ($1, 1, 480, 720)`,
+		playbookID); err != nil {
+		t.Fatalf("gravar a faixa no playbook: %v", err)
+	}
+
+	// A espera útil das 10h de segunda às 11h, lida do playbook a cada vez.
+	relogio := func() time.Duration {
+		t.Helper()
+		politica, err := db.PoliticaDeAtendimento(ctx, fuso)
+		if err != nil {
+			t.Fatalf("ler a política: %v", err)
+		}
+		return politica.EsperaUtil(segundaNaEscola(t, 10, 0), segundaNaEscola(t, 11, 0))
+	}
+	if veio := relogio(); veio != time.Hour {
+		t.Fatalf("com a faixa 08h–12h, a espera das 10h às 11h é 1h, veio %s", veio)
+	}
+
+	// A escola **encurta a faixa** no playbook (08h–10h30): das 10h às 11h só contam 30 minutos.
+	if _, err := db.Pool.Exec(ctx, `
+		update horario_do_playbook set fim = 630 where playbook_id = $1 and dia_da_semana = 1`,
+		playbookID); err != nil {
+		t.Fatalf("mudar a faixa no playbook: %v", err)
+	}
+	if veio := relogio(); veio != 30*time.Minute {
+		t.Fatalf("mudar o horário no playbook deveria mudar o relógio do SLA: esperava 30m, veio %s", veio)
+	}
+
+	// E a escrita da política vai parar na **mesma** tabela do playbook: o PUT substitui as faixas de lá.
+	admin := inserirUsuario(t, db, "dona@escola.test", "admin", true)
+	if err := db.SubstituirPoliticaDeAtendimento(ctx,
+		[]Faixa{{DiaDaSemana: time.Monday, Inicio: 8 * 60, Fim: 18 * 60}}, 20*time.Minute,
+		AuditEvent{AtorID: admin}); err != nil {
+		t.Fatalf("gravar a política: %v", err)
+	}
+	if veio := contar(t, ctx, db, "horario_do_playbook"); veio != 1 {
+		t.Fatalf("a faixa da política deveria morar no playbook, veio %d faixa(s)", veio)
+	}
+	if veio := relogio(); veio != time.Hour {
+		t.Fatalf("com a faixa 08h–18h, a espera das 10h às 11h volta a ser 1h, veio %s", veio)
+	}
+}
+
+// A sutileza do #100: o playbook tem **dois escritores** — o roteiro (`SubstituirPlaybook`) e a política
+// (`SubstituirPoliticaDeAtendimento`) —, e um não pode apagar o dado do outro. Este é o sentido "salvar o
+// playbook não mexe na política": depois de trocar o roteiro inteiro, o horário e o SLA continuam os que
+// a política gravou. O que garante é o `apagarConteudo` não listar a `horario_do_playbook` e o `update` da
+// configuração não tocar o `sla_minutos`.
+func TestSalvarPlaybookNaoMexeNaPolitica(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+	fuso := escola(t, "America/Sao_Paulo")
+	admin := inserirUsuario(t, db, "dona@escola.test", "admin", true)
+
+	// A política gravada pela tela: uma faixa de terça e SLA de 45 min.
+	if err := db.SubstituirPoliticaDeAtendimento(ctx,
+		[]Faixa{{DiaDaSemana: time.Tuesday, Inicio: 9 * 60, Fim: 13 * 60}}, 45*time.Minute,
+		AuditEvent{AtorID: admin}); err != nil {
+		t.Fatalf("gravar a política: %v", err)
+	}
+
+	// A escola salva o roteiro inteiro por cima do seed.
+	if err := db.SubstituirPlaybook(ctx, playbookDeTeste(), AuditEvent{AtorID: admin}); err != nil {
+		t.Fatalf("salvar o playbook: %v", err)
+	}
+
+	// A política continua a mesma: as faixas, o SLA e a leitura.
+	if veio := contar(t, ctx, db, "horario_do_playbook"); veio != 1 {
+		t.Fatalf("o playbook não podia apagar o horário: veio %d faixa(s)", veio)
+	}
+	politica, err := db.PoliticaDeAtendimento(ctx, fuso)
+	if err != nil {
+		t.Fatalf("ler a política: %v", err)
+	}
+	if politica.SLA != 45*time.Minute {
+		t.Fatalf("o playbook não podia apagar o SLA: veio %v", politica.SLA)
+	}
+	if faixas := politica.Horario.Faixas(); len(faixas) != 1 ||
+		faixas[0].DiaDaSemana != time.Tuesday || faixas[0].Inicio != 9*60 || faixas[0].Fim != 13*60 {
+		t.Fatalf("o playbook não podia mexer no horário: veio %+v", faixas)
+	}
+}
+
+// O outro sentido da sutileza: salvar a política não mexe no **roteiro**. O playbook inteiro do seed —
+// configuração, perguntas, textos, palavras-chave e textos da escola — continua de pé depois do PUT.
+func TestSalvarPoliticaNaoMexeNoPlaybook(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+	admin := inserirUsuario(t, db, "dona@escola.test", "admin", true)
+
+	antes, err := db.LerPlaybook(ctx)
+	if err != nil {
+		t.Fatalf("ler o playbook do seed: %v", err)
+	}
+
+	if err := db.SubstituirPoliticaDeAtendimento(ctx,
+		[]Faixa{{DiaDaSemana: time.Wednesday, Inicio: 8 * 60, Fim: 12 * 60}}, 30*time.Minute,
+		AuditEvent{AtorID: admin}); err != nil {
+		t.Fatalf("gravar a política: %v", err)
+	}
+
+	depois, err := db.LerPlaybook(ctx)
+	if err != nil {
+		t.Fatalf("reler o playbook: %v", err)
+	}
+	if depois.ID != antes.ID || depois.AvaliacaoIdadeMin != antes.AvaliacaoIdadeMin ||
+		depois.AvaliacaoIdadeMax != antes.AvaliacaoIdadeMax || depois.RetornoMeses != antes.RetornoMeses ||
+		depois.LinkMapa != antes.LinkMapa {
+		t.Fatalf("a política não podia mexer na configuração: antes %+v, depois %+v", antes, depois)
+	}
+	if len(depois.Perguntas) != len(antes.Perguntas) || len(depois.Mensagens) != len(antes.Mensagens) ||
+		len(depois.PalavrasChave) != len(antes.PalavrasChave) || len(depois.TextosDaEscola) != len(antes.TextosDaEscola) {
+		t.Fatalf("a política não podia apagar o roteiro: %d perguntas, %d textos, %d palavras, %d textos da escola",
+			len(depois.Perguntas), len(depois.Mensagens), len(depois.PalavrasChave), len(depois.TextosDaEscola))
 	}
 }

@@ -26,9 +26,11 @@ const ActionPlaybookAlterado = "playbook_changed"
 // marcadores desses textos resolvem. A edição é o que a escola vê, e é o que a conversa usa no momento
 // seguinte: salvar vale na hora, e a leitura não toma id.
 //
-// O horário de atendimento **não** mora aqui ainda: o destino dele é o playbook, e quem o traz é a
-// #100. Até lá, quem responde "está aberto?" continua sendo a política provisória da v0.1
-// (`horario_atendimento` + `politica_atendimento`).
+// O horário de atendimento e o SLA **moram no playbook** desde a #100 (ADR-023) — as faixas na
+// `horario_do_playbook` e o SLA na coluna `sla_minutos` —, mas **não** nesta struct: quem os edita é a
+// política de atendimento (`/api/v1/politica-de-atendimento`), e não a edição do roteiro. Os dois
+// escritores são donos de partes diferentes do playbook e não se apagam (veja `apagarConteudo` e
+// `SubstituirPoliticaDeAtendimento`), por isso esta leitura — e a edição — os deixam de fora.
 type Playbook struct {
 	ID string
 	// Faixa etária da avaliação de adaptação: abaixo do mínimo é o aniversário; acima do máximo, a
@@ -241,7 +243,8 @@ var marcadorRe = regexp.MustCompile(`\[([A-ZÁÂÃÀÉÊÍÓÔÕÚÇ][^\[\]]*)\]
 //   - `NOME`, `NOME DO ALUNO` e `IDADE` — do contato e do lead, em tempo de execução;
 //   - `MODALIDADE`, `TURMA`, `DIA`, `DIA E HORÁRIO`, `DIAS E HORÁRIOS`, `HORÁRIO`, `DATA E HORA` — da turma
 //     e do agendamento (`TURMA` e `PROFESSORA` dependem da #102);
-//   - `HORÁRIO DE ATENDIMENTO` — a #100, quando o horário entrar no playbook;
+//   - `HORÁRIO DE ATENDIMENTO` — o horário do playbook (`horario_do_playbook`, #100), que é derivado e
+//     não texto que a escola escreve;
 //   - `ATENDENTE` — quem atende é o usuário da sessão, e não dado da escola;
 //   - `MÊS` — a data combinada do retorno, e não um texto que a escola escreve sobre si;
 //   - `PLANO`, `VALOR E CONDIÇÃO`, `MOTIVO DA RECOMENDAÇÃO` — o catálogo comercial, que ainda não é tabela.
@@ -570,6 +573,11 @@ func ValidarPlaybook(pb Playbook) []ViolacaoDoPlaybook {
 // ser sensível a caixa e acento, e o marcador desconhecido moram lá; as demais repetem, com texto, o
 // que o banco já recusa — categoria, tipo/fonte, alternativa, ordem, nome, escolha, faixa, prazo e
 // mapa — para a tela mostrar no campo, em vez do 500 de um erro de SQL.
+//
+// A edição **preserva** o horário e o SLA: o playbook tem dois escritores — esta função (o roteiro) e a
+// política de atendimento (o horário e o SLA) —, e um não pode apagar o do outro. O que garante isso é o
+// mesmo movimento do `apagarConteudo`: cada escritor mexe **só** nas suas tabelas e nas suas colunas —
+// aqui, nada de `horario_do_playbook` no laço e nada de `sla_minutos` no `update`.
 func (p *Postgres) SubstituirPlaybook(ctx context.Context, pb Playbook, autor AuditEvent) error {
 	if violacoes := ValidarPlaybook(pb); len(violacoes) > 0 {
 		return &PlaybookInvalido{Violacoes: violacoes}
@@ -736,6 +744,10 @@ func gravarConteudo(ctx context.Context, tx pgx.Tx, playbookID string, pb Playbo
 // de gravar o novo é o que faz o playbook refletir exatamente o que foi enviado, sem sobras do que
 // saiu. A alternativa sai junto com a pergunta (a FK composta é `on delete cascade`), então o laço só
 // lista as tabelas do playbook.
+//
+// O horário (`horario_do_playbook`) **não** entra na lista, e é de propósito: ele é do outro escritor do
+// playbook — a política de atendimento (`SubstituirPoliticaDeAtendimento`) —, e a edição do roteiro não
+// o apaga. Pelo mesmo motivo o `update` da configuração não toca a coluna `sla_minutos`.
 func apagarConteudo(ctx context.Context, tx pgx.Tx, playbookID string) error {
 	// Os nomes são constantes do código, não entrada de fora: o laço é só para não repetir a query. A
 	// alternativa sai junto com a pergunta (a FK composta é `on delete cascade`).

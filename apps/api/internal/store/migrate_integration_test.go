@@ -194,9 +194,8 @@ func TestEmbeddedMigrationsCreateDropAndReapply(t *testing.T) {
 	base := Migracoes()
 	tabelas := []string{
 		"app_user", "session", "audit_log", "contato", "conversa", "mensagem", "reaction", "channel",
-		"horario_atendimento", "politica_atendimento",
 		"playbook", "pergunta", "opcao_pergunta", "mensagem_playbook", "palavra_chave", "numero_teste",
-		"texto_da_escola",
+		"texto_da_escola", "horario_do_playbook",
 	}
 
 	if err := Aplicar(ctx, dsn, base, "up"); err != nil {

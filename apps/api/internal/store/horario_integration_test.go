@@ -3,18 +3,31 @@
 package store
 
 import (
+	"context"
 	"testing"
 	"time"
 )
 
+// idDoPlaybook devolve o id da linha única do playbook — o dono das faixas desde a #100. Os testes que
+// inserem faixa crua precisam dele: a `horario_do_playbook` tem FK para a `playbook`.
+func idDoPlaybook(t *testing.T, ctx context.Context, db *Postgres) string {
+	t.Helper()
+	var id string
+	if err := db.Pool.QueryRow(ctx, `select id from playbook`).Scan(&id); err != nil {
+		t.Fatalf("ler o id do playbook: %v", err)
+	}
+	return id
+}
+
 // A migração traz o horário da escola-piloto (a dívida da v0.1, dita no próprio SQL): dez faixas,
 // segunda a quinta com duas (o intervalo entre a manhã e a tarde), sexta só à tarde, sábado de
-// manhã e domingo sem faixa. É o que o #84 entrega para o #85 consumir.
+// manhã e domingo sem faixa. Desde a #100 ele mora no playbook (`horario_do_playbook`), e é de lá que
+// a política o lê.
 func TestHorarioDeAtendimentoDaMigracao(t *testing.T) {
 	db, ctx := bancoMigrado(t)
 	fuso := escola(t, "America/Sao_Paulo")
 
-	if veio := contar(t, ctx, db, "horario_atendimento"); veio != 10 {
+	if veio := contar(t, ctx, db, "horario_do_playbook"); veio != 10 {
 		t.Fatalf("o horário da migração deveria ter 10 faixas, tem %d", veio)
 	}
 
@@ -85,21 +98,30 @@ func TestHorarioDeAtendimentoUsaOFusoDaEscola(t *testing.T) {
 }
 
 // As invariantes moram no banco: faixa que não começa antes de terminar, dia fora de 0..6 e faixa
-// repetida são recusados. O código com bug não grava horário impossível.
+// repetida são recusados. O código com bug não grava horário impossível. Desde a #100 o horário é do
+// playbook, e a faixa carrega o `playbook_id` do dono.
 func TestHorarioDeAtendimentoRecusaFaixaInvalida(t *testing.T) {
 	db, ctx := bancoMigrado(t)
+	playbookID := idDoPlaybook(t, ctx, db)
 
 	casos := []struct {
 		nome  string
 		query string
+		args  []any
 	}{
-		{"faixa que termina antes de começar", `insert into horario_atendimento (dia_da_semana, inicio, fim) values (0, 600, 300)`},
-		{"dia da semana fora de 0..6", `insert into horario_atendimento (dia_da_semana, inicio, fim) values (7, 600, 900)`},
-		{"faixa repetida", `insert into horario_atendimento (dia_da_semana, inicio, fim) values (1, 510, 660)`},
+		{"faixa que termina antes de começar",
+			`insert into horario_do_playbook (playbook_id, dia_da_semana, inicio, fim) values ($1, 0, 600, 300)`,
+			[]any{playbookID}},
+		{"dia da semana fora de 0..6",
+			`insert into horario_do_playbook (playbook_id, dia_da_semana, inicio, fim) values ($1, 7, 600, 900)`,
+			[]any{playbookID}},
+		{"faixa repetida",
+			`insert into horario_do_playbook (playbook_id, dia_da_semana, inicio, fim) values ($1, 1, 510, 660)`,
+			[]any{playbookID}},
 	}
 	for _, c := range casos {
 		t.Run(c.nome, func(t *testing.T) {
-			if _, err := db.Pool.Exec(ctx, c.query); err == nil {
+			if _, err := db.Pool.Exec(ctx, c.query, c.args...); err == nil {
 				t.Errorf("o banco deveria recusar: %s", c.nome)
 			}
 		})
