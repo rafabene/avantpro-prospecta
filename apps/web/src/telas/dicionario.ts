@@ -156,6 +156,7 @@ const RECURSO_DO_CAMINHO: Record<string, string> = {
   pendencias: "Pendências",
   "politica-de-atendimento": "Política de atendimento",
   playbook: "Playbook",
+  leads: "Qualificação",
   auditoria: "Auditoria",
   templates: "Templates",
   eventos: "Tempo real",

@@ -48,6 +48,12 @@ O que **esta** tabela decide: o `code`, o status HTTP e se vale tentar de novo. 
 | --- | --- | --- | --- | --- |
 | `PLAYBOOK_INVALIDO` | 422 | não | invariante do roteiro ferida — palavra-chave ambígua, marcador desconhecido, categoria ausente ou inválida, ordem ou nome repetidos, fonte/tipo incoerentes, alternativa indevida, faixa, prazo ou mapa —, com os campos em `errors[]` | — |
 
+## Qualificação
+
+| Código | HTTP | Retry | Quando | Do provedor |
+| --- | --- | --- | --- | --- |
+| `QUEM_ESCREVE_INVALIDO` | 422 | não | `quem_escreve` fora do conjunto fechado (`aluno`, `responsavel`) — o valor de fora do domínio, com os campos em `errors[]` | — |
+
 ## Agenda
 
 | Código | HTTP | Retry | Quando | Do provedor |

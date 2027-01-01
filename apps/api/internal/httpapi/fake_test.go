@@ -87,6 +87,14 @@ type fakeBanco struct {
 	playbook        store.Playbook
 	playbookErr     error
 	autorDoPlaybook store.AuditEvent
+
+	// A qualificação (#265): a leitura e a escrita devolvem o que o teste pôs (ou o erro, tipicamente
+	// ErrNotFound); a escrita valida como o store (chama a **mesma** função), e o pedido fica guardado
+	// para o teste conferir a tradução do contrato sem um banco de verdade.
+	lead           store.Lead
+	leadErr        error
+	pedidoDeLead   store.NovoLead
+	correcaoDeLead store.AlteracaoDeLead
 }
 
 // chamadaDePosse é o que o handler pediu ao banco: a ação, a conversa, o ator e o prazo.
@@ -642,6 +650,37 @@ func (f *fakeBanco) SubstituirPlaybook(_ context.Context, pb store.Playbook, aut
 	f.autorDoPlaybook = autor
 	f.playbook = pb
 	return nil
+}
+
+// CriarLead devolve o lead que o teste pôs e valida o `quem_escreve` como o store — a **mesma**
+// função. É o que dá o `422` do handler sem um banco de verdade: no store quem recusa é o `CHECK`, e
+// ele não existe aqui.
+func (f *fakeBanco) CriarLead(_ context.Context, novo store.NovoLead) (store.Lead, error) {
+	if violacoes := store.ValidarQuemEscreve(novo.QuemEscreve); len(violacoes) > 0 {
+		return store.Lead{}, &store.LeadInvalido{Violacoes: violacoes}
+	}
+	if f.leadErr != nil {
+		return store.Lead{}, f.leadErr
+	}
+	f.pedidoDeLead = novo
+	return f.lead, nil
+}
+
+// LeadPorID devolve o que o teste pôs (ou o erro, tipicamente ErrNotFound): a leitura real é do banco.
+func (f *fakeBanco) LeadPorID(context.Context, string) (store.Lead, error) {
+	return f.lead, f.leadErr
+}
+
+// AtualizarLead guarda a correção e valida o `quem_escreve` como o store, pelo mesmo motivo da criação.
+func (f *fakeBanco) AtualizarLead(_ context.Context, _ string, alt store.AlteracaoDeLead) (store.Lead, error) {
+	if violacoes := store.ValidarQuemEscreve(alt.QuemEscreve); len(violacoes) > 0 {
+		return store.Lead{}, &store.LeadInvalido{Violacoes: violacoes}
+	}
+	if f.leadErr != nil {
+		return store.Lead{}, f.leadErr
+	}
+	f.correcaoDeLead = alt
+	return f.lead, nil
 }
 
 var _ Banco = (*fakeBanco)(nil)
