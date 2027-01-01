@@ -20,6 +20,11 @@ const ActionPoliticaDeAtendimentoAlterada = "attendance_policy_changed"
 // atendimento e o SLA. Os dois são o mesmo animal — a política da escola —, e por isso moram juntos
 // e são lidos juntos. O SLA deixou de ser a constante `SLADeAtendimento` e passou a ser dado: o
 // valor é lido a cada requisição, então muda na tela vale **sem restart**.
+//
+// O horário e o SLA são **dado do playbook** (ADR-023, ADR-024; #100): as faixas vivem na
+// `horario_do_playbook` e o SLA na coluna `sla_minutos` da `playbook`. Esta struct é a **vista** que a
+// rota da política monta a partir deles — quem lê não precisa saber onde o dado mora, e a tela da v0.1
+// não mudou.
 type PoliticaDeAtendimento struct {
 	// Horario responde "está aberto?" e mede a espera útil — o relógio que o SLA conta.
 	Horario *Horario
@@ -47,17 +52,17 @@ func (p PoliticaDeAtendimento) SLAEstourando(estado string, aguardandoDesde *tim
 	return p.Horario.EsperaUtil(*aguardandoDesde, agora) > p.SLA
 }
 
-// PoliticaDeAtendimento lê as faixas e o SLA e monta a política no fuso da escola. O fuso não mora
-// nas tabelas: é configuração de quem lê (`SCHOOL_TIMEZONE`), e mudá-lo muda a resposta sem
-// migração.
+// PoliticaDeAtendimento lê o SLA e as faixas **do playbook** e monta a política no fuso da escola. O
+// fuso não mora nas tabelas: é configuração de quem lê (`SCHOOL_TIMEZONE`), e mudá-lo muda a resposta
+// sem migração.
 //
-// As duas leituras não vão numa transação: a política é recomputada a cada requisição, o PUT é
-// atômico (o banco nunca guarda metade), e o pior caso de um PUT entre as duas é uma resposta com
-// metade velha e metade nova — a leitura seguinte já é consistente. Uma transação por leitura da
-// inbox custaria mais do que isso protege.
+// As duas leituras não vão numa transação: a política é recomputada a cada requisição, o PUT é atômico
+// (o banco nunca guarda metade), e o pior caso de um PUT entre as duas é uma resposta com metade velha e
+// metade nova — a leitura seguinte já é consistente. Uma transação por leitura da inbox custaria mais do
+// que isso protege.
 func (p *Postgres) PoliticaDeAtendimento(ctx context.Context, loc *time.Location) (PoliticaDeAtendimento, error) {
 	var slaMinutos int
-	if err := p.Pool.QueryRow(ctx, `select sla_minutos from politica_atendimento where id = 1`).Scan(&slaMinutos); err != nil {
+	if err := p.Pool.QueryRow(ctx, `select sla_minutos from playbook`).Scan(&slaMinutos); err != nil {
 		return PoliticaDeAtendimento{}, fmt.Errorf("ler o SLA de atendimento: %w", err)
 	}
 
@@ -68,14 +73,14 @@ func (p *Postgres) PoliticaDeAtendimento(ctx context.Context, loc *time.Location
 	return PoliticaDeAtendimento{Horario: NovoHorario(loc, faixas), SLA: time.Duration(slaMinutos) * time.Minute}, nil
 }
 
-// lerFaixas lê as faixas do horário de quem consulta: o pool, na leitura, ou a transação, no PUT,
-// para a leitura e a escrita verem o mesmo estado.
+// lerFaixas lê as faixas do horário do playbook de quem consulta: o pool, na leitura, ou a transação, no
+// PUT, para a leitura e a escrita verem o mesmo estado.
 func lerFaixas(ctx context.Context, q interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }) ([]Faixa, error) {
 	rows, err := q.Query(ctx, `
 		select dia_da_semana, inicio, fim
-		from horario_atendimento
+		from horario_do_playbook
 		order by dia_da_semana, inicio`)
 	if err != nil {
 		return nil, fmt.Errorf("listar horário de atendimento: %w", err)
@@ -133,11 +138,11 @@ var diasDaSemana = map[time.Weekday]string{
 
 // ValidarPoliticaDeAtendimento recusa, sobre o **conjunto inteiro**, o que o banco não recusa
 // sozinho com texto. As invariantes de uma faixa (dia em 0..6, inicio/fim em 0..1440, inicio < fim)
-// também são `CHECK` da tabela, e a faixa repetida é a chave primária; aqui elas ganham **texto**,
-// em vez do 500 de um erro de SQL. A **sobreposição** entre faixas do mesmo dia não está no banco:
-// duas faixas que compartilham um minuto tornam o expediente ambíguo, e a decisão é recusá-la aqui,
-// no único lugar que vê o conjunto todo (a tela não vê, porque editar faixa a faixa não conhece as
-// vizinhas). `fim` é exclusivo, então faixas que se encostam (12:00) **não** se sobrepõem.
+// também são `CHECK` da `horario_do_playbook`, e a faixa repetida é a chave primária; aqui elas ganham
+// **texto**, em vez do 500 de um erro de SQL. A **sobreposição** entre faixas do mesmo dia não está no
+// banco: duas faixas que compartilham um minuto tornam o expediente ambíguo, e a decisão é recusá-la
+// aqui, no único lugar que vê o conjunto todo (a tela não vê, porque editar faixa a faixa não conhece
+// as vizinhas). `fim` é exclusivo, então faixas que se encostam (12:00) **não** se sobrepõem.
 func ValidarPoliticaDeAtendimento(faixas []Faixa) []ViolacaoDaPolitica {
 	var violacoes []ViolacaoDaPolitica
 	for i, f := range faixas {
@@ -176,14 +181,20 @@ func ValidarPoliticaDeAtendimento(faixas []Faixa) []ViolacaoDaPolitica {
 	return violacoes
 }
 
-// SubstituirPoliticaDeAtendimento grava a política nova — as faixas e o SLA — numa **transação
-// só**: o banco nunca fica com metade da política, e a validação acontece antes de qualquer escrita.
-// Compara com a atual e, quando nada muda, não escreve nem audita: ato é mudança, e um PUT
+// SubstituirPoliticaDeAtendimento grava a política nova — as faixas e o SLA — **no playbook**, numa
+// **transação só**: o banco nunca fica com metade da política, e a validação acontece antes de qualquer
+// escrita. Compara com a atual e, quando nada muda, não escreve nem audita: ato é mudança, e um PUT
 // idempotente não é um ato.
 //
-// A linha da política é travada (`for update`) antes do replace: com dois admins salvando ao mesmo
-// tempo, o segundo espera o primeiro, em vez de correr com o `DELETE`+`INSERT` do horário. A
-// auditoria entra na mesma transação do ato (ADR-018): mudar a política sem prova não acontece.
+// A linha do playbook é travada (`for update`) antes do replace: com dois admins salvando ao mesmo
+// tempo, o segundo espera o primeiro, em vez de correr com o `DELETE`+`INSERT` do horário. O mesmo
+// `for update` serializa esta escrita com o `SubstituirPlaybook` — os dois são escritores do playbook, e
+// nenhum pode ver o outro pela metade. A auditoria entra na mesma transação do ato (ADR-018): mudar a
+// política sem prova não acontece.
+//
+// A escrita toca **só** o que é da política: as faixas da `horario_do_playbook` e o `sla_minutos` do
+// playbook. O resto do playbook — configuração, perguntas, textos, palavras-chave, textos da escola —
+// fica intocado: é o outro escritor quem manda nele, e é o que faz as duas rotas não se apagarem.
 func (p *Postgres) SubstituirPoliticaDeAtendimento(ctx context.Context, faixas []Faixa, sla time.Duration, autor AuditEvent) error {
 	if violacoes := ValidarPoliticaDeAtendimento(faixas); len(violacoes) > 0 {
 		return &PoliticaInvalida{Violacoes: violacoes}
@@ -198,8 +209,11 @@ func (p *Postgres) SubstituirPoliticaDeAtendimento(ctx context.Context, faixas [
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	// O id vem junto do SLA: é o dono das faixas que vamos substituir, e a leitura trava a linha para os
+	// dois escritores do playbook não se atropelarem.
+	var playbookID string
 	var slaAtual int
-	if err := tx.QueryRow(ctx, `select sla_minutos from politica_atendimento where id = 1 for update`).Scan(&slaAtual); err != nil {
+	if err := tx.QueryRow(ctx, `select id, sla_minutos from playbook for update`).Scan(&playbookID, &slaAtual); err != nil {
 		return fmt.Errorf("ler o SLA atual: %w", err)
 	}
 	faixasAtuais, err := lerFaixas(ctx, tx)
@@ -212,17 +226,19 @@ func (p *Postgres) SubstituirPoliticaDeAtendimento(ctx context.Context, faixas [
 	}
 	motivo := resumoDaMudanca(faixasAtuais, time.Duration(slaAtual)*time.Minute, faixas, sla)
 
-	if _, err := tx.Exec(ctx, `delete from horario_atendimento`); err != nil {
+	if _, err := tx.Exec(ctx, `delete from horario_do_playbook where playbook_id = $1`, playbookID); err != nil {
 		return fmt.Errorf("limpar o horário de atendimento: %w", err)
 	}
 	for _, f := range faixas {
 		if _, err := tx.Exec(ctx,
-			`insert into horario_atendimento (dia_da_semana, inicio, fim) values ($1, $2, $3)`,
-			int(f.DiaDaSemana), f.Inicio, f.Fim); err != nil {
+			`insert into horario_do_playbook (playbook_id, dia_da_semana, inicio, fim) values ($1, $2, $3, $4)`,
+			playbookID, int(f.DiaDaSemana), f.Inicio, f.Fim); err != nil {
 			return fmt.Errorf("gravar faixa de atendimento: %w", err)
 		}
 	}
-	if _, err := tx.Exec(ctx, `update politica_atendimento set sla_minutos = $1 where id = 1`, int(sla/time.Minute)); err != nil {
+	if _, err := tx.Exec(ctx,
+		`update playbook set sla_minutos = $2, updated_at = now() where id = $1`,
+		playbookID, int(sla/time.Minute)); err != nil {
 		return fmt.Errorf("gravar o SLA de atendimento: %w", err)
 	}
 

@@ -261,14 +261,24 @@ func TestSeedDoPlaybookSobeReaplicaEDesce(t *testing.T) {
 		t.Fatalf("o up repetido não podia duplicar o playbook, veio %d linha(s)", linhas)
 	}
 
-	// `down` reverte a 0012: o seed sai inteiro, e as tabelas ficam.
-	if err := Aplicar(ctx, dsn, Migracoes(), "down"); err != nil {
-		t.Fatalf("down: %v", err)
+	// O `down` reverte **uma** migração por vez, a última aplicada. O alvo é o seed (0012): as migrações
+	// que vêm depois dele — hoje só a 0013, do horário e do SLA (#100) — saem antes, então o laço vai até
+	// a leitura devolver `ErrNotFound`, em vez de contar migrações. O teste continua alheio ao número.
+	for i := 0; ; i++ {
+		if _, err := db.LerPlaybook(ctx); err == ErrNotFound {
+			break
+		}
+		if i > 10 {
+			t.Fatal("o down não chegou ao seed")
+		}
+		if err := Aplicar(ctx, dsn, Migracoes(), "down"); err != nil {
+			t.Fatalf("down %d: %v", i+1, err)
+		}
 	}
 	tabelasDoPlaybook := []string{"playbook", "pergunta", "opcao_pergunta", "mensagem_playbook", "palavra_chave", "texto_da_escola"}
 	for _, tabela := range tabelasDoPlaybook {
 		if !existsTable(t, ctx, dsn, tabela) {
-			t.Fatalf("o down da 0012 não podia derrubar a tabela %s (ela é da 0009/0010/0011)", tabela)
+			t.Fatalf("o down do seed não podia derrubar a tabela %s (ela é da 0009/0010/0011)", tabela)
 		}
 		if veio := contar(t, ctx, db, tabela); veio != 0 {
 			t.Errorf("o down deveria esvaziar %s, veio %d linha(s)", tabela, veio)

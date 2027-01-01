@@ -10,15 +10,17 @@ import (
 
 // horarioComercialSimples troca o horário da migração por segunda a sexta, das 08h às 18h, uma
 // faixa só: o teste do alerta quer bordas fáceis de dizer (fim de semana fechado, almoço fora), e
-// não as duas faixas da escola-piloto.
+// não as duas faixas da escola-piloto. O horário é do playbook desde a #100.
 func horarioComercialSimples(t *testing.T, ctx context.Context, db *Postgres) {
 	t.Helper()
-	if _, err := db.Pool.Exec(ctx, `delete from horario_atendimento`); err != nil {
+	playbookID := idDoPlaybook(t, ctx, db)
+	if _, err := db.Pool.Exec(ctx, `delete from horario_do_playbook`); err != nil {
 		t.Fatalf("limpar o horário: %v", err)
 	}
 	if _, err := db.Pool.Exec(ctx, `
-		insert into horario_atendimento (dia_da_semana, inicio, fim) values
-		  (1, 480, 1080), (2, 480, 1080), (3, 480, 1080), (4, 480, 1080), (5, 480, 1080)`); err != nil {
+		insert into horario_do_playbook (playbook_id, dia_da_semana, inicio, fim) values
+		  ($1, 1, 480, 1080), ($1, 2, 480, 1080), ($1, 3, 480, 1080),
+		  ($1, 4, 480, 1080), ($1, 5, 480, 1080)`, playbookID); err != nil {
 		t.Fatalf("inserir o horário: %v", err)
 	}
 }
