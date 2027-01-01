@@ -34,12 +34,65 @@ func playbookValido() Playbook {
 		},
 		PalavrasChave: []string{"BALLET", "JAZZ"},
 		NumerosTeste:  []string{"+5511900000000"},
+		// Um texto da escola preenchido e um vazio: os dois são estado válido — o vazio é "ainda não
+		// escreveu", e é o envio que cancela a mensagem que o usa (ADR-024, regra 8).
+		TextosDaEscola: []TextoDaEscola{
+			{Marcador: "ENDEREÇO", Valor: "Rua Exemplo, 100"},
+			{Marcador: "DURAÇÃO", Valor: ""},
+		},
 	}
 }
 
 func TestValidarPlaybookAceitaRoteiroValido(t *testing.T) {
 	if violacoes := ValidarPlaybook(playbookValido()); len(violacoes) != 0 {
 		t.Fatalf("esperava nenhuma violação, veio %+v", violacoes)
+	}
+}
+
+// Doze marcadores com o **valor vazio** passam na validação: é o estado em que o seed (0012) deixa a
+// tabela, e é estado **válido** — "a escola ainda não escreveu". Quem pune o vazio é o envio, que cancela a
+// mensagem que usa o marcador (ADR-024, regra 8), e não a porta de escrita: recusá-lo aqui impediria a
+// escola de salvar um roteiro pela metade, e o próprio seed não passaria pela validação do que grava.
+func TestValidarPlaybookAceitaTextoDaEscolaVazio(t *testing.T) {
+	pb := playbookValido()
+	pb.TextosDaEscola = make([]TextoDaEscola, 0, len(marcadoresDaEscola))
+	for _, marcador := range marcadoresDaEscola {
+		pb.TextosDaEscola = append(pb.TextosDaEscola, TextoDaEscola{Marcador: marcador})
+	}
+
+	if violacoes := ValidarPlaybook(pb); len(violacoes) != 0 {
+		t.Fatalf("os marcadores da escola, vazios, precisam passar: %+v", violacoes)
+	}
+}
+
+// A constante do Go é a **origem** do conjunto fechado, e o `CHECK` da `texto_da_escola` a espelha: este
+// teste guarda o lado do código (sem repetição e sem marcador a mais), e o de integração insere cada
+// marcador dela na tabela para provar que as duas listas não divergem (padrão de dados e migrações).
+func TestMarcadorDaEscolaReconheceSoOConjuntoFechado(t *testing.T) {
+	if len(marcadoresDaEscola) != 12 {
+		t.Fatalf("o conjunto fechado tem doze marcadores, veio %d", len(marcadoresDaEscola))
+	}
+	vistos := map[string]bool{}
+	for _, marcador := range marcadoresDaEscola {
+		if vistos[marcador] {
+			t.Errorf("a constante repete o marcador %q", marcador)
+		}
+		vistos[marcador] = true
+		if !marcadorDaEscola(marcador) {
+			t.Errorf("%q deveria ser um marcador da escola", marcador)
+		}
+	}
+
+	// Os que o roteiro usa e a escola **não** escreve ficam fora: vêm do contato, do lead, da turma, do
+	// agendamento ou de outra issue. E o marcador sem acento não vale — a régua é a string exata.
+	fora := []string{
+		"", "ENDERECO", "PLANO", "TURMA", "PROFESSORA", "ATENDENTE", "MÊS", "HORÁRIO DE ATENDIMENTO",
+		"MOTIVO DA RECOMENDAÇÃO", "VALOR E CONDIÇÃO", "NOME", "IDADE",
+	}
+	for _, marcador := range fora {
+		if marcadorDaEscola(marcador) {
+			t.Errorf("%q não é um marcador que a escola escreve", marcador)
+		}
 	}
 }
 
@@ -213,6 +266,23 @@ func TestValidarPlaybookRecusaCadaInvariante(t *testing.T) {
 			"longitude fora da faixa",
 			func(pb *Playbook) { fora := 181.0; pb.Longitude = &fora },
 			"MAPA_INVALIDO", parteConfiguracao, -1, "longitude",
+		},
+		{
+			// `PLANO` é marcador conhecido, mas **não** é um que a escola escreve: é catálogo comercial, que
+			// ainda não é tabela. O `CHECK` da `texto_da_escola` recusa o mesmo conjunto.
+			"marcador do texto da escola fora do conjunto",
+			func(pb *Playbook) { pb.TextosDaEscola = []TextoDaEscola{{Marcador: "PLANO", Valor: "Mensal"}} },
+			"MARCADOR_INVALIDO", parteTextosDaEscola, 0, "marcador",
+		},
+		{
+			"marcador do texto da escola vazio",
+			func(pb *Playbook) { pb.TextosDaEscola = []TextoDaEscola{{Marcador: "", Valor: "x"}} },
+			"MARCADOR_INVALIDO", parteTextosDaEscola, 0, "marcador",
+		},
+		{
+			"marcador do texto da escola repetido",
+			func(pb *Playbook) { pb.TextosDaEscola[1].Marcador = "ENDEREÇO" },
+			"MARCADOR_REPETIDO", parteTextosDaEscola, 1, "marcador",
 		},
 	}
 

@@ -5,6 +5,9 @@ package store
 import (
 	"context"
 	"errors"
+	"io/fs"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 )
@@ -43,12 +46,22 @@ func playbookDeTeste() Playbook {
 		},
 		PalavrasChave: []string{"BALLET", "JAZZ"},
 		NumerosTeste:  []string{"+5511900000000"},
+		// Os textos da escola, com um marcador preenchido e um vazio: os dois são estado válido, e a ida e a
+		// volta precisa devolver o valor como ele foi gravado — o vazio **inclusive**.
+		TextosDaEscola: []TextoDaEscola{
+			{Marcador: "ENDEREÇO", Valor: "Rua Exemplo, 100 — São Paulo"},
+			{Marcador: "DURAÇÃO", Valor: ""},
+		},
 	}
 }
 
-// A migração da 0010 sobe, o `up` repetido é no-op, o `down` reverte **só ela** — a 0009 é a base —, e
-// o `up` a reaplica: o ciclo fecha. A prova é o que a 0010 tira e põe: a `version` sai do playbook, o
-// tipo e a fonte entram na pergunta, e a `opcao_pergunta` nasce.
+// A migração da 0010 sobe, o `up` repetido é no-op, o `down` a reverte — a 0009 é a base —, e o `up` a
+// reaplica: o ciclo fecha. A prova é o que a 0010 tira e põe: a `version` sai do playbook, o tipo e a
+// fonte entram na pergunta, e a `opcao_pergunta` nasce.
+//
+// O `down` reverte **uma** migração por vez, a última aplicada: as que vierem depois da 0010 (hoje, a 0011
+// da tabela e a 0012 do seed) saem antes, e o laço para quando a coluna da 0010 sai de cena. O teste fica
+// alheio ao número de migrações — que foi o que a 0011 quebrou nele.
 func TestPlaybookMigracaoSobeReaplicaEDesce(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
@@ -83,10 +96,16 @@ func TestPlaybookMigracaoSobeReaplicaEDesce(t *testing.T) {
 		t.Fatalf("up repetido: %v", err)
 	}
 
-	// `down` reverte a 0010, e só ela: a `opcao_pergunta` some, o tipo sai da pergunta, e a `version`
-	// volta (o estado da 0009).
-	if err := Aplicar(ctx, dsn, Migracoes(), "down"); err != nil {
-		t.Fatalf("down: %v", err)
+	// O `down` reverte **uma** migração por vez, a última aplicada, e o laço vai até a 0010 sair de cena — a
+	// coluna que ela criou é o marco. Assim o teste não conta migrações: as que vierem depois dele (a 0011 e
+	// a 0012, hoje) são revertidas antes, e o que ele veio provar continua sendo a 0010.
+	for i := 0; existsColumn(t, ctx, dsn, "pergunta", "tipo_resposta"); i++ {
+		if i > 20 {
+			t.Fatal("o `down` não chegou à 0010")
+		}
+		if err := Aplicar(ctx, dsn, Migracoes(), "down"); err != nil {
+			t.Fatalf("down %d: %v", i+1, err)
+		}
 	}
 	if existsTable(t, ctx, dsn, "opcao_pergunta") {
 		t.Fatal("o down deveria derrubar opcao_pergunta")
@@ -105,6 +124,300 @@ func TestPlaybookMigracaoSobeReaplicaEDesce(t *testing.T) {
 	if !existsTable(t, ctx, dsn, "opcao_pergunta") {
 		t.Fatal("o up deveria recriar opcao_pergunta")
 	}
+}
+
+// O critério de aceite da #99: **banco novo sobe com o playbook**. Quem o cria não é o caminho de escrita
+// — é a migração (0012), com o roteiro de `negocio/roteiros.md`. O teste migra do zero, lê pelo mesmo
+// `LerPlaybook` que a tela usa e prova duas coisas: a leitura **devolve** o playbook, e o que ela devolve
+// **passa** na validação. A segunda importa tanto quanto a primeira: um seed inválido faria a tela abrir
+// com o roteiro recusado, e a dívida da migração viraria defeito visível.
+func TestSeedDoPlaybookSobeComOBancoNovo(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+
+	pb, err := db.LerPlaybook(ctx)
+	if err != nil {
+		t.Fatalf("o banco novo deveria subir com o playbook: %v", err)
+	}
+	if violacoes := ValidarPlaybook(pb); len(violacoes) > 0 {
+		t.Fatalf("o seed precisa passar na validação, veio %+v", violacoes)
+	}
+
+	// A configuração: a faixa e o prazo são decisão de produto; o dado da escola (o mapa) não entra.
+	if pb.AvaliacaoIdadeMin != 3 || pb.AvaliacaoIdadeMax != 5 || pb.RetornoMeses != 6 {
+		t.Errorf("configuração: veio %d..%d, retorno %d", pb.AvaliacaoIdadeMin, pb.AvaliacaoIdadeMax, pb.RetornoMeses)
+	}
+	if pb.Latitude != nil || pb.Longitude != nil || pb.LinkMapa != "" {
+		t.Errorf("o dado da escola não entra no seed: veio (%v, %v) %q", pb.Latitude, pb.Longitude, pb.LinkMapa)
+	}
+
+	// As perguntas de qualificação, na ordem do fluxo, cada uma declarando o que espera.
+	esperadas := []struct {
+		nome, tipo, fonte string
+		alternativas      int
+	}{
+		{"q_nome", "aberta", "", 0},
+		{"q_modalidade", "fechada", "modalidades", 0},
+		{"q_experiencia", "fechada", "lista_fixa", 2},
+		{"q_horario", "fechada", "turmas", 0},
+	}
+	if len(pb.Perguntas) != len(esperadas) {
+		t.Fatalf("perguntas: esperava %d, veio %d", len(esperadas), len(pb.Perguntas))
+	}
+	for i, quer := range esperadas {
+		q := pb.Perguntas[i]
+		if q.Ordem != i+1 || q.Nome != quer.nome || q.TipoResposta != quer.tipo ||
+			q.FonteAlternativas != quer.fonte || len(q.Alternativas) != quer.alternativas {
+			t.Errorf("pergunta %d: esperava %+v, veio ordem=%d nome=%q tipo=%q fonte=%q alternativas=%d",
+				i+1, quer, q.Ordem, q.Nome, q.TipoResposta, q.FonteAlternativas, len(q.Alternativas))
+		}
+	}
+	// A alternativa de lista fixa guarda os dois identificadores: o da linha (gerado) e o do fluxo, que é o
+	// que sobrevive à edição e volta em `mensagem.escolha_id`.
+	if a := pb.Perguntas[2].Alternativas; a[0].ID == "" || a[0].EscolhaID != "sim" || a[1].EscolhaID != "nao" {
+		t.Errorf("as alternativas da q_experiencia: veio %+v", a)
+	}
+
+	// As mensagens, por categoria: o roteiro dá a categoria de cada envio, e o seed não a inventa.
+	if len(pb.Mensagens) != 43 {
+		t.Fatalf("mensagens: esperava 43, veio %d", len(pb.Mensagens))
+	}
+	porCategoria := map[string]int{}
+	nomes := map[string]bool{}
+	for _, m := range pb.Mensagens {
+		porCategoria[m.Categoria]++
+		nomes[m.Nome] = true
+	}
+	if porCategoria["service"] != 35 || porCategoria["utility"] != 5 || porCategoria["marketing"] != 3 {
+		t.Errorf("mensagens por categoria: veio %v", porCategoria)
+	}
+	// As perguntas de qualificação não viram texto do playbook: o texto delas vive na `pergunta`.
+	for _, nome := range []string{"q_nome", "q_modalidade", "q_experiencia", "q_horario"} {
+		if nomes[nome] {
+			t.Errorf("%q não deveria ser também uma mensagem do playbook", nome)
+		}
+	}
+	for _, nome := range []string{"boas_vindas", "card_planos", "retorno_6_meses"} {
+		if !nomes[nome] {
+			t.Errorf("o seed deveria ter a mensagem %q", nome)
+		}
+	}
+
+	// As palavras-chave de entrada, e nada de número de teste (o roteiro não implica nenhum).
+	if len(pb.PalavrasChave) != 2 || pb.PalavrasChave[0] != "BALLET" || pb.PalavrasChave[1] != "JAZZ" {
+		t.Errorf("palavras-chave: veio %v", pb.PalavrasChave)
+	}
+	if len(pb.NumerosTeste) != 0 {
+		t.Errorf("números de teste: o seed não implica nenhum, veio %v", pb.NumerosTeste)
+	}
+
+	// Os textos da escola: os doze marcadores, um por vez, e **todos com o valor vazio** — o dado é da
+	// escola e não o temos. Vazio é o que mantém a mensagem que usa o marcador parada (ADR-024, regra 8), e
+	// é por isso que o seed não inventa endereço nem duração.
+	if len(pb.TextosDaEscola) != len(marcadoresDaEscola) {
+		t.Fatalf("textos da escola: esperava %d, veio %d", len(marcadoresDaEscola), len(pb.TextosDaEscola))
+	}
+	porMarcador := map[string]string{}
+	for _, t2 := range pb.TextosDaEscola {
+		porMarcador[t2.Marcador] = t2.Valor
+	}
+	for _, marcador := range marcadoresDaEscola {
+		valor, existe := porMarcador[marcador]
+		if !existe {
+			t.Errorf("o seed deveria semear o marcador %q", marcador)
+			continue
+		}
+		if valor != "" {
+			t.Errorf("o valor de %q é da escola, e o seed não o inventa: veio %q", marcador, valor)
+		}
+	}
+}
+
+// O ciclo `up → up no-op → down → up` da 0012. O `down` limpa **só o que ela criou** — a linha única e o
+// seu conteúdo, endereçados pelo id fixo —, e as tabelas da 0009, da 0010 e da 0011 continuam de pé:
+// reverter o seed não é desfazer o playbook como dado. Reaplicar devolve o roteiro inteiro, e não uma sobra.
+func TestSeedDoPlaybookSobeReaplicaEDesce(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	dsn := startPostgres(t)
+
+	if err := Aplicar(ctx, dsn, Migracoes(), "up"); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	db, err := Connect(ctx, dsn)
+	if err != nil {
+		t.Fatalf("conectar: %v", err)
+	}
+	t.Cleanup(db.Close)
+
+	if _, err := db.LerPlaybook(ctx); err != nil {
+		t.Fatalf("o up deveria subir com o playbook: %v", err)
+	}
+
+	// `up` de novo é no-op: o goose registra a versão, e o seed não duplica.
+	if err := Aplicar(ctx, dsn, Migracoes(), "up"); err != nil {
+		t.Fatalf("up repetido: %v", err)
+	}
+	if linhas := contar(t, ctx, db, "playbook"); linhas != 1 {
+		t.Fatalf("o up repetido não podia duplicar o playbook, veio %d linha(s)", linhas)
+	}
+
+	// `down` reverte a 0012: o seed sai inteiro, e as tabelas ficam.
+	if err := Aplicar(ctx, dsn, Migracoes(), "down"); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	tabelasDoPlaybook := []string{"playbook", "pergunta", "opcao_pergunta", "mensagem_playbook", "palavra_chave", "texto_da_escola"}
+	for _, tabela := range tabelasDoPlaybook {
+		if !existsTable(t, ctx, dsn, tabela) {
+			t.Fatalf("o down da 0012 não podia derrubar a tabela %s (ela é da 0009/0010/0011)", tabela)
+		}
+		if veio := contar(t, ctx, db, tabela); veio != 0 {
+			t.Errorf("o down deveria esvaziar %s, veio %d linha(s)", tabela, veio)
+		}
+	}
+	if _, err := db.LerPlaybook(ctx); err != ErrNotFound {
+		t.Fatalf("sem seed, a leitura deveria ser ErrNotFound, veio %v", err)
+	}
+
+	// Reaplicar: o roteiro volta inteiro, e não pela metade.
+	if err := Aplicar(ctx, dsn, Migracoes(), "up"); err != nil {
+		t.Fatalf("reaplicar: %v", err)
+	}
+	contagens := map[string]int{"pergunta": 4, "opcao_pergunta": 2, "mensagem_playbook": 43, "palavra_chave": 2, "texto_da_escola": 12}
+	for tabela, quero := range contagens {
+		if veio := contar(t, ctx, db, tabela); veio != quero {
+			t.Errorf("depois de reaplicar, %s: esperava %d, veio %d", tabela, quero, veio)
+		}
+	}
+}
+
+// O seed **não atropela** um playbook que já exista. Num banco de desenvolvimento onde a escola editou pela
+// API antes desta migração, a linha é dela: a migração não pode falhar nem somar conteúdo ao roteiro dela.
+// É o que a checagem de existência do `up` garante — e o motivo de ela ser uma **checagem**, e não um
+// `on conflict do nothing` por tabela: o conteúdo aponta para o **id fixo** do seed, que neste banco não
+// existiria, e a FK o recusaria.
+func TestSeedDoPlaybookNaoSobrescrevePlaybookDaEscola(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	dsn := startPostgres(t)
+
+	if err := Aplicar(ctx, dsn, Migracoes(), "up"); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	db, err := Connect(ctx, dsn)
+	if err != nil {
+		t.Fatalf("conectar: %v", err)
+	}
+	t.Cleanup(db.Close)
+
+	// A escola já tinha o dela: o playbook do seed sai (a cascata leva o conteúdo), e entra um com outro id
+	// e outra configuração.
+	if _, err := db.Pool.Exec(ctx, `delete from playbook`); err != nil {
+		t.Fatalf("limpar o seed: %v", err)
+	}
+	const daEscola = "0190a000-0000-7000-8000-0000000000e5"
+	if _, err := db.Pool.Exec(ctx, `
+		insert into playbook (id, avaliacao_idade_min, avaliacao_idade_max, retorno_meses)
+		values ($1, 4, 6, 12)`, daEscola); err != nil {
+		t.Fatalf("gravar o playbook da escola: %v", err)
+	}
+
+	// O corpo do `up` da 0012 roda de novo, como se a migração chegasse a este banco agora.
+	if _, err := db.Pool.Exec(ctx, corpoDoUpDa0012(t)); err != nil {
+		t.Fatalf("o seed não podia falhar com um playbook já existente: %v", err)
+	}
+
+	// O playbook da escola continua intocado, e sem o conteúdo do seed.
+	lido, err := db.LerPlaybook(ctx)
+	if err != nil {
+		t.Fatalf("ler o playbook: %v", err)
+	}
+	if lido.ID != daEscola || lido.AvaliacaoIdadeMin != 4 || lido.RetornoMeses != 12 {
+		t.Fatalf("o playbook da escola não podia mudar: veio %+v", lido)
+	}
+	if len(lido.Perguntas) != 0 || len(lido.Mensagens) != 0 || len(lido.PalavrasChave) != 0 ||
+		len(lido.TextosDaEscola) != 0 {
+		t.Fatalf("o seed não podia somar conteúdo ao playbook da escola: %d perguntas, %d mensagens, %d palavras, %d textos",
+			len(lido.Perguntas), len(lido.Mensagens), len(lido.PalavrasChave), len(lido.TextosDaEscola))
+	}
+}
+
+// corpoDoUpDa0012 devolve o trecho executável do `up` da 0012 — a migração **real**, e não uma cópia dela.
+// O goose aplica cada migração uma vez só, e é rodando o próprio arquivo que o teste exercita a checagem de
+// existência numa segunda vez, no mesmo banco. As linhas `-- +goose ...` são comentário de SQL, e o que vem
+// depois de `-- +goose Down` fica de fora.
+func corpoDoUpDa0012(t *testing.T) string {
+	t.Helper()
+
+	conteudo, err := fs.ReadFile(Migracoes(), "0012_seed_do_playbook.sql")
+	if err != nil {
+		t.Fatalf("ler a migração 0012: %v", err)
+	}
+	up, _, _ := strings.Cut(string(conteudo), "-- +goose Down")
+	return up
+}
+
+// O `CHECK` da `texto_da_escola` e a constante do Go são a **mesma** lista, e é este teste que impede que
+// elas divirjam (padrão de dados e migrações). Ele prova os **dois** sentidos:
+//
+//   - cada marcador da constante é **inserido** na tabela, e passa — se a migração tivesse esquecido um, o
+//     `CHECK` o recusaria e o seed gravaria menos linhas do que o código espera;
+//   - a definição do `CHECK`, lida do **banco** (`pg_constraint`), tem exatamente os mesmos marcadores — sem
+//     isso, um marcador que só existisse na migração passaria despercebido pelo primeiro sentido.
+//
+// As linhas do seed saem antes: com elas no lugar, quem recusaria a reinserção é a chave primária, e o
+// `CHECK` deixaria de ser exercitado.
+func TestTextoDaEscolaAceitaCadaMarcadorDaConstante(t *testing.T) {
+	db, ctx := bancoMigrado(t)
+
+	pb, err := db.LerPlaybook(ctx)
+	if err != nil {
+		t.Fatalf("o banco novo deveria subir com o playbook: %v", err)
+	}
+
+	if _, err := db.Pool.Exec(ctx, `delete from texto_da_escola`); err != nil {
+		t.Fatalf("limpar os textos da escola: %v", err)
+	}
+	for _, marcador := range marcadoresDaEscola {
+		if _, err := db.Pool.Exec(ctx, `
+			insert into texto_da_escola (playbook_id, marcador, valor) values ($1, $2, '')`,
+			pb.ID, marcador); err != nil {
+			t.Errorf("o `CHECK` recusou %q, que está na constante do código: %v", marcador, err)
+		}
+	}
+
+	doCheck := map[string]bool{}
+	for _, marcador := range marcadoresDoCheck(t, ctx, db) {
+		doCheck[marcador] = true
+	}
+	if len(doCheck) != len(marcadoresDaEscola) {
+		t.Fatalf("o `CHECK` tem %d marcadores e a constante tem %d: %v", len(doCheck), len(marcadoresDaEscola), doCheck)
+	}
+	for _, marcador := range marcadoresDaEscola {
+		if !doCheck[marcador] {
+			t.Errorf("o marcador %q está na constante e não no `CHECK`", marcador)
+		}
+	}
+}
+
+// marcadoresDoCheck lê a lista do **banco** — a definição do `CHECK` —, e não a migração em texto: é o que
+// o Postgres cobra de verdade. Cada marcador aparece como `'VALOR'::text` na definição, e as aspas simples
+// delimitam; nenhum marcador do conjunto tem aspas no meio.
+func marcadoresDoCheck(t *testing.T, ctx context.Context, db *Postgres) []string {
+	t.Helper()
+
+	var definicao string
+	if err := db.Pool.QueryRow(ctx, `
+		select pg_get_constraintdef(oid)
+		from pg_constraint
+		where conname = 'ck_texto_da_escola_marcador'`).Scan(&definicao); err != nil {
+		t.Fatalf("ler a definição do `CHECK` da texto_da_escola: %v", err)
+	}
+
+	var marcadores []string
+	for _, achado := range regexp.MustCompile(`'([^']*)'`).FindAllStringSubmatch(definicao, -1) {
+		marcadores = append(marcadores, achado[1])
+	}
+	return marcadores
 }
 
 // O playbook é **uma linha só** (ADR-024, regra 2): gravar duas vezes — a criação e a edição — não
@@ -255,6 +568,22 @@ func TestGravarELerPlaybook(t *testing.T) {
 	if len(lido.NumerosTeste) != 1 || lido.NumerosTeste[0] != "+5511900000000" {
 		t.Errorf("números de teste: veio %v", lido.NumerosTeste)
 	}
+
+	// Os textos da escola voltam pelo **marcador**, e o valor vem como foi gravado — o vazio inclusive, que
+	// é estado válido e não ausência.
+	if len(lido.TextosDaEscola) != 2 {
+		t.Fatalf("textos da escola: veio %+v", lido.TextosDaEscola)
+	}
+	porMarcador := map[string]string{}
+	for _, t2 := range lido.TextosDaEscola {
+		porMarcador[t2.Marcador] = t2.Valor
+	}
+	if porMarcador["ENDEREÇO"] != "Rua Exemplo, 100 — São Paulo" {
+		t.Errorf("o endereço da escola: veio %q", porMarcador["ENDEREÇO"])
+	}
+	if valor, existe := porMarcador["DURAÇÃO"]; !existe || valor != "" {
+		t.Errorf("a duração deveria voltar vazia: veio %q (existe=%v)", valor, existe)
+	}
 }
 
 // A escola sem mapa: a ausência das coordenadas é guardada como nula, e **não** como (0,0).
@@ -277,9 +606,15 @@ func TestPlaybookSemMapaGuardaNulo(t *testing.T) {
 	}
 }
 
-// Sem playbook ainda — a migração não semeia — a leitura é ausência, não falha de banco.
+// Leitura sem playbook é **ausência**, não falha de banco. Com o seed da 0011 o banco migrado **nasce** com
+// o playbook — o estado sem linha é o que sobra quando ela sai (o `down` da migração, ou a escola sem
+// roteiro), e é ele que a leitura precisa tratar como `ErrNotFound`.
 func TestLerPlaybookSemPlaybookEhNotFound(t *testing.T) {
 	db, ctx := bancoMigrado(t)
+
+	if _, err := db.Pool.Exec(ctx, `delete from playbook`); err != nil {
+		t.Fatalf("limpar o playbook: %v", err)
+	}
 
 	if _, err := db.LerPlaybook(ctx); err != ErrNotFound {
 		t.Fatalf("esperava ErrNotFound, veio %v", err)
@@ -449,6 +784,24 @@ func TestPlaybookRecusaDadoEstruturalmenteInvalido(t *testing.T) {
 			 values (` + fixo + `, $1, 'h1', 9, 'Sexta 19h')`,
 			[]any{perguntaPorNome["q_horario"]},
 		},
+		{
+			"marcador do texto da escola fora do conjunto",
+			`insert into texto_da_escola (playbook_id, marcador, valor)
+			 values ($1, 'PLANO', 'Mensal')`,
+			[]any{pb.ID},
+		},
+		{
+			"marcador do texto da escola sem acento",
+			`insert into texto_da_escola (playbook_id, marcador, valor)
+			 values ($1, 'ENDERECO', 'Rua Exemplo, 100')`,
+			[]any{pb.ID},
+		},
+		{
+			"marcador do texto da escola repetido",
+			`insert into texto_da_escola (playbook_id, marcador, valor)
+			 values ($1, 'DURAÇÃO', 'uma hora')`,
+			[]any{pb.ID},
+		},
 	}
 
 	for _, c := range casos {
@@ -461,10 +814,15 @@ func TestPlaybookRecusaDadoEstruturalmenteInvalido(t *testing.T) {
 }
 
 // As invariantes da **configuração** do playbook são `CHECK`, e o código com bug não as fura: faixa
-// invertida, prazo não positivo e coordenada solta são recusados na inserção (a tabela ainda vazia
-// deixa o `CHECK` falar, sem o índice da linha única atrapalhar).
+// invertida, prazo não positivo e coordenada solta são recusados na inserção. A linha do seed (0011) sai
+// antes: com ela no lugar, quem recusaria os três casos é o índice da linha única, e o teste deixaria de
+// provar o `CHECK` que veio ver.
 func TestPlaybookRecusaConfigInvalida(t *testing.T) {
 	db, ctx := bancoMigrado(t)
+
+	if _, err := db.Pool.Exec(ctx, `delete from playbook`); err != nil {
+		t.Fatalf("limpar o playbook: %v", err)
+	}
 
 	const fixo = "'00000000-0000-0000-0000-000000000002'"
 
@@ -537,12 +895,14 @@ func TestSubstituirPlaybookComViolacaoNaoGravaNemAudita(t *testing.T) {
 	}
 }
 
-// Antes de existir playbook, a recusa não pode **criar** a linha: a validação acontece antes do
-// `insert`, e a leitura segue sem playbook — ausência, e não meio-editado.
+// A recusa não **cria** nem **toca** o playbook: a validação acontece antes do `insert`, e o que já estava
+// lá continua inteiro. Com o seed da 0011 a linha existe desde a migração, então o "antes" é o roteiro do
+// seed — e é ele que a recusa não pode mudar.
 func TestSubstituirPlaybookComViolacaoNaoCriaOLivro(t *testing.T) {
 	db, ctx := bancoMigrado(t)
 	admin := inserirUsuario(t, db, "dona@escola.test", "admin", true)
 
+	// O envio inválido estraga o que o seed tem de válido: a categoria de `boas_vindas`.
 	invalido := playbookDeTeste()
 	invalido.Mensagens[0].Categoria = ""
 	err := db.SubstituirPlaybook(ctx, invalido, AuditEvent{AtorID: admin})
@@ -551,10 +911,25 @@ func TestSubstituirPlaybookComViolacaoNaoCriaOLivro(t *testing.T) {
 	if !errors.As(err, &recusa) {
 		t.Fatalf("esperava PlaybookInvalido, veio %v", err)
 	}
-	if linhas := contar(t, ctx, db, "playbook"); linhas != 0 {
-		t.Fatalf("a recusa não podia criar o playbook, veio %d linha(s)", linhas)
+	if linhas := contar(t, ctx, db, "playbook"); linhas != 1 {
+		t.Fatalf("a recusa não podia criar nem apagar linha, veio %d linha(s)", linhas)
 	}
-	if _, err := db.LerPlaybook(ctx); err != ErrNotFound {
-		t.Fatalf("sem playbook gravado, a leitura deveria ser ErrNotFound, veio %v", err)
+
+	// E o playbook que ficou é o do seed, sem a edição inválida: `boas_vindas` continua `service`.
+	lido, err := db.LerPlaybook(ctx)
+	if err != nil {
+		t.Fatalf("ler o playbook: %v", err)
+	}
+	var categoria string
+	for _, m := range lido.Mensagens {
+		if m.Nome == "boas_vindas" {
+			categoria = m.Categoria
+		}
+	}
+	if categoria != "service" {
+		t.Fatalf("o seed não podia mudar com a recusa: boas_vindas veio %q", categoria)
+	}
+	if len(lido.Mensagens) != 43 {
+		t.Fatalf("o seed não podia mudar com a recusa: veio %d mensagens", len(lido.Mensagens))
 	}
 }

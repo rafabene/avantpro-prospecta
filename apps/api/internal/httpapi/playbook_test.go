@@ -41,6 +41,12 @@ func playbookDeTeste() store.Playbook {
 		},
 		PalavrasChave: []string{"ballet", "jazz"},
 		NumerosTeste:  []string{"+5511988887777"},
+		// Um marcador preenchido e um vazio, como o seed deixa a tabela: os dois são estado válido, e o
+		// vazio é o que mantém a mensagem parada (ADR-024, regra 8).
+		TextosDaEscola: []store.TextoDaEscola{
+			{Marcador: "ENDEREÇO", Valor: "Rua Exemplo, 100"},
+			{Marcador: "DURAÇÃO", Valor: ""},
+		},
 	}
 }
 
@@ -96,6 +102,18 @@ func TestGetPlaybookComoAdmin(t *testing.T) {
 	}
 	if len(pb.PalavrasChave) != 2 || len(pb.NumerosTeste) != 1 {
 		t.Errorf("palavras e números inesperados: %+v %+v", pb.PalavrasChave, pb.NumerosTeste)
+	}
+
+	// Os textos da escola saem no recurso com o **marcador** e o valor, inclusive o vazio.
+	porMarcador := map[api.TextoDaEscolaMarcador]string{}
+	for _, t2 := range pb.TextosDaEscola {
+		porMarcador[t2.Marcador] = t2.Valor
+	}
+	if valor := porMarcador[api.TextoDaEscolaMarcadorEndereco]; valor != "Rua Exemplo, 100" {
+		t.Errorf("o endereço da escola deveria sair no recurso: veio %q", valor)
+	}
+	if len(pb.TextosDaEscola) != 2 {
+		t.Errorf("os textos da escola deveriam sair os dois: %+v", pb.TextosDaEscola)
 	}
 
 	// O casamento com o template é pelo nome do texto; a categoria decide se há o que aprovar.
@@ -243,6 +261,15 @@ func TestSubstituirPlaybookRecusaComTexto(t *testing.T) {
 				pb.Perguntas[0].FonteAlternativas = &fonte
 			},
 			campo: "perguntas[0].fonte_alternativas",
+		},
+		{
+			// `PLANO` é marcador conhecido do roteiro, mas **não** é um que a escola escreve: o texto da
+			// escola é só o que a escola dita sobre si (0011).
+			nome: "marcador do texto da escola fora do conjunto",
+			perturba: func(pb *api.Playbook) {
+				pb.TextosDaEscola[0].Marcador = api.TextoDaEscolaMarcador("PLANO")
+			},
+			campo: "textos_da_escola[0].marcador",
 		},
 	}
 

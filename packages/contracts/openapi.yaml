@@ -756,9 +756,10 @@ paths:
       description: >-
         Só `admin` (ADR-018). O roteiro da escola **como dado** (ADR-024): a configuração do
         atendimento, as perguntas de qualificação em ordem, os textos com a categoria de envio, as
-        palavras-chave de entrada e os números de teste. É **um só**, editado no lugar — não há
-        versão nem rascunho, e a conversa lê o playbook como ele está. `404` enquanto a escola não
-        editou nada: não há playbook a ler, e o `404` diz que ele ainda não foi configurado.
+        palavras-chave de entrada, os números de teste e os **textos da escola** que os marcadores
+        resolvem. É **um só**, editado no lugar — não há versão nem rascunho, e a conversa lê o playbook
+        como ele está. O banco novo **nasce** com ele (o seed da migração); `404` só quando não há linha
+        — o `down` da migração, ou uma escola sem roteiro.
       responses:
         "200":
           description: O playbook da escola
@@ -780,7 +781,8 @@ paths:
         acontece **antes** de qualquer escrita: violação vira `422` com os campos em `errors[]`
         (`field` é o caminho do contrato, como `mensagens[0].categoria`) e **nada é gravado nem
         auditado**. Sucesso grava o playbook novo e entra na trilha (`playbook_changed`, ADR-024,
-        regra 3). A **primeira** gravação cria o playbook; as demais o atualizam.
+        regra 3). O banco novo já **nasce** com o playbook (o seed da migração): a primeira gravação da
+        escola o substitui, e as demais também.
       requestBody:
         required: true
         content:
@@ -802,8 +804,8 @@ paths:
           description: >-
             `PLAYBOOK_INVALIDO`: uma invariante do roteiro foi ferida — palavra-chave ambígua,
             marcador desconhecido, categoria ausente ou inválida, ordem ou nome repetidos, tipo e
-            fonte de resposta incoerentes, alternativa indevida, faixa, prazo ou mapa inválidos —,
-            com os campos em `errors[]`
+            fonte de resposta incoerentes, alternativa indevida, marcador do texto da escola fora do
+            conjunto ou repetido, faixa, prazo ou mapa inválidos —, com os campos em `errors[]`
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -1047,12 +1049,12 @@ components:
       type: object
       description: >-
         O roteiro da escola como dado (ADR-024): a configuração do atendimento, as perguntas de
-        qualificação em ordem, os textos com categoria de envio, as palavras-chave de entrada e os
-        números de teste. É **um só**, editado no lugar — a edição é o que a escola vê, e é o que a
-        conversa usa no momento seguinte.
+        qualificação em ordem, os textos com categoria de envio, as palavras-chave de entrada, os números
+        de teste e os textos da escola que os marcadores resolvem. É **um só**, editado no lugar — a edição
+        é o que a escola vê, e é o que a conversa usa no momento seguinte.
       required:
         [avaliacao_idade_min, avaliacao_idade_max, retorno_meses, latitude, longitude, link_mapa,
-         perguntas, mensagens, palavras_chave, numeros_teste]
+         perguntas, mensagens, palavras_chave, numeros_teste, textos_da_escola]
       properties:
         avaliacao_idade_min:
           type: integer
@@ -1103,6 +1105,14 @@ components:
           type: array
           description: os números de teste; respondem sem persistir
           items: { type: string }
+        textos_da_escola:
+          type: array
+          description: >-
+            o que a escola escreve, endereçado pelo **marcador** que os textos do playbook usam: o outro
+            lado dos marcadores `[ENDEREÇO]`, `[DURAÇÃO]`, `[FORMAS DE PAGAMENTO]`, ... Um valor por
+            marcador, e a lista é a do vocabulário do produto — a escola edita o `valor`, nunca o
+            `marcador`.
+          items: { $ref: "#/components/schemas/TextoDaEscola" }
     Pergunta:
       type: object
       description: >-
@@ -1185,6 +1195,57 @@ components:
             **derivado**, só na leitura: se o template correspondente (casado pelo `nome` no catálogo
             do canal) está aprovado para envio. Sem canal ligado, ou com o canal fora, sai `false`
             com um aviso no log — o status **enriquece** a leitura, e não a derruba. O `PUT` o ignora.
+    TextoDaEscola:
+      type: object
+      description: >-
+        Um dado da escola endereçado pelo **marcador** que um texto do playbook usa — o outro lado de
+        `[ENDEREÇO]`, `[DURAÇÃO]`, ... A chave é o par (playbook, marcador): **um valor por marcador**, e o
+        `marcador` é vocabulário do produto, conjunto fechado que a escola **não** edita. O que ela edita é
+        o `valor`, e **vazio é estado válido**: a mensagem que usa o marcador vazio **não sai** até a escola
+        preencher (ADR-024, regra 8), em silêncio e não com lacuna.
+      required: [marcador, valor]
+      properties:
+        marcador:
+          type: string
+          enum:
+            - ESCOLA
+            - ENDEREÇO
+            - COMO CHEGAR / PORTARIA
+            - INFORMAÇÃO DE ESTACIONAMENTO
+            - INFORMAÇÃO DE ESTACIONAMENTO E ACESSO
+            - DURAÇÃO
+            - ORIENTAÇÃO DE VESTIMENTA PARA A PRIMEIRA AULA
+            - SUGESTÃO DE ATIVIDADE
+            - DIFERENCIAL
+            - DIFERENCIAL DA ESCOLA
+            - FORMAS DE PAGAMENTO
+            - FAIXA DE PREÇO
+          # O valor do marcador é acentuado por natureza (é o nome do dado em português), e o gerador usaria o
+          # próprio valor como nome de constante — `DURAÇÃO`, `ENDEREÇO` —, o que fere a regra da casa de
+          # identificador ASCII. Os nomes abaixo são o identificador; o valor continua sendo o do `enum`.
+          x-enum-varnames:
+            - TextoDaEscolaMarcadorEscola
+            - TextoDaEscolaMarcadorEndereco
+            - TextoDaEscolaMarcadorComoChegarPortaria
+            - TextoDaEscolaMarcadorInformacaoDeEstacionamento
+            - TextoDaEscolaMarcadorInformacaoDeEstacionamentoEAcesso
+            - TextoDaEscolaMarcadorDuracao
+            - TextoDaEscolaMarcadorOrientacaoDeVestimentaParaAPrimeiraAula
+            - TextoDaEscolaMarcadorSugestaoDeAtividade
+            - TextoDaEscolaMarcadorDiferencial
+            - TextoDaEscolaMarcadorDiferencialDaEscola
+            - TextoDaEscolaMarcadorFormasDePagamento
+            - TextoDaEscolaMarcadorFaixaDePreco
+          description: >-
+            o marcador entre colchetes, sem os colchetes (`[ENDEREÇO]` → `ENDEREÇO`); a lista é fechada, e
+            um valor fora dela é recusado com `422`. `[DIFERENCIAL]` e `[DIFERENCIAL DA ESCOLA]` — como as
+            duas formas de estacionamento — são **dois nomes para o mesmo dado**, e existem separados por
+            dívida de consolidação registrada
+        valor:
+          type: string
+          description: >-
+            o que a escola escreve para o marcador; vazio enquanto ela não escreveu, e é esse vazio que
+            mantém a mensagem parada
     CategoriaDoEnvio:
       type: string
       enum: [service, utility, marketing]

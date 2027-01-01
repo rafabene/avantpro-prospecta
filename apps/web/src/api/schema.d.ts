@@ -459,12 +459,12 @@ export interface paths {
         };
         /**
          * Lê o playbook da escola
-         * @description Só `admin` (ADR-018). O roteiro da escola **como dado** (ADR-024): a configuração do atendimento, as perguntas de qualificação em ordem, os textos com a categoria de envio, as palavras-chave de entrada e os números de teste. É **um só**, editado no lugar — não há versão nem rascunho, e a conversa lê o playbook como ele está. `404` enquanto a escola não editou nada: não há playbook a ler, e o `404` diz que ele ainda não foi configurado.
+         * @description Só `admin` (ADR-018). O roteiro da escola **como dado** (ADR-024): a configuração do atendimento, as perguntas de qualificação em ordem, os textos com a categoria de envio, as palavras-chave de entrada, os números de teste e os **textos da escola** que os marcadores resolvem. É **um só**, editado no lugar — não há versão nem rascunho, e a conversa lê o playbook como ele está. O banco novo **nasce** com ele (o seed da migração); `404` só quando não há linha — o `down` da migração, ou uma escola sem roteiro.
          */
         get: operations["getPlaybook"];
         /**
          * Substitui o playbook da escola
-         * @description Só `admin` (ADR-018). Substituição **completa** do roteiro: o corpo é o playbook inteiro, e o que não vem nele deixa de existir. A validação das invariantes é **do servidor** e acontece **antes** de qualquer escrita: violação vira `422` com os campos em `errors[]` (`field` é o caminho do contrato, como `mensagens[0].categoria`) e **nada é gravado nem auditado**. Sucesso grava o playbook novo e entra na trilha (`playbook_changed`, ADR-024, regra 3). A **primeira** gravação cria o playbook; as demais o atualizam.
+         * @description Só `admin` (ADR-018). Substituição **completa** do roteiro: o corpo é o playbook inteiro, e o que não vem nele deixa de existir. A validação das invariantes é **do servidor** e acontece **antes** de qualquer escrita: violação vira `422` com os campos em `errors[]` (`field` é o caminho do contrato, como `mensagens[0].categoria`) e **nada é gravado nem auditado**. Sucesso grava o playbook novo e entra na trilha (`playbook_changed`, ADR-024, regra 3). O banco novo já **nasce** com o playbook (o seed da migração): a primeira gravação da escola o substitui, e as demais também.
          */
         put: operations["substituirPlaybook"];
         post?: never;
@@ -613,7 +613,7 @@ export interface components {
             /** @description minutos desde a meia-noite; exclusivo, e 1440 é a meia-noite seguinte */
             fim: number;
         };
-        /** @description O roteiro da escola como dado (ADR-024): a configuração do atendimento, as perguntas de qualificação em ordem, os textos com categoria de envio, as palavras-chave de entrada e os números de teste. É **um só**, editado no lugar — a edição é o que a escola vê, e é o que a conversa usa no momento seguinte. */
+        /** @description O roteiro da escola como dado (ADR-024): a configuração do atendimento, as perguntas de qualificação em ordem, os textos com categoria de envio, as palavras-chave de entrada, os números de teste e os textos da escola que os marcadores resolvem. É **um só**, editado no lugar — a edição é o que a escola vê, e é o que a conversa usa no momento seguinte. */
         Playbook: {
             /** @description faixa da avaliação de adaptação, em anos: abaixo do mínimo, a criança entra no aniversário */
             avaliacao_idade_min: number;
@@ -641,6 +641,8 @@ export interface components {
             palavras_chave: string[];
             /** @description os números de teste; respondem sem persistir */
             numeros_teste: string[];
+            /** @description o que a escola escreve, endereçado pelo **marcador** que os textos do playbook usam: o outro lado dos marcadores `[ENDEREÇO]`, `[DURAÇÃO]`, `[FORMAS DE PAGAMENTO]`, ... Um valor por marcador, e a lista é a do vocabulário do produto — a escola edita o `valor`, nunca o `marcador`. */
+            textos_da_escola: components["schemas"]["TextoDaEscola"][];
         };
         /** @description Uma pergunta de qualificação na sua posição do fluxo linear (ADR-024, regra 4). A pergunta **declara o que espera**: `tipo_resposta` diz se é aberta ou fechada, e a fechada diz de onde vêm as alternativas. O `id` da linha **não** é exposto: ele é regerado a cada gravação, e quem continua o fluxo é o `escolha_id` da alternativa. */
         Pergunta: {
@@ -680,6 +682,16 @@ export interface components {
             exige_template?: boolean;
             /** @description **derivado**, só na leitura: se o template correspondente (casado pelo `nome` no catálogo do canal) está aprovado para envio. Sem canal ligado, ou com o canal fora, sai `false` com um aviso no log — o status **enriquece** a leitura, e não a derruba. O `PUT` o ignora. */
             template_aprovado?: boolean;
+        };
+        /** @description Um dado da escola endereçado pelo **marcador** que um texto do playbook usa — o outro lado de `[ENDEREÇO]`, `[DURAÇÃO]`, ... A chave é o par (playbook, marcador): **um valor por marcador**, e o `marcador` é vocabulário do produto, conjunto fechado que a escola **não** edita. O que ela edita é o `valor`, e **vazio é estado válido**: a mensagem que usa o marcador vazio **não sai** até a escola preencher (ADR-024, regra 8), em silêncio e não com lacuna. */
+        TextoDaEscola: {
+            /**
+             * @description o marcador entre colchetes, sem os colchetes (`[ENDEREÇO]` → `ENDEREÇO`); a lista é fechada, e um valor fora dela é recusado com `422`. `[DIFERENCIAL]` e `[DIFERENCIAL DA ESCOLA]` — como as duas formas de estacionamento — são **dois nomes para o mesmo dado**, e existem separados por dívida de consolidação registrada
+             * @enum {string}
+             */
+            marcador: "ESCOLA" | "ENDEREÇO" | "COMO CHEGAR / PORTARIA" | "INFORMAÇÃO DE ESTACIONAMENTO" | "INFORMAÇÃO DE ESTACIONAMENTO E ACESSO" | "DURAÇÃO" | "ORIENTAÇÃO DE VESTIMENTA PARA A PRIMEIRA AULA" | "SUGESTÃO DE ATIVIDADE" | "DIFERENCIAL" | "DIFERENCIAL DA ESCOLA" | "FORMAS DE PAGAMENTO" | "FAIXA DE PREÇO";
+            /** @description o que a escola escreve para o marcador; vazio enquanto ela não escreveu, e é esse vazio que mantém a mensagem parada */
+            valor: string;
         };
         /**
          * @description a categoria do envio, que decide custo e risco no provedor (ADR-024, regra 7): `service` sai só na janela de 24h; `utility` e `marketing` exigem template aprovado (ADR-001).
@@ -1754,7 +1766,7 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
-            /** @description `PLAYBOOK_INVALIDO`: uma invariante do roteiro foi ferida — palavra-chave ambígua, marcador desconhecido, categoria ausente ou inválida, ordem ou nome repetidos, tipo e fonte de resposta incoerentes, alternativa indevida, faixa, prazo ou mapa inválidos —, com os campos em `errors[]` */
+            /** @description `PLAYBOOK_INVALIDO`: uma invariante do roteiro foi ferida — palavra-chave ambígua, marcador desconhecido, categoria ausente ou inválida, ordem ou nome repetidos, tipo e fonte de resposta incoerentes, alternativa indevida, marcador do texto da escola fora do conjunto ou repetido, faixa, prazo ou mapa inválidos —, com os campos em `errors[]` */
             422: {
                 headers: {
                     [name: string]: unknown;
