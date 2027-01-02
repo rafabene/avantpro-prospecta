@@ -1449,9 +1449,11 @@ function SecaoDasPalavrasChave({
       descricao={
         <>
           As palavras que a pessoa escreve no primeiro contato — o nome da modalidade, a palavra do
-          anúncio — e que o bot reconhece como o assunto da conversa. Escreva uma por campo, como a
-          pessoa a digitaria. Duas palavras que querem dizer a mesma coisa (maiúscula e acento não
-          contam) são recusadas: o bot não saberia por qual começar.
+          anúncio — e que o bot reconhece como o assunto da conversa. O bot compara a palavra só com a{" "}
+          primeira mensagem da conversa, e só a reconhece quando a mensagem é a palavra: quem escreve
+          "quanto custa a aula?" não chega pela palavra AULA. Escreva uma por campo, como a pessoa a
+          digitaria. Duas palavras que querem dizer a mesma coisa (maiúscula e acento não contam) são
+          recusadas: o bot não saberia por qual começar.
         </>
       }
       rotuloDoItem={(posicao) => `Palavra-chave ${posicao}`}

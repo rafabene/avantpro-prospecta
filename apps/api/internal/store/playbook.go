@@ -213,6 +213,28 @@ func NormalizarPalavraChave(palavra string) string {
 	return b.String()
 }
 
+// PalavraChaveCasaEntrada diz se a palavra-chave **casa a entrada** — a primeira mensagem de uma
+// conversa nova —, e o casamento é por **igualdade**: a entrada inteira, na forma canônica de
+// `NormalizarPalavraChave`, tem de ser a palavra. Não basta a palavra aparecer na frase, e é de
+// propósito: a palavra-chave é o **assunto** que a pessoa escreve na entrada ("a entrada que o bot
+// reconhece", glossário), e o miolo de uma pergunta não é assunto nenhum. `AULA` cadastrada como
+// palavra-chave **não** casa "quanto custa a aula?" — o casamento por presença poria o bot a oferecer
+// Ballet a quem só perguntou o preço e **calaria** a pergunta de modalidade que a regra preserva
+// ("Modalidade não se pergunta quando veio da entrada", `regras.md`).
+//
+// A **janela** é a entrada, e é o parâmetro: só a primeira mensagem decide, porque é ela que traz o
+// assunto. A mesma palavra numa mensagem seguinte **não** casa — o que fazer com o texto fora da
+// janela é o desvio do roteiro (ADR-011), não esta função. A palavra vazia não casa nada, nem uma
+// entrada vazia. O casamento é do motor da entrada (F1.4), que ainda não existe; aqui mora só a régua
+// que ele vai usar, ao lado da normalização da ambiguidade (ADR-024).
+func PalavraChaveCasaEntrada(palavra, entrada string) bool {
+	palavra = NormalizarPalavraChave(palavra)
+	if palavra == "" {
+		return false
+	}
+	return palavra == NormalizarPalavraChave(entrada)
+}
+
 // marcadoresConhecidos é o conjunto **canônico** de marcadores aceitos nos textos do playbook,
 // espelho de `negocio/roteiros.md`. Um `[MARCADOR]` fora deste conjunto não resolve para dado
 // nenhum, e a mensagem sairia com a lacuna que a ADR-024 (regra 8) proíbe.

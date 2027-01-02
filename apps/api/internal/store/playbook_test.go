@@ -407,6 +407,56 @@ func TestNormalizarPalavraChaveIgnoraCaixaEAcento(t *testing.T) {
 	}
 }
 
+// A palavra-chave casa a **entrada** — a primeira mensagem de uma conversa nova — por **igualdade**:
+// a mensagem inteira, na forma canônica de `NormalizarPalavraChave`. É esta a régua do motor da
+// entrada (F1.4), e o teste fixa a decisão de semântica (#260): a palavra sozinha casa ("ballet"),
+// a palavra composta casa inteira ("ballet infantil"), e a palavra **no meio de uma frase não casa**
+// — nem o AULA de "quanto custa a aula?", nem o ballet de "quero fazer ballet" —, porque o assunto
+// da conversa é a mensagem, e casar o miolo de uma pergunta calaria a pergunta de modalidade que a
+// entrada não respondeu.
+func TestPalavraChaveCasaEntrada(t *testing.T) {
+	casos := []struct {
+		nome    string
+		palavra string
+		entrada string
+		casa    bool
+	}{
+		// Igualdade normalizada: caixa, acento e espaço nas pontas não contam.
+		{"caixa diferente", "BALLET", "ballet", true},
+		{"espaços nas pontas", "BALLET", "  Ballet  ", true},
+		{"acento", "AÇÃO", "acao", true},
+		{"idênticas", "JAZZ", "JAZZ", true},
+
+		// Palavra composta: a mensagem inteira é a palavra composta.
+		{"composta", "Ballet Infantil", "ballet infantil", true},
+		{"composta em caixa alta", "Ballet Infantil", "BALLET INFANTIL", true},
+
+		// A palavra no meio da frase — o caso que decide a decisão (não casa).
+		{"AULA na pergunta de preço", "AULA", "quanto custa a aula?", false},
+		{"ballet numa frase", "BALLET", "quero fazer ballet", false},
+		{"ballet depois de saudação", "BALLET", "oi, quero fazer ballet", false},
+		{"jazz no meio da frase", "JAZZ", "meu filho quer jazz", false},
+
+		// A entrada é a mensagem inteira: nem prefixo, nem pedaço, nem mais de uma palavra.
+		{"mais do que a palavra", "BALLET", "ballet infantil", false},
+		{"começo igual não é a palavra", "BALLET", "balletinho", false},
+		{"duas palavras na mensagem", "BALLET", "quero ballet e jazz", false},
+
+		// A palavra vazia não casa nada, nem uma entrada vazia.
+		{"palavra vazia", "", "ballet", false},
+		{"entrada vazia", "AULA", "", false},
+		{"os dois vazios", "", "", false},
+	}
+	for _, c := range casos {
+		t.Run(c.nome, func(t *testing.T) {
+			if veio := PalavraChaveCasaEntrada(c.palavra, c.entrada); veio != c.casa {
+				t.Errorf("PalavraChaveCasaEntrada(%q, %q) = %v; queria %v",
+					c.palavra, c.entrada, veio, c.casa)
+			}
+		})
+	}
+}
+
 func TestMarcadorBaseTiraOIndiceDaRepeticao(t *testing.T) {
 	casos := map[string]string{
 		"DIA E HORÁRIO 2":        "DIA E HORÁRIO",
