@@ -23,7 +23,8 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   retries: CI ? 1 : 0,
   // O paralelismo é por **arquivo**, e não por caso: dentro de cada arquivo a ordem é preservada,
-  // que é o que a fila da inbox precisa, e os arquivos rodam juntos. O banco é um só, e quem se
+  // que é o que a fila da inbox precisa, e os arquivos rodam juntos — a exceção é o
+  // `conversa.spec.ts`, que declara os próprios casos paralelos. O banco é um só, e quem se
   // isola é o teste — e-mail e contato próprios —, então a concorrência não pede cuidado extra.
   // Quatro é o que o runner da CI tem de núcleo; acima disso o ganho some no barulho da máquina.
   workers: 4,

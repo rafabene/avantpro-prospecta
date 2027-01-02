@@ -11,6 +11,10 @@ import { chamarComASessao, sessaoDeAdmin } from "./usuario";
  * O TTL da posse é curto **de propósito** no ambiente do e2e (`playwright.config.ts`): é o que
  * permite provar a expiração pelo tempo, que é o critério, sem esperar os 2 minutos de produção.
  */
+// Os casos daqui rodam **em paralelo entre si**: cada um tem conversa e usuário próprios. O da posse
+// espera o TTL de verdade, e em série ele ficava por último, segurando a suíte sozinho.
+test.describe.configure({ mode: "parallel" });
+
 /** minutosAtras é o início da espera; o `timestamp` da entrega é quem o define. */
 function minutosAtras(minutos: number): Date {
   return new Date(Date.now() - minutos * 60_000);

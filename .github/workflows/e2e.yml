@@ -17,7 +17,12 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27"
-          cache-dependency-path: apps/api/go.sum
+          # Este arquivo entra na chave para o e2e ter cache **próprio**: só com o `go.sum`, a chave é a
+          # mesma de todos os workflows, e o primeiro a gravar deixava um cache sem o que o e2e
+          # compila.
+          cache-dependency-path: |
+            apps/api/go.sum
+            .github/workflows/e2e.yml
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -36,9 +41,9 @@ jobs:
           # Sem `restore-keys`: cache de outra versão traria navegador que não serve, e o diretório
           # só cresceria a cada troca de versão.
           key: ${{ runner.os }}-playwright-${{ steps.playwright.outputs.versao }}
-      # `--with-deps` continua rodando inteiro: as dependências de sistema do Chromium vêm do apt, e
-      # não do cache.
-      - run: npx playwright install --with-deps chromium
+      # Sem `--with-deps`: o runner já traz o Chrome e as bibliotecas dele, e o apt só acrescentava
+      # fontes, a ~20 s por execução. Se um teste passar a comparar imagem, as fontes voltam a importar.
+      - run: npx playwright install chromium
       # O harness exige configuração válida: o .env.example é o contrato (ADR-022).
       - run: cp .env.example .env
       - run: make test-e2e-headless

@@ -206,7 +206,9 @@ do unitário, e vice-versa.
   suíte à ordem: a senha temporária deixa de valer no primeiro acesso, e um caso dependeria do que o
   anterior fez.
 - A suíte roda com `workers: 4`, e o paralelismo é **por arquivo**: dentro de cada arquivo a ordem é
-  preservada — é o que o caso que esvazia a fila precisa —, e arquivos diferentes rodam juntos. Um
+  preservada — é o que o caso que esvazia a fila precisa —, e arquivos diferentes rodam juntos. A
+  exceção é o `conversa.spec.ts`, com casos paralelos entre si: o da posse espera o TTL de verdade
+  (~17 s) e, em série, ficava por último e segurava a suíte. Um
   banco só, e quem se isola é o teste, com e-mail e contato próprios; a medição é o que sustenta a
   escolha (19 casos em ~42 s com um worker, contra ~21 s com quatro). Quatro é o núcleo do runner da
   CI; acima disso o ganho some no barulho da máquina.
