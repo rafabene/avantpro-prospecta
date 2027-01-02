@@ -80,7 +80,6 @@ os requisitos da máquina; esta tabela explica **quando** usar cada alvo.
 | `migrate-status` | mostra versão aplicada e pendentes |
 | `user-create` / `user-reset` | criar o primeiro usuário, ou reemitir a senha de quem já existe |
 | `db-seed` | quer ver as telas com dado dentro: cria conversas de exemplo no banco local, pelo caminho de escrita do produto (só em `development`) e deixa **algumas com a janela fechada** (fecha no provedor falso, quando ele está de pé) — são as que abrem o compositor no modo template |
-| `webhook-simulate` | quer ver a API receber o que o provedor manda: entrega os envelopes das fixtures do parser, assinados com o `WA_HMAC_SECRETS` do ambiente. Sem `FIXTURE=nome`, envia todas; cada envio ganha id e horário novos, e `EXATA=1` manda o arquivo como está. Status, edição, exclusão e reação citam uma mensagem que nenhuma fixture cria: só mudam algo com `EXATA=1` e ela já no banco; sem isso, são aceitos e não fazem nada. **Recusa produção**: só a própria máquina e os hosts de `hostsDeHomologacao`, no comando |
 | `db-reset` | recria o banco local do zero (**apaga os dados locais**) |
 | `clean` | remove binário e build do front; preserva `.gitkeep` e `node_modules` |
 

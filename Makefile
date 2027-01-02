@@ -201,12 +201,6 @@ migrate-status: ## Mostra o estado das migrações
 db-seed: ## Popula o banco local com conversas de exemplo, algumas com a janela fechada (requer banco migrado)
 	@$(call com-banco,cd $(API_DIR) && go run ./cmd/seed)
 
-# Entrega ao webhook os envelopes do provedor, assinados, a partir das fixtures do parser. Produção é
-# recusada no comando, pelo destino: só passam a própria máquina e a homologação declarada lá.
-.PHONY: webhook-simulate
-webhook-simulate: ## Envia webhooks assinados das fixtures (FIXTURE=nome, URL=https://..., EXATA=1); requer a API de pé
-	cd $(API_DIR) && go run ./cmd/simulador-webhook -fixture "$(FIXTURE)" -url "$(URL)" $(if $(EXATA),-exata)
-
 .PHONY: db-reset
 db-reset: ## Recria o banco local do zero (apaga os dados locais)
 	@echo "Isto apaga o volume do Postgres local e todos os dados de desenvolvimento."

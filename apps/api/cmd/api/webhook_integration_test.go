@@ -3,11 +3,18 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,11 +28,10 @@ import (
 	"github.com/rafabene/avantpro-prospecta/apps/api/internal/whatsapp/pilot"
 )
 
-type ingeridor struct{ banco *store.Postgres }
-
-func (i ingeridor) Processar(ctx context.Context, evento whatsapp.Evento) error {
-	return i.banco.IngerirEvento(ctx, evento)
-}
+const (
+	fixturesDoWebhook = "../../internal/whatsapp/pilot/testdata/webhook"
+	segredoDoWebhook  = "segredo-do-teste"
+)
 
 // retrato é o que a entrega deixou no banco, numa linha por mensagem e uma para o canal. Banco
 // intocado é retrato vazio.
@@ -54,9 +60,10 @@ var (
 	}}}
 )
 
+// A fixture do parser é entregue como o provedor entrega — assinada, na rota de verdade —, e o que se
+// confere é o que ficou no banco.
 func TestCadaFixtureChegaAoBanco(t *testing.T) {
 	banco, destino := subirAPI(t)
-	s := simulador{destino: destino, segredo: segredoDoTeste, exata: true, agora: time.Now}
 
 	const eco = "wamid.NOSSO_ENVIO | saida | app | text | Oi, Ana! Sexta temos vaga. | humano"
 	casos := map[string]struct {
@@ -83,13 +90,14 @@ func TestCadaFixtureChegaAoBanco(t *testing.T) {
 		"status_falhou":                   {mensagemNossa, "wamid.NOSSA_MENSAGEM | saida | app | text | nossa | failed | humano"},
 	}
 
-	arquivos, err := escolherFixtures(fixturesDoTeste, "")
-	if err != nil {
-		t.Fatal(err)
+	arquivos, err := filepath.Glob(filepath.Join(fixturesDoWebhook, "*.json"))
+	if err != nil || len(arquivos) != len(casos) {
+		t.Fatalf("%d fixtures para %d expectativas (%v)", len(arquivos), len(casos), err)
 	}
 	for _, arquivo := range arquivos {
-		t.Run(nomeDaFixture(arquivo), func(t *testing.T) {
-			caso, tem := casos[nomeDaFixture(arquivo)]
+		nome := strings.TrimSuffix(filepath.Base(arquivo), ".json")
+		t.Run(nome, func(t *testing.T) {
+			caso, tem := casos[nome]
 			if !tem {
 				t.Fatal("fixture sem expectativa: declare em `casos` o que ela deixa no banco")
 			}
@@ -97,8 +105,11 @@ func TestCadaFixtureChegaAoBanco(t *testing.T) {
 			if err := banco.IngerirEvento(t.Context(), caso.antes); err != nil {
 				t.Fatalf("semear: %v", err)
 			}
-			if err := s.entregarArquivo(t.Context(), arquivo); err != nil {
-				t.Fatalf("entregar: %v", err)
+			// Duas vezes, porque a entrega do provedor é "ao menos uma vez": a repetição não muda nada.
+			for range 2 {
+				if codigo := entregar(t, destino, arquivo, segredoDoWebhook); codigo != http.StatusOK {
+					t.Fatalf("a entrega respondeu %d", codigo)
+				}
 			}
 			if veio := ler(t, banco, retrato); veio != caso.quer {
 				t.Fatalf("no banco:\n  %s\nqueria:\n  %s", veio, caso.quer)
@@ -107,33 +118,43 @@ func TestCadaFixtureChegaAoBanco(t *testing.T) {
 	}
 }
 
-// O envio repetido é o uso comum: no modo padrão cada um é mensagem nova, e no exato a dedupe da
-// ingestão engole o segundo.
-func TestEnvioRepetido(t *testing.T) {
+func TestAssinaturaErradaNaoChegaAoBanco(t *testing.T) {
 	banco, destino := subirAPI(t)
-	arquivo := filepath.Join(fixturesDoTeste, "mensagem_texto.json")
 
-	for _, c := range []struct {
-		nome  string
-		exata bool
-		quer  string
-	}{{"padrão", false, "2"}, {"exata", true, "1"}} {
-		t.Run(c.nome, func(t *testing.T) {
-			esvaziar(t, banco)
-			s := simulador{destino: destino, segredo: segredoDoTeste, exata: c.exata, agora: time.Now}
-			for range 2 {
-				if err := s.entregarArquivo(t.Context(), arquivo); err != nil {
-					t.Fatalf("entregar: %v", err)
-				}
-			}
-			if veio := ler(t, banco, `select count(*)::text from mensagem`); veio != c.quer {
-				t.Fatalf("queria %s mensagem(ns), veio %s", c.quer, veio)
-			}
-		})
+	arquivo := filepath.Join(fixturesDoWebhook, "mensagem_texto.json")
+	if codigo := entregar(t, destino, arquivo, "outro-segredo"); codigo != http.StatusUnauthorized {
+		t.Fatalf("queria 401, veio %d", codigo)
+	}
+	if veio := ler(t, banco, retrato); veio != "" {
+		t.Fatalf("a entrega recusada gravou: %s", veio)
 	}
 }
 
-// subirAPI monta a rota de verdade sobre um Postgres descartável, e devolve o destino do simulador.
+func entregar(t *testing.T, destino, arquivo, segredo string) int {
+	t.Helper()
+	corpo, err := os.ReadFile(arquivo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pedido, err := http.NewRequestWithContext(t.Context(), http.MethodPost, destino, bytes.NewReader(corpo))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mac := hmac.New(sha256.New, []byte(segredo))
+	mac.Write(corpo)
+	pedido.Header.Set("Content-Type", "application/json")
+	pedido.Header.Set("x-pilot-status-signature", hex.EncodeToString(mac.Sum(nil)))
+	pedido.Header.Set("Idempotency-Key", filepath.Base(arquivo))
+
+	resposta, err := http.DefaultClient.Do(pedido)
+	if err != nil {
+		t.Fatalf("entregar: %v", err)
+	}
+	defer resposta.Body.Close()
+	return resposta.StatusCode
+}
+
+// subirAPI monta a rota de verdade sobre um Postgres descartável, e devolve a URL do webhook.
 func subirAPI(t *testing.T) (*store.Postgres, string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -165,7 +186,7 @@ func subirAPI(t *testing.T) (*store.Postgres, string) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	adaptador, err := pilot.New(pilot.Config{
 		BaseURL: "http://localhost", Token: "token", PhoneNumberID: "123456789012345",
-		WebhookSecrets: []string{segredoDoTeste}, Logger: log,
+		WebhookSecrets: []string{segredoDoWebhook}, Logger: log,
 	})
 	if err != nil {
 		t.Fatalf("montar o adaptador: %v", err)
@@ -175,11 +196,7 @@ func subirAPI(t *testing.T) (*store.Postgres, string) {
 	servidor := httptest.NewServer(httpapi.NewRouter(cfg, log, banco, canal, nil))
 	t.Cleanup(servidor.Close)
 
-	destino, err := destinoPermitido(servidor.URL, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return banco, destino
+	return banco, servidor.URL + "/webhooks/whatsapp"
 }
 
 func esvaziar(t *testing.T, banco *store.Postgres) {
