@@ -221,3 +221,9 @@ do unitário, e vice-versa.
 - Antes de apagar arquivo, pasta ou dado, mostre o que sai e espere confirmação.
 - Branch `<TICKET>-descricao-curta` ou, sem ticket, `tipo/descricao-curta`; PR contra
   `main`, squash no merge, título da PR no padrão de commit.
+- O título e o corpo da PR viram o commit na `main`: o corpo diz o que mudou, como testar e a
+  issue (`Closes #12` no mesmo repositório; `Refs owner/repo#42` no board, que não fecha), sem
+  checklist nem comentário. O check `pr-title` valida o título.
+- Antes de abrir a PR, confira o que o revisor procura em `standards/revisao-de-codigo.md` do
+  repositório de arquitetura: caso de recusa testado, permissão na rota e no objeto, `code` novo
+  catalogado, `down` da migração e nada de PII ou `mediaLink` em log.
