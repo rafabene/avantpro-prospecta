@@ -53,6 +53,7 @@ O que **esta** tabela decide: o `code`, o status HTTP e se vale tentar de novo. 
 | Código | HTTP | Retry | Quando | Do provedor |
 | --- | --- | --- | --- | --- |
 | `QUEM_ESCREVE_INVALIDO` | 422 | não | `quem_escreve` fora do conjunto fechado (`aluno`, `responsavel`) — o valor de fora do domínio, com os campos em `errors[]` | — |
+| `DONO_INVALIDO` | 422 | não | dono do lead que não existe, está desativado ou não atende, com o campo em `errors[]` | — |
 
 ## Agenda
 

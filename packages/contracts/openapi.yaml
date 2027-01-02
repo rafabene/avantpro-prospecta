@@ -926,13 +926,12 @@ paths:
           $ref: "#/components/responses/Problem"
     patch:
       operationId: updateLead
-      summary: Corrige o nome do aluno e quem escreve
+      summary: Corrige o nome do aluno, quem escreve e o dono
       description: >-
         Só `admin` e `atendente` (ADR-018). Atualização **parcial**: só o que vem no corpo muda, e é o
         que faz a correção de quem atende valer apenas para o que ele corrigiu. A **etapa não entra
-        aqui**: as transições são do motor (F1.4) e das ações de quem atende — matrícula e perda —, com
-        autor registrado (ADR-010), e não têm rota nesta fatia. Uma correção que não traga nem
-        `quem_escreve` nem `aluno` é `400`.
+        aqui**: ela muda pelo ato que a causa — reserva, presença, matrícula —, com autor registrado
+        (ADR-010). Uma correção que não traga nenhum dos campos é `400`.
       parameters:
         - name: id
           in: path
@@ -960,7 +959,8 @@ paths:
         "422":
           description: >-
             `QUEM_ESCREVE_INVALIDO` — `quem_escreve` fora do conjunto fechado (`aluno` ou
-            `responsavel`), com o campo em `errors[]`
+            `responsavel`) —, ou `DONO_INVALIDO` — o dono não existe, está desativado ou não atende —,
+            com o campo em `errors[]`
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -1226,9 +1226,20 @@ components:
             [novo, qualificado, aula_agendada, compareceu, em_fechamento, matriculado,
              aguardando_retorno, perdido]
           description: >-
-            o estágio do funil (glossário). Só leitura nesta fatia: as transições são do motor (F1.4) e
-            das ações de quem atende, com autor registrado (ADR-010)
+            o estágio do funil (glossário). Só leitura: muda pelo ato que a causa, com autor registrado
+            (ADR-010)
         quem_escreve: { $ref: "#/components/schemas/QuemEscreve" }
+        origem:
+          type: string
+          enum: [anuncio, palavra_chave, qr, direto]
+          description: de onde o lead veio. Só leitura, gravada pela captação; ausente quando não se sabe
+        campanha:
+          type: string
+          description: a campanha do anúncio que trouxe o lead. Só leitura; ausente quando não há
+        dono_id:
+          type: string
+          format: uuid
+          description: quem da equipe cuida do lead; ausente enquanto ninguém foi definido
         aluno: { $ref: "#/components/schemas/AlunoDoLead" }
     CreateLeadBody:
       type: object
@@ -1245,6 +1256,9 @@ components:
       properties:
         quem_escreve: { $ref: "#/components/schemas/QuemEscreve" }
         aluno: { $ref: "#/components/schemas/AlunoCorrecao" }
+        dono_id:
+          type: string
+          description: o novo dono, alguém ativo que atende; formato validado pelo servidor com VALIDATION_FAILED
     Playbook:
       type: object
       description: >-

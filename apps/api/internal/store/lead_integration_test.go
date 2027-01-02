@@ -39,7 +39,7 @@ func TestCriarLeadGuardaOAlunoEQuemEscreve(t *testing.T) {
 	contato := inserirContato(t, ctx, db, "+5511900000011", "Ana")
 
 	criado, err := db.CriarLead(ctx, NovoLead{
-		ContatoID: contato, AlunoNome: "Ana", AlunoIdade: ptrDe(9), QuemEscreve: ptrDe("responsavel"),
+		Autor: AutorBot(), ContatoID: contato, AlunoNome: "Ana", AlunoIdade: ptrDe(9), QuemEscreve: ptrDe("responsavel"),
 	})
 	if err != nil {
 		t.Fatalf("criar o lead: %v", err)
@@ -69,7 +69,7 @@ func TestQuemEscreveNuloEAcorrecaoParcial(t *testing.T) {
 	db, ctx := bancoMigrado(t)
 	contato := inserirContato(t, ctx, db, "+5511900000012", "Ana")
 
-	criado, err := db.CriarLead(ctx, NovoLead{ContatoID: contato, AlunoNome: "Ana"})
+	criado, err := db.CriarLead(ctx, NovoLead{Autor: AutorBot(), ContatoID: contato, AlunoNome: "Ana"})
 	if err != nil {
 		t.Fatalf("criar o lead: %v", err)
 	}
@@ -113,13 +113,13 @@ func TestResponsavelComDoisAlunosNaoSeConfunde(t *testing.T) {
 	contato := inserirContato(t, ctx, db, "+5511900000013", "Mãe da Ana")
 
 	ana, err := db.CriarLead(ctx, NovoLead{
-		ContatoID: contato, AlunoNome: "Ana", AlunoIdade: ptrDe(9), QuemEscreve: ptrDe("responsavel"),
+		Autor: AutorBot(), ContatoID: contato, AlunoNome: "Ana", AlunoIdade: ptrDe(9), QuemEscreve: ptrDe("responsavel"),
 	})
 	if err != nil {
 		t.Fatalf("criar o lead da Ana: %v", err)
 	}
 	beto, err := db.CriarLead(ctx, NovoLead{
-		ContatoID: contato, AlunoNome: "Beto", AlunoIdade: ptrDe(5), QuemEscreve: ptrDe("responsavel"),
+		Autor: AutorBot(), ContatoID: contato, AlunoNome: "Beto", AlunoIdade: ptrDe(5), QuemEscreve: ptrDe("responsavel"),
 	})
 	if err != nil {
 		t.Fatalf("criar o lead do Beto: %v", err)
@@ -154,7 +154,7 @@ func TestNomeDoAlunoSobreviveAoFimDaConversa(t *testing.T) {
 	if err := db.Pool.QueryRow(ctx, `select contato_id from conversa where id = $1`, conversa).Scan(&contato); err != nil {
 		t.Fatalf("ler o contato da conversa: %v", err)
 	}
-	criado, err := db.CriarLead(ctx, NovoLead{ContatoID: contato, AlunoNome: "Ana", AlunoIdade: ptrDe(4)})
+	criado, err := db.CriarLead(ctx, NovoLead{Autor: AutorBot(), ContatoID: contato, AlunoNome: "Ana", AlunoIdade: ptrDe(4)})
 	if err != nil {
 		t.Fatalf("criar o lead: %v", err)
 	}
@@ -180,7 +180,7 @@ func TestNomeDoAlunoSobreviveAoFimDaConversa(t *testing.T) {
 func TestLeadDeContatoInexistente(t *testing.T) {
 	db, ctx := bancoMigrado(t)
 
-	_, err := db.CriarLead(ctx, NovoLead{ContatoID: uuid.Must(uuid.NewV7()).String(), AlunoNome: "Ana"})
+	_, err := db.CriarLead(ctx, NovoLead{Autor: AutorBot(), ContatoID: uuid.Must(uuid.NewV7()).String(), AlunoNome: "Ana"})
 	if !errors.Is(err, ErrNotFound) {
 		t.Fatalf("esperava ErrNotFound, veio %v", err)
 	}
@@ -238,7 +238,7 @@ func TestOPapelDoContatoSeDerivaDosLeadsDaADR010(t *testing.T) {
 
 	// Um lead em qualificação: é `lead`, e o playbook continua de onde parou.
 	emQualificacao := inserirContato(t, ctx, db, "+5511900000022", "Ana")
-	novo, err := db.CriarLead(ctx, NovoLead{ContatoID: emQualificacao, AlunoNome: "Ana", AlunoIdade: ptrDe(9)})
+	novo, err := db.CriarLead(ctx, NovoLead{Autor: AutorBot(), ContatoID: emQualificacao, AlunoNome: "Ana", AlunoIdade: ptrDe(9)})
 	if err != nil {
 		t.Fatalf("criar o lead: %v", err)
 	}
@@ -255,11 +255,11 @@ func TestOPapelDoContatoSeDerivaDosLeadsDaADR010(t *testing.T) {
 	// O irmão: o primeiro filho matriculou e o segundo está na qualificação. O papel é **um só**, do
 	// contato — `aluno` —, e é o que manda a conversa para humano (ADR-010).
 	irmaos := inserirContato(t, ctx, db, "+5511900000023", "mãe de dois")
-	ana, err := db.CriarLead(ctx, NovoLead{ContatoID: irmaos, AlunoNome: "Ana", AlunoIdade: ptrDe(9)})
+	ana, err := db.CriarLead(ctx, NovoLead{Autor: AutorBot(), ContatoID: irmaos, AlunoNome: "Ana", AlunoIdade: ptrDe(9)})
 	if err != nil {
 		t.Fatalf("criar o lead da Ana: %v", err)
 	}
-	beto, err := db.CriarLead(ctx, NovoLead{ContatoID: irmaos, AlunoNome: "Beto", AlunoIdade: ptrDe(5)})
+	beto, err := db.CriarLead(ctx, NovoLead{Autor: AutorBot(), ContatoID: irmaos, AlunoNome: "Beto", AlunoIdade: ptrDe(5)})
 	if err != nil {
 		t.Fatalf("criar o lead do Beto: %v", err)
 	}
@@ -288,7 +288,7 @@ func TestOFunilSobreviveAoPurgeDoConteudoDaConversa(t *testing.T) {
 		t.Fatalf("ler o contato da conversa: %v", err)
 	}
 	criado, err := db.CriarLead(ctx, NovoLead{
-		ContatoID: contato, AlunoNome: "Ana", AlunoIdade: ptrDe(4), QuemEscreve: ptrDe("responsavel"),
+		Autor: AutorBot(), ContatoID: contato, AlunoNome: "Ana", AlunoIdade: ptrDe(4), QuemEscreve: ptrDe("responsavel"),
 	})
 	if err != nil {
 		t.Fatalf("criar o lead: %v", err)

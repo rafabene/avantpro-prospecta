@@ -253,9 +253,8 @@ func tabelaDeRotas(cfg *config.Config, log *slog.Logger, db Banco, authn *authen
 			acesso: acessoPorPapel, papeis: []role{roleAdmin, roleAtendente}, // ler a qualificação é de quem atende (ADR-018)
 		},
 		{
-			// A correção do atendente: o nome do aluno e quem escreve. A `etapa` **não** entra por
-			// aqui — as transições são do motor (F1.4) e das ações de quem atende, com autor
-			// registrado (ADR-010).
+			// A correção do atendente: o nome do aluno, quem escreve e o dono. A `etapa` **não** entra
+			// por aqui: ela muda pelo ato que a causa, com autor registrado (ADR-010).
 			metodo: http.MethodPatch, caminho: "/api/v1/leads/:id", handler: authn.atualizarLead,
 			acesso: acessoPorPapel, papeis: []role{roleAdmin, roleAtendente}, // corrigir a qualificação é de quem atende (ADR-018)
 		},
