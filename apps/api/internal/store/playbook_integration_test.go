@@ -359,9 +359,10 @@ func TestSeedDoPlaybookSobeComOBancoNovo(t *testing.T) {
 			}
 		}
 	}
-	// II. O "vocês" (a família) onde a mensagem serve a quem fala por si. Fica no `objecao_preco`, que
-	// fala do orçamento **da família** e tem a `_teen` para o adolescente.
-	for _, nome := range []string{"retomada_experimental", "reagendamento_template", "followup_7d", "objecao_transporte", "followup_24h"} {
+	// II. O "vocês" (a família) onde a mensagem serve a quem fala por si. A `objecao_preco` **saiu** da
+	// exceção na #259: ela não pede mais o orçamento da família, então não trata quem lê como grupo e
+	// entra na varredura como as outras.
+	for _, nome := range []string{"retomada_experimental", "reagendamento_template", "followup_7d", "objecao_transporte", "followup_24h", "objecao_preco"} {
 		if texto := textoDaMensagem(t, ctx, db, nome); strings.Contains(texto, "vocês") {
 			t.Errorf("%s não podia tratar quem lê como um grupo: %q", nome, texto)
 		}
