@@ -37,6 +37,7 @@ var titulos = map[string]string{
 	"HORARIO_SOBREPOSTO":         "Dados inválidos",
 	"PLAYBOOK_INVALIDO":          "Dados inválidos",
 	"QUEM_ESCREVE_INVALIDO":      "Dados inválidos",
+	"DONO_INVALIDO":              "Dados inválidos",
 	"CLIENTE_SEM_OPT_IN":         "Dados inválidos",
 	"MEDIA_UNREACHABLE":          "Dados inválidos",
 	"UNAUTHENTICATED":            "Não autorizado",

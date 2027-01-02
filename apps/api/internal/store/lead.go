@@ -34,6 +34,14 @@ var EtapasDoFunil = []string{
 // entrada ainda não respondeu — **não** é um valor dela: é a ausência do dado, e o `CHECK` a aceita.
 var QuemEscreveValores = []string{"aluno", "responsavel"}
 
+// OrigensDoLead é o conjunto **fechado** da origem, o mesmo do `CHECK` da `lead`. Nula é "não se sabe".
+var OrigensDoLead = []string{
+	"anuncio",       // clicou num anúncio: a entrega trouxe `referral`
+	"palavra_chave", // a primeira mensagem é uma palavra-chave do playbook
+	"qr",            // leu o QR code
+	"direto",        // escreveu sem nenhum dos três
+}
+
 // Aluno é quem dança: o nome e a idade que a qualificação coleta, sem cadastro próprio do menor
 // (ADR-019, regra 4). Idade nula é a que ainda não veio, e nome vazio é o mesmo estado; os dois são
 // válidos, porque quem cita o aluno não envia mensagem com marcador vazio (ADR-024, regra 8).
@@ -52,16 +60,25 @@ type Lead struct {
 	AlunoID     string
 	Etapa       string
 	QuemEscreve *string
-	Aluno       Aluno
+	// Origem e Campanha são da captação (#111), e DonoID é quem da equipe cuida do lead. Nulas são o
+	// que ainda não se sabe.
+	Origem   *string
+	Campanha *string
+	DonoID   *string
+	Aluno    Aluno
 }
 
 // NovoLead é o que a criação precisa: o contato dono do funil, o aluno (nome e idade) e a resposta da
-// entrada sobre quem escreve, quando ela já veio.
+// entrada sobre quem escreve, quando ela já veio. O `Autor` é obrigatório: a criação é a primeira linha
+// do histórico de etapas.
 type NovoLead struct {
+	Autor       Autor
 	ContatoID   string
 	AlunoNome   string
 	AlunoIdade  *int
 	QuemEscreve *string
+	Origem      *string
+	Campanha    *string
 }
 
 // AlteracaoDeLead é o que a correção pode mudar — a do atendente, e a do motor quando ele aprende mais.
@@ -70,6 +87,7 @@ type AlteracaoDeLead struct {
 	QuemEscreve *string
 	AlunoNome   *string
 	AlunoIdade  *int
+	DonoID      *string
 }
 
 // ViolacaoDoLead é uma regra do lead que o corpo enviado fere, com o **campo** e o **texto** que a tela
@@ -131,6 +149,9 @@ func (p *Postgres) CriarLead(ctx context.Context, novo NovoLead) (Lead, error) {
 	if violacoes := ValidarQuemEscreve(novo.QuemEscreve); len(violacoes) > 0 {
 		return Lead{}, &LeadInvalido{Violacoes: violacoes}
 	}
+	if err := novo.Autor.validar(); err != nil {
+		return Lead{}, err
+	}
 
 	tx, err := p.Pool.Begin(ctx)
 	if err != nil {
@@ -162,9 +183,13 @@ func (p *Postgres) CriarLead(ctx context.Context, novo NovoLead) (Lead, error) {
 		return Lead{}, fmt.Errorf("gerar o id do lead: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `
-		insert into lead (id, contato_id, aluno_id, quem_escreve)
-		values ($1, $2, $3, $4)`, leadID, novo.ContatoID, alunoID, novo.QuemEscreve); err != nil {
+		insert into lead (id, contato_id, aluno_id, quem_escreve, origem, campanha)
+		values ($1, $2, $3, $4, $5, $6)`,
+		leadID, novo.ContatoID, alunoID, novo.QuemEscreve, novo.Origem, novo.Campanha); err != nil {
 		return Lead{}, fmt.Errorf("gravar o lead: %w", err)
+	}
+	if err := registrarEtapa(ctx, tx, leadID.String(), "", "novo", novo.Autor); err != nil {
+		return Lead{}, err
 	}
 
 	lead, err := lerLead(ctx, tx, leadID.String())
@@ -205,6 +230,11 @@ func (p *Postgres) AtualizarLead(ctx context.Context, id string, alt AlteracaoDe
 		return Lead{}, fmt.Errorf("ler o lead: %w", err)
 	}
 
+	if alt.DonoID != nil {
+		if err := atribuirDono(ctx, tx, id, *alt.DonoID); err != nil {
+			return Lead{}, err
+		}
+	}
 	if alt.QuemEscreve != nil {
 		if _, err := tx.Exec(ctx,
 			`update lead set quem_escreve = $2, updated_at = now() where id = $1`, id, *alt.QuemEscreve); err != nil {
@@ -230,6 +260,30 @@ func (p *Postgres) AtualizarLead(ctx context.Context, id string, alt AlteracaoDe
 	return lead, nil
 }
 
+// atribuirDono põe o lead sob os cuidados de alguém que atende. Conta desativada e professora são
+// recusadas: nenhuma das duas alcança a inbox.
+func atribuirDono(ctx context.Context, tx pgx.Tx, leadID, donoID string) error {
+	var atende bool
+	if err := tx.QueryRow(ctx, `
+		select exists (
+			select 1 from app_user
+			where id = $1 and active and role in ('admin', 'atendente'))`, donoID).Scan(&atende); err != nil {
+		return fmt.Errorf("conferir o dono do lead: %w", err)
+	}
+	if !atende {
+		return &LeadInvalido{Violacoes: []ViolacaoDoLead{{
+			Campo:    "dono_id",
+			Codigo:   "DONO_INVALIDO",
+			Mensagem: "O dono do lead precisa ser alguém ativo que atende.",
+		}}}
+	}
+	if _, err := tx.Exec(ctx,
+		`update lead set dono_id = $2, updated_at = now() where id = $1`, leadID, donoID); err != nil {
+		return fmt.Errorf("atribuir o dono do lead: %w", err)
+	}
+	return nil
+}
+
 // consultador é o que a leitura do lead precisa de quem a chama: o pool, na leitura, ou a transação, na
 // escrita, para o lead ser lido de dentro da mesma transação que o gravou.
 type consultador interface {
@@ -243,11 +297,13 @@ func lerLead(ctx context.Context, q consultador, id string) (Lead, error) {
 	var quemEscreve *string
 	var idade *int16
 	err := q.QueryRow(ctx, `
-		select l.id, l.contato_id, l.aluno_id, l.etapa, l.quem_escreve, a.nome, a.idade
+		select l.id, l.contato_id, l.aluno_id, l.etapa, l.quem_escreve, l.origem, l.campanha, l.dono_id,
+			a.nome, a.idade
 		from lead l
 		join aluno a on a.id = l.aluno_id
 		where l.id = $1`, id).Scan(
-		&lead.ID, &lead.ContatoID, &lead.AlunoID, &lead.Etapa, &quemEscreve, &lead.Aluno.Nome, &idade)
+		&lead.ID, &lead.ContatoID, &lead.AlunoID, &lead.Etapa, &quemEscreve, &lead.Origem, &lead.Campanha,
+		&lead.DonoID, &lead.Aluno.Nome, &idade)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Lead{}, ErrNotFound

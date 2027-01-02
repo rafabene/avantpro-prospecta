@@ -14,9 +14,8 @@ import (
 )
 
 // Leads é o que a API precisa da qualificação (#265): criar o funil de um contato sobre um aluno,
-// ler, e corrigir o que a conversa deixou — o nome do aluno e quem escreve. A `etapa` fica de fora:
-// as transições são do motor (F1.4) e de quem atende (matrícula, perda), com autor registrado
-// (ADR-010), e não têm rota nesta fatia.
+// ler, e corrigir o que a conversa deixou — o nome do aluno, quem escreve e o dono. A `etapa` fica de
+// fora: ela muda pelo ato que a causa, com autor (`store.MudarEtapa`), e não por uma rota própria.
 type Leads interface {
 	CriarLead(ctx context.Context, novo store.NovoLead) (store.Lead, error)
 	LeadPorID(ctx context.Context, id string) (store.Lead, error)
@@ -55,7 +54,12 @@ func (a *authenticator) criarLead(c echo.Context) error {
 		}})
 	}
 
+	sessao, ok := sessaoDoContexto(c)
+	if !ok {
+		return problem(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Sua sessão expirou. Entre de novo.")
+	}
 	novo := store.NovoLead{
+		Autor:      store.AutorUsuario(sessao.UserID),
 		ContatoID:  contatoID,
 		AlunoNome:  strings.TrimSpace(body.Aluno.Nome),
 		AlunoIdade: body.Aluno.Idade,
@@ -115,8 +119,8 @@ func (a *authenticator) atualizarLead(c echo.Context) error {
 	if err := c.Bind(&body); err != nil {
 		return problem(c, http.StatusBadRequest, "VALIDATION_FAILED", "Não foi possível ler os dados enviados.")
 	}
-	if body.QuemEscreve == nil && body.Aluno == nil {
-		return problem(c, http.StatusBadRequest, "VALIDATION_FAILED", "Informe quem escreve ou o aluno a corrigir.")
+	if body.QuemEscreve == nil && body.Aluno == nil && body.DonoId == nil {
+		return problem(c, http.StatusBadRequest, "VALIDATION_FAILED", "Informe quem escreve, o aluno ou o dono a corrigir.")
 	}
 	if body.Aluno != nil {
 		if campos := validarAlunoCorrigido(*body.Aluno); len(campos) > 0 {
@@ -124,7 +128,15 @@ func (a *authenticator) atualizarLead(c echo.Context) error {
 		}
 	}
 
-	alt := store.AlteracaoDeLead{}
+	if body.DonoId != nil {
+		if _, err := uuid.Parse(*body.DonoId); err != nil {
+			return problemFields(c, "VALIDATION_FAILED", []erroDeCampo{{
+				Campo: "dono_id", Codigo: "INVALID_FORMAT", Mensagem: "O dono precisa ser um id válido.",
+			}})
+		}
+	}
+
+	alt := store.AlteracaoDeLead{DonoID: body.DonoId}
 	if body.QuemEscreve != nil {
 		quem := string(*body.QuemEscreve)
 		alt.QuemEscreve = &quem
@@ -196,10 +208,10 @@ func validarAlunoCorrigido(aluno api.AlunoCorrecao) []erroDeCampo {
 }
 
 // problemaDoLead traduz as violações para o `422` do contrato, com o campo e o texto de cada uma. O
-// `code` do topo é o da violação: hoje só há um — o `quem_escreve` fora do conjunto fechado.
+// `code` do topo é o da primeira violação.
 func problemaDoLead(c echo.Context, violacoes []store.ViolacaoDoLead) error {
 	campos := make([]erroDeCampo, 0, len(violacoes))
-	codigo := "QUEM_ESCREVE_INVALIDO"
+	codigo := violacoes[0].Codigo
 	for _, v := range violacoes {
 		campos = append(campos, erroDeCampo{Campo: v.Campo, Codigo: v.Codigo, Mensagem: v.Mensagem})
 	}
@@ -226,6 +238,15 @@ func recursoDoLead(lead store.Lead) api.Lead {
 	if lead.QuemEscreve != nil {
 		quem := api.QuemEscreve(*lead.QuemEscreve)
 		recurso.QuemEscreve = &quem
+	}
+	if lead.Origem != nil {
+		origem := api.LeadOrigem(*lead.Origem)
+		recurso.Origem = &origem
+	}
+	recurso.Campanha = lead.Campanha
+	if lead.DonoID != nil {
+		dono := uuid.MustParse(*lead.DonoID)
+		recurso.DonoId = &dono
 	}
 	return recurso
 }

@@ -251,3 +251,81 @@ func TestLeadNaoEdaProfessora(t *testing.T) {
 	}
 	assertProblemCode(t, rec, "FORBIDDEN")
 }
+
+// A criação é a primeira linha do histórico de etapas, e o autor é quem está na sessão.
+func TestCriarLeadLevaOAutorDaSessao(t *testing.T) {
+	bank := bankWithRole(t, "atendente")
+	bank.lead = leadDeTeste()
+	h := routerForTest(t, nil, sessionConfig(), bank)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
+
+	corpo := `{"contato_id":"` + contatoDoLead + `","aluno":{"nome":"Ana"}}`
+	if rec := login.enviar(h, http.MethodPost, "/api/v1/leads", corpo); rec.Code != http.StatusCreated {
+		t.Fatalf("esperava 201, veio %d (%s)", rec.Code, rec.Body.String())
+	}
+	if autor := bank.pedidoDeLead.Autor; !autor.Humano() || autor.UsuarioID() == "" {
+		t.Errorf("o autor deveria ser o usuário da sessão: %+v", autor)
+	}
+}
+
+func TestGetLeadTrazOrigemCampanhaEDono(t *testing.T) {
+	const dono = "44444444-4444-7444-8444-444444444444"
+	bank := bankWithRole(t, "atendente")
+	bank.lead = leadDeTeste()
+	bank.lead.Origem, bank.lead.Campanha, bank.lead.DonoID = ptr("anuncio"), ptr("volta-as-aulas"), ptr(dono)
+	h := routerForTest(t, nil, sessionConfig(), bank)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
+
+	rec := login.enviar(h, http.MethodGet, "/api/v1/leads/"+leadDeTeste().ID, "")
+	var lead map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &lead); err != nil {
+		t.Fatalf("resposta deveria ser um Lead: %v (%s)", err, rec.Body.String())
+	}
+	if lead["origem"] != "anuncio" || lead["campanha"] != "volta-as-aulas" || lead["dono_id"] != dono {
+		t.Errorf("lead inesperado: %s", rec.Body.String())
+	}
+}
+
+func TestAtualizarLeadAtribuiODono(t *testing.T) {
+	const dono = "44444444-4444-7444-8444-444444444444"
+	bank := bankWithRole(t, "atendente")
+	bank.lead = leadDeTeste()
+	h := routerForTest(t, nil, sessionConfig(), bank)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
+	rota := "/api/v1/leads/" + leadDeTeste().ID
+
+	rec := login.enviar(h, http.MethodPatch, rota, `{"dono_id":"`+dono+`"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("esperava 200, veio %d (%s)", rec.Code, rec.Body.String())
+	}
+	if bank.correcaoDeLead.DonoID == nil || *bank.correcaoDeLead.DonoID != dono {
+		t.Errorf("o dono deveria ir ao banco: %+v", bank.correcaoDeLead)
+	}
+
+	rec = login.enviar(h, http.MethodPatch, rota, `{"dono_id":"nao-e-uuid"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("id malformado: esperava 400, veio %d (%s)", rec.Code, rec.Body.String())
+	}
+	assertProblemCode(t, rec, "VALIDATION_FAILED")
+
+	bank.leadErr = &store.LeadInvalido{Violacoes: []store.ViolacaoDoLead{{
+		Campo: "dono_id", Codigo: "DONO_INVALIDO", Mensagem: "O dono do lead precisa ser alguém ativo que atende.",
+	}}}
+	rec = login.enviar(h, http.MethodPatch, rota, `{"dono_id":"`+dono+`"}`)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("dono recusado: esperava 422, veio %d (%s)", rec.Code, rec.Body.String())
+	}
+	assertProblemCode(t, rec, "DONO_INVALIDO")
+}
+
+// A etapa não muda pela correção: o campo no corpo não é uma alteração.
+func TestAtualizarLeadNaoMudaAEtapa(t *testing.T) {
+	bank := bankWithRole(t, "admin")
+	h := routerForTest(t, nil, sessionConfig(), bank)
+	login := loginAs(t, h, "dona@escola.test", testPassword)
+
+	rec := login.enviar(h, http.MethodPatch, "/api/v1/leads/"+leadDeTeste().ID, `{"etapa":"matriculado"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("esperava 400, veio %d (%s)", rec.Code, rec.Body.String())
+	}
+}

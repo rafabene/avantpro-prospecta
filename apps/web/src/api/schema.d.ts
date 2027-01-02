@@ -533,8 +533,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Corrige o nome do aluno e quem escreve
-         * @description Só `admin` e `atendente` (ADR-018). Atualização **parcial**: só o que vem no corpo muda, e é o que faz a correção de quem atende valer apenas para o que ele corrigiu. A **etapa não entra aqui**: as transições são do motor (F1.4) e das ações de quem atende — matrícula e perda —, com autor registrado (ADR-010), e não têm rota nesta fatia. Uma correção que não traga nem `quem_escreve` nem `aluno` é `400`.
+         * Corrige o nome do aluno, quem escreve e o dono
+         * @description Só `admin` e `atendente` (ADR-018). Atualização **parcial**: só o que vem no corpo muda, e é o que faz a correção de quem atende valer apenas para o que ele corrigiu. A **etapa não entra aqui**: ela muda pelo ato que a causa — reserva, presença, matrícula —, com autor registrado (ADR-010). Uma correção que não traga nenhum dos campos é `400`.
          */
         patch: operations["updateLead"];
         trace?: never;
@@ -690,11 +690,23 @@ export interface components {
             /** Format: uuid */
             contato_id: string;
             /**
-             * @description o estágio do funil (glossário). Só leitura nesta fatia: as transições são do motor (F1.4) e das ações de quem atende, com autor registrado (ADR-010)
+             * @description o estágio do funil (glossário). Só leitura: muda pelo ato que a causa, com autor registrado (ADR-010)
              * @enum {string}
              */
             etapa: "novo" | "qualificado" | "aula_agendada" | "compareceu" | "em_fechamento" | "matriculado" | "aguardando_retorno" | "perdido";
             quem_escreve?: components["schemas"]["QuemEscreve"];
+            /**
+             * @description de onde o lead veio. Só leitura, gravada pela captação; ausente quando não se sabe
+             * @enum {string}
+             */
+            origem?: "anuncio" | "palavra_chave" | "qr" | "direto";
+            /** @description a campanha do anúncio que trouxe o lead. Só leitura; ausente quando não há */
+            campanha?: string;
+            /**
+             * Format: uuid
+             * @description quem da equipe cuida do lead; ausente enquanto ninguém foi definido
+             */
+            dono_id?: string;
             aluno: components["schemas"]["AlunoDoLead"];
         };
         CreateLeadBody: {
@@ -707,6 +719,8 @@ export interface components {
         UpdateLeadBody: {
             quem_escreve?: components["schemas"]["QuemEscreve"];
             aluno?: components["schemas"]["AlunoCorrecao"];
+            /** @description o novo dono, alguém ativo que atende; formato validado pelo servidor com VALIDATION_FAILED */
+            dono_id?: string;
         };
         /** @description O roteiro da escola como dado (ADR-024): a configuração do atendimento, as perguntas de qualificação em ordem, os textos com categoria de envio, as palavras-chave de entrada, os números de teste e os textos da escola que os marcadores resolvem. É **um só**, editado no lugar — a edição é o que a escola vê, e é o que a conversa usa no momento seguinte. */
         Playbook: {
@@ -2032,7 +2046,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
-            /** @description `QUEM_ESCREVE_INVALIDO` — `quem_escreve` fora do conjunto fechado (`aluno` ou `responsavel`), com o campo em `errors[]` */
+            /** @description `QUEM_ESCREVE_INVALIDO` — `quem_escreve` fora do conjunto fechado (`aluno` ou `responsavel`) —, ou `DONO_INVALIDO` — o dono não existe, está desativado ou não atende —, com o campo em `errors[]` */
             422: {
                 headers: {
                     [name: string]: unknown;
