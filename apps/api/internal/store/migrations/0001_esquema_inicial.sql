@@ -510,6 +510,12 @@ Qual funciona melhor? A aula experimental é gratuita e você conhece a equipe e
   -- mensagem que sai é a de hoje. O papel de cada chave nova (`dono`, `assunto`, `gatilho`,
   -- `espera_minutos`) vem na `0004`, porque a `0002` já foi aplicada e não se edita.
   --
+  -- O **preço** segue a regra 5 do `negocio/regras.md` (#259): o bot pode dar uma **ideia de faixa** — é o
+  -- que a `preco` faz —, mas **desconto, plano e condição** são do humano, e para **todo mundo**, não só
+  -- para o menor. A `objecao_preco` acolhe e **encaminha** à direção; não pede o orçamento de ninguém. A
+  -- faixa vale igual para o adolescente, e a `_teen` só encaminha a quem decide o valor — quem paga decide,
+  -- e o menor não contrata.
+  --
   -- Este seed foi **reescrito**, e não corrigido por migração nova: o padrão
   -- ([dados-e-migracoes](https://github.com/rafabene/avantpro-architecture/blob/main/standards/dados-e-migracoes.md))
   -- permite reescrever a migração unificada enquanto não existe banco fora das máquinas de
@@ -638,7 +644,7 @@ Se quiser, eu vejo a vaga e os horários disponíveis.$txt$, 'service'),
 Se quiser, eu vejo a vaga e os horários disponíveis.$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'objecao_preco', $txt$[NOME], sobre o valor: o que a gente viu na aula continua valendo.
 
-Se o investimento for o ponto agora, me conta o que caberia no orçamento de vocês. Condição especial quem cuida é a direção, então eu levo seu caso e te respondo com o que existir.$txt$, 'service'),
+Se o investimento for o ponto agora, eu levo seu caso para a direção — ela te responde com o que existir.$txt$, 'service'),
     (gen_random_uuid(), v_playbook, 'objecao_horario', $txt$[NOME], você comentou que o horário era difícil. Consigo procurar outra turma da mesma modalidade e do mesmo nível, em outro dia ou horário.
 
 Quer que eu veja quais estão com vaga?$txt$, 'service'),

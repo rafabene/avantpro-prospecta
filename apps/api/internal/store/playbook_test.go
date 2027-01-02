@@ -1,6 +1,8 @@
 package store
 
 import (
+	"io/fs"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -455,5 +457,43 @@ func TestMarcadoresDePlanoSairamDoConjuntoCanonico(t *testing.T) {
 		if !strings.Contains(v.Mensagem, quero) {
 			t.Errorf("a violação %d devia nomear %q: %q", i, quero, v.Mensagem)
 		}
+	}
+}
+
+// O bot não negocia preço (#259): pode dar a **faixa** — é o que a `preco` faz —, mas **desconto, plano
+// e condição** são do humano, e para **todo mundo**, não só para o menor. Este teste varre os **textos**
+// que a migração unificada semeia e falha se algum voltar a convidar ao orçamento ou a oferecer
+// desconto/condição especial — a regressão da `objecao_preco`, que pedia o orçamento da família.
+//
+// O que ele vigia, e o que deixa passar de propósito: `orçamento` (o convite que saiu), `desconto` e
+// `condição especial` são o que a regra derruba. **Mencionar o plano não é negociá-lo**, e dizer que *as
+// condições* saem **na aula** é deferir, não negociar — por isso a varredura não pega `plano` nem
+// `condição` soltos. Varre só a `0001` (é lá que o texto vive; a `0002` e a `0004` só tocam o papel) e só
+// o corpo `$txt$…$txt$`, para os comentários da migração poderem nomear a regra que o texto respeita.
+func TestSeedNaoNegociaPreco(t *testing.T) {
+	migracao, err := fs.ReadFile(Migracoes(), "0001_esquema_inicial.sql")
+	if err != nil {
+		t.Fatalf("ler a migração unificada: %v", err)
+	}
+	casamento := regexp.MustCompile(`(?s)v_playbook, '([a-z0-9_]+)', \$txt\$(.*?)\$txt\$`)
+	mensagens := casamento.FindAllStringSubmatch(string(migracao), -1)
+	if len(mensagens) == 0 {
+		t.Fatal("o extrator não casou com a 0001: nenhuma mensagem semeada")
+	}
+	proibidas := []string{"orçamento", "desconto", "condição especial", "condições especiais"}
+	achouObjecao := false
+	for _, m := range mensagens {
+		nome, texto := m[1], strings.ToLower(m[2])
+		if nome == "objecao_preco" {
+			achouObjecao = true
+		}
+		for _, proibida := range proibidas {
+			if strings.Contains(texto, proibida) {
+				t.Errorf("a mensagem %q convida ao orçamento ou oferece desconto/condição (%q): o bot não negocia preço (#259)", nome, proibida)
+			}
+		}
+	}
+	if !achouObjecao {
+		t.Fatal("a varredura não achou a objecao_preco: o extrator não está lendo a 0001")
 	}
 }
